@@ -299,21 +299,27 @@ class CellVariable:
       inner_grad = inner_grad / dx_dcell
       d_left = x[0] - x_left
       d_right = x_right - x[-1]
+      # Gradient constraints are w.r.t. the face coordinate, so they need the
+      # same chain rule: divide by dx/dface over the boundary half-cell.
+      dx_dface_left = d_left / (self.cell_widths[0] / 2.0)
+      dx_dface_right = d_right / (self.cell_widths[-1] / 2.0)
     else:
       d_left = self.cell_widths[0] / 2.0
       d_right = self.cell_widths[-1] / 2.0
+      dx_dface_left = 1.0
+      dx_dface_right = 1.0
 
     if self.left_face_constraint is not None:
       left_grad = (self.value[0] - self.left_face_constraint) / d_left
     else:
       assert self.left_face_grad_constraint is not None
-      left_grad = self.left_face_grad_constraint
+      left_grad = self.left_face_grad_constraint / dx_dface_left
 
     if self.right_face_constraint is not None:
       right_grad = (self.right_face_constraint - self.value[-1]) / d_right
     else:
       assert self.right_face_grad_constraint is not None
-      right_grad = self.right_face_grad_constraint
+      right_grad = self.right_face_grad_constraint / dx_dface_right
 
     left = jnp.expand_dims(left_grad, axis=0)
     right = jnp.expand_dims(right_grad, axis=0)

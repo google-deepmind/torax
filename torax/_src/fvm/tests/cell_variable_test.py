@@ -157,6 +157,24 @@ class CellVariableTest(parameterized.TestCase):
     grad = var.face_grad()
     np.testing.assert_allclose(grad, jnp.array([1.0, 10.0, 30.0, -20.0, 2.0]))
 
+  def test_face_grad_grad_constraint_with_input(self):
+    # Gradient constraints are w.r.t. the face coordinate; with x = 2 * face
+    # coordinate every entry, including the constrained ends, halves.
+    var = cell_variable.CellVariable(
+        value=jnp.array([1.0, 2.0, 5.0, 3.0]),
+        face_centers=_make_face_centers(0.1, 4),
+        left_face_grad_constraint=jnp.array(1.0),
+        right_face_grad_constraint=jnp.array(2.0),
+    )
+    grad = var.face_grad(
+        x=2.0 * var.cell_centers,
+        x_left=2.0 * var.face_centers[0],
+        x_right=2.0 * var.face_centers[-1],
+    )
+    np.testing.assert_allclose(
+        grad, jnp.array([0.5, 5.0, 15.0, -10.0, 1.0]), rtol=1e-6
+    )
+
   def test_face_grad_value_constraint(self):
     dr = 0.1
     var = cell_variable.CellVariable(
