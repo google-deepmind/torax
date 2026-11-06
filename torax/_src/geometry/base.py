@@ -57,7 +57,13 @@ class InterpolatedGeometry:
   times: array_typing.FloatVector
   stacked_geometry: geometry.Geometry
 
-  def __post_init__(self):
+  @classmethod
+  def from_geometries(
+      cls,
+      geometries: Mapping[float, geometry.Geometry],
+  ) -> Self:
+    """Builds an `InterpolatedGeometry` from a time mapping of `Geometry` slices."""
+
     def _to_jnp(leaf: Any) -> Any:
       if isinstance(leaf, np.ndarray | jax.Array):
         if np.issubdtype(leaf.dtype, np.bool_):
@@ -65,18 +71,15 @@ class InterpolatedGeometry:
         return jnp.asarray(leaf, dtype=jax_utils.get_dtype())
       return leaf
 
-    if isinstance(self.stacked_geometry, geometry.Geometry):
-      object.__setattr__(
-          self,
-          'stacked_geometry',
-          jax.tree.map(_to_jnp, self.stacked_geometry),
-      )
-    if isinstance(self.times, np.ndarray | jax.Array | list | tuple):
-      object.__setattr__(
-          self,
-          'times',
-          jnp.asarray(self.times, dtype=jax_utils.get_dtype()),
-      )
+    sorted_times = sorted(geometries.keys())
+    stacked = jax.tree.map(
+        _to_jnp,
+        geometry.stack_geometries([geometries[t] for t in sorted_times]),
+    )
+    return cls(
+        times=jnp.asarray(sorted_times, dtype=jax_utils.get_dtype()),
+        stacked_geometry=stacked,
+    )
 
   def get_value(self, t: array_typing.FloatScalar) -> geometry.Geometry:
     """Linearly interpolates `stacked_geometry` at time `t` (clamped at bounds)."""
@@ -121,18 +124,6 @@ class InterpolatedGeometry:
     dphi = phi_b_arr[i1] - phi_b_arr[i0]
     slope = jnp.where(dt_seg > 0.0, dphi / dt_seg, 0.0)
     return jnp.where(in_bounds, slope, 0.0).astype(jax_utils.get_dtype())
-
-
-def _build_interpolated_geometry(
-    geometries: Mapping[float, geometry.Geometry],
-) -> InterpolatedGeometry:
-  """Builds an `InterpolatedGeometry` from a time mapping of `Geometry` slices."""
-  sorted_times = sorted(geometries.keys())
-  geos = [geometries[t] for t in sorted_times]
-  return InterpolatedGeometry(
-      times=jnp.asarray(sorted_times, dtype=jax_utils.get_dtype()),
-      stacked_geometry=geometry.stack_geometries(geos),
-  )
 
 
 class GeometryConfigBase(torax_pydantic.ConfigBase):
@@ -284,14 +275,15 @@ class GeometryConfigBase(torax_pydantic.ConfigBase):
   @functools.cached_property
   def _precomputed_geometry(self) -> geometry.Geometry | InterpolatedGeometry:
     """Precomputes the single-slice or time-interpolated `Geometry` on the host."""
-    geometries = self._build_geometry()
-    if not isinstance(geometries, Mapping):
-      return geometries
-    if not geometries:
-      raise ValueError('No geometries provided.')
-    if len(geometries) == 1:
-      return next(iter(geometries.values()))
-    return _build_interpolated_geometry(geometries)
+    with jax.ensure_compile_time_eval():
+      geometries = self._build_geometry()
+      if not isinstance(geometries, Mapping):
+        return geometries
+      if not geometries:
+        raise ValueError('No geometries provided.')
+      if len(geometries) == 1:
+        return next(iter(geometries.values()))
+      return InterpolatedGeometry.from_geometries(geometries)
 
   def precompute(self) -> None:
     """Precomputes host-side equilibrium geometry outside JAX tracing."""

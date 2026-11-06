@@ -508,6 +508,137 @@ class StepFunctionTest(parameterized.TestCase):
         int(new_state.solver_numeric_outputs.inner_solver_iterations), 5
     )
 
+  def test_error_and_done_checks_respect_runtime_params_overrides(self):
+    config_dict = default_configs.get_default_config_dict()
+    config_dict['numerics'] = {'T_min_eV': 1.0}
+    config_dict['time_step_calculator'] = {
+        'calculator_type': 'fixed',
+        't_final': 5.0,
+        'dt': 0.1,
+    }
+    step_fn, sim_state, post_processed_outputs = (
+        get_step_fn_sim_state_and_post_processed_outputs(config_dict)
+    )
+
+    self.assertFalse(bool(step_fn.is_done(jnp.asarray(0.5))))
+    self.assertIs(
+        step_fn.check_for_errors(sim_state, post_processed_outputs),
+        sim_error_lib.SimError.NO_ERROR,
+    )
+
+    overrides = step_fn.runtime_params_provider.update_provider_from_mapping({
+        'time_step_calculator.t_final': 0.5,
+        'numerics.T_min_eV': 1e8,
+    })
+    self.assertTrue(
+        bool(
+            step_fn.is_done(
+                jnp.asarray(0.5), runtime_params_overrides=overrides
+            )
+        )
+    )
+    self.assertIs(
+        step_fn.check_for_errors(
+            sim_state,
+            post_processed_outputs,
+            runtime_params_overrides=overrides,
+        ),
+        sim_error_lib.SimError.LOW_TEMPERATURE_COLLAPSE,
+    )
+    self.assertEqual(
+        int(
+            step_fn.check_for_errors_jax(
+                sim_state,
+                post_processed_outputs,
+                runtime_params_overrides=overrides,
+            )
+        ),
+        sim_error_lib.SimError.LOW_TEMPERATURE_COLLAPSE.value,
+    )
+
+    unconverged_state = dataclasses.replace(
+        sim_state,
+        solver_numeric_outputs=dataclasses.replace(
+            sim_state.solver_numeric_outputs,
+            solver_error_state=jnp.asarray(1),
+        ),
+    )
+    no_backtracking_overrides = dataclasses.replace(
+        step_fn.runtime_params_provider,
+        time_step_calculator=step_fn.runtime_params_provider.time_step_calculator.model_copy(
+            update={'allow_backtracking': False}
+        ),
+    )
+    self.assertIs(
+        step_fn.check_for_errors(unconverged_state, post_processed_outputs),
+        sim_error_lib.SimError.REACHED_MIN_DT,
+    )
+    self.assertIs(
+        step_fn.check_for_errors(
+            unconverged_state,
+            post_processed_outputs,
+            runtime_params_overrides=no_backtracking_overrides,
+        ),
+        sim_error_lib.SimError.NO_ERROR,
+    )
+
+  def test_check_for_errors_logs_only_failing_component(self):
+    config_dict = default_configs.get_default_config_dict()
+    config_dict['numerics'] = {'T_min_eV': 1e8}
+    step_fn, sim_state, post_processed_outputs = (
+        get_step_fn_sim_state_and_post_processed_outputs(config_dict)
+    )
+    nan_post_processed = dataclasses.replace(
+        post_processed_outputs, P_aux_total=jnp.asarray(jnp.nan)
+    )
+    # Low-temperature collapse takes precedence and should not log NaNs from
+    # post-processed outputs.
+    with self.assertNoLogs(level='INFO'):
+      error = step_fn.check_for_errors(sim_state, nan_post_processed)
+    self.assertIs(error, sim_error_lib.SimError.LOW_TEMPERATURE_COLLAPSE)
+
+    # NaN in SimState should log SimState NaNs without also logging
+    # downstream NaNs in post_processed_outputs.
+    no_t_min_overrides = (
+        step_fn.runtime_params_provider.update_provider_from_mapping(
+            {'numerics.T_min_eV': 1.0}
+        )
+    )
+    nan_state = dataclasses.replace(
+        sim_state,
+        core_profiles=dataclasses.replace(
+            sim_state.core_profiles,
+            kinetic=dataclasses.replace(
+                sim_state.core_profiles.kinetic,
+                T_i=dataclasses.replace(
+                    sim_state.core_profiles.kinetic.T_i,
+                    right_face_constraint=jnp.asarray(jnp.nan),
+                ),
+            ),
+        ),
+    )
+    with self.assertLogs(level='INFO') as log_ctx:
+      error = step_fn.check_for_errors(
+          nan_state,
+          nan_post_processed,
+          runtime_params_overrides=no_t_min_overrides,
+      )
+    self.assertIs(error, sim_error_lib.SimError.NAN_DETECTED)
+    logged = '\n'.join(log_ctx.output)
+    self.assertIn('sim_state', logged)
+    self.assertNotIn('post_processed_outputs', logged)
+
+    # When only post_processed_outputs has NaNs, its NaNs are logged.
+    with self.assertLogs(level='INFO') as log_ctx:
+      error = step_fn.check_for_errors(
+          sim_state,
+          nan_post_processed,
+          runtime_params_overrides=no_t_min_overrides,
+      )
+    self.assertIs(error, sim_error_lib.SimError.NAN_DETECTED)
+    logged = '\n'.join(log_ctx.output)
+    self.assertIn('post_processed_outputs', logged)
+    self.assertNotIn('sim_state', logged)
 
 if __name__ == '__main__':
   absltest.main()

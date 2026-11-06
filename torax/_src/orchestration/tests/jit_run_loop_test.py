@@ -439,6 +439,71 @@ class JitRunLoopTest(parameterized.TestCase):
         num_compiles,
     )
 
+  def test_run_loop_respects_runtime_params_overrides(self):
+    config_dict = default_configs.get_default_config_dict()
+    config_dict['numerics'] = {
+        'evolve_ion_heat': False,
+        'evolve_electron_heat': False,
+        'T_min_eV': 1.0,
+    }
+    config_dict['profile_conditions']['T_e'] = {
+        0.0: {0.0: 2.0, 1.0: 2.0},
+        0.1: {0.0: 2.0, 1.0: 2.0},
+        0.2: {0.0: 0.1, 1.0: 0.1},
+    }
+    config_dict['time_step_calculator'] = {
+        'calculator_type': 'fixed',
+        't_initial': 0.0,
+        't_final': 0.5,
+        'dt': 0.1,
+        'allow_backtracking': False,
+    }
+    torax_config = torax.ToraxConfig.from_dict(config_dict)
+    step_fn = torax_experimental.make_step_fn(torax_config)
+
+    # Override t_final to 0.1 so the loop stops cleanly after 1 step.
+    t_final_override = (
+        step_fn.runtime_params_provider.update_provider_from_mapping(
+            {'time_step_calculator.t_final': 0.1}
+        )
+    )
+    eager_states, _, eager_err = jit_run_loop.run_loop(
+        step_fn, runtime_params_overrides=t_final_override, max_steps=5
+    )
+    jit_states, _, jit_err = jax.jit(
+        lambda ov: jit_run_loop.run_loop(
+            step_fn, runtime_params_overrides=ov, max_steps=5
+        )
+    )(t_final_override)
+    self.assertIs(eager_err, torax.SimError.NO_ERROR)
+    self.assertEqual(int(jit_err), torax.SimError.NO_ERROR.value)
+    chex.assert_trees_all_close(eager_states.t, jnp.asarray([0.0, 0.1]))
+    chex.assert_trees_all_close(jit_states.t[:2], jnp.asarray([0.0, 0.1]))
+    self.assertTrue(bool(jnp.all(jnp.isnan(jit_states.t[2:]))))
+
+    # Override T_min_eV to 500.0 so step 2 (T_e=0.1 keV) triggers collapse and
+    # gets dropped/padded.
+    t_min_override = (
+        step_fn.runtime_params_provider.update_provider_from_mapping(
+            {'numerics.T_min_eV': 500.0}
+        )
+    )
+    eager_states, _, eager_err = jit_run_loop.run_loop(
+        step_fn, runtime_params_overrides=t_min_override, max_steps=5
+    )
+    jit_states, _, jit_err = jax.jit(
+        lambda ov: jit_run_loop.run_loop(
+            step_fn, runtime_params_overrides=ov, max_steps=5
+        )
+    )(t_min_override)
+    self.assertIs(eager_err, torax.SimError.LOW_TEMPERATURE_COLLAPSE)
+    self.assertEqual(
+        int(jit_err), torax.SimError.LOW_TEMPERATURE_COLLAPSE.value
+    )
+    chex.assert_trees_all_close(eager_states.t, jnp.asarray([0.0, 0.1]))
+    chex.assert_trees_all_close(jit_states.t[:2], jnp.asarray([0.0, 0.1]))
+    self.assertTrue(bool(jnp.all(jnp.isnan(jit_states.t[2:]))))
+
 
 if __name__ == '__main__':
   absltest.main()

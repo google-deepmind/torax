@@ -162,19 +162,22 @@ def run_loop_jit(
       if runtime_params_overrides is not None
       else step_fn.runtime_params_provider
   )
-  numerics = runtime_params.numerics
   time_step_calculator = runtime_params.time_step_calculator
   t_initial = initial_state.t
   duration = time_step_calculator.t_final - t_initial
 
   def _cond_fun(inputs):
     current_state, current_post_processed_outputs, _ = inputs
-    is_done = step_fn.is_done(current_state.t)
-    has_error = step_function.has_any_step_error(
-        current_state,
-        current_post_processed_outputs,
-        numerics.T_min_eV,
-        bool(time_step_calculator.allow_backtracking),
+    is_done = step_fn.is_done(
+        current_state.t, runtime_params_overrides=runtime_params_overrides
+    )
+    has_error = (
+        step_fn.check_for_errors_jax(
+            current_state,
+            current_post_processed_outputs,
+            runtime_params_overrides=runtime_params_overrides,
+        )
+        != sim_error_lib.SimError.NO_ERROR.value
     )
     return jnp.logical_not(is_done) & jnp.logical_not(has_error)
 
@@ -185,7 +188,9 @@ def run_loop_jit(
         previous_post_processed_outputs,
         runtime_params_overrides=runtime_params_overrides,
     )
-    is_done = step_fn.is_done(current_state.t)
+    is_done = step_fn.is_done(
+        current_state.t, runtime_params_overrides=runtime_params_overrides
+    )
     is_log_step = (
         loop_logging_info.step % jnp.maximum(loop_logging_info.log_n_steps, 1)
     ) == 0
@@ -269,6 +274,8 @@ def _get_max_steps(
   Raises:
     NotImplementedError: If `max_steps` is not set in the config and the time
       step calculator does not support `default_max_steps`.
+    ValueError: If `max_steps` is not set in the config and the time step
+      calculator config is traced by a JAX transformation.
   """
   runtime_params_provider = (
       runtime_params_overrides
@@ -278,9 +285,69 @@ def _get_max_steps(
   tsc_config = runtime_params_provider.time_step_calculator
   if tsc_config.max_steps is not None:
     return tsc_config.max_steps
-  return tsc_config.default_max_steps(
-      dynamic_sawteeth_enabled=runtime_params_provider.mhd.sawtooth is not None
+  try:
+    return tsc_config.default_max_steps(
+        dynamic_sawteeth_enabled=(
+            runtime_params_provider.mhd.sawtooth is not None
+        )
+    )
+  except jax.errors.JAXTypeError as e:
+    # `max_steps` sets the array shapes, so it cannot depend on traced values.
+    raise ValueError(
+        'The default `max_steps` cannot be computed from a time step calculator'
+        ' config that is traced by a JAX transformation. Set'
+        ' `time_step_calculator.max_steps` in the config, or pass `max_steps`'
+        ' as a static argument.'
+    ) from e
+
+
+@jax.jit
+def _pad_invalid_steps(
+    step_fn: step_function.SimulationStepFn,
+    states_history: sim_state.SimState,
+    post_processed_outputs_history: post_processing.PostProcessedOutputs,
+    final_i: Counter,
+    runtime_params_overrides: (
+        build_runtime_params.RuntimeParamsProvider | None
+    ) = None,
+) -> tuple[
+    sim_state.SimState,
+    post_processing.PostProcessedOutputs,
+    array_typing.IntScalar,
+]:
+  """JAX-traceable version of the end of `run_loop`, which pads, not slices."""
+  history = (states_history, post_processed_outputs_history)
+  final_state, final_post_processed_outputs = jax.tree.map(
+      lambda x: x[final_i], history
   )
+  sim_error = step_fn.check_for_errors_jax(
+      final_state,
+      final_post_processed_outputs,
+      runtime_params_overrides=runtime_params_overrides,
+  )
+  has_step_error = sim_error != sim_error_lib.SimError.NO_ERROR.value
+  sim_error = jnp.where(
+      has_step_error
+      | step_fn.is_done(
+          final_state.t, runtime_params_overrides=runtime_params_overrides
+      ),
+      sim_error,
+      sim_error_lib.SimError.DID_NOT_REACH_T_FINAL.value,
+  )
+  # A final step with an error is invalid, unless it is the initial state.
+  # Steps after `final_i` are already padded by `while_loop_bounded`.
+  drop_final = has_step_error & (final_i > 0)
+
+  def _pad_final(x: jax.Array, final_x: jax.Array) -> jax.Array:
+    pad_value = jnp.nan if jnp.issubdtype(x.dtype, jnp.floating) else 0
+    return x.at[final_i].set(
+        jnp.where(drop_final, jnp.asarray(pad_value, dtype=x.dtype), final_x)
+    )
+
+  states_history, post_processed_outputs_history = jax.tree.map(
+      _pad_final, history, (final_state, final_post_processed_outputs)
+  )
+  return states_history, post_processed_outputs_history, sim_error
 
 
 def run_loop(
@@ -299,7 +366,7 @@ def run_loop(
 ) -> tuple[
     sim_state.SimState,
     post_processing.PostProcessedOutputs,
-    sim_error_lib.SimError,
+    sim_error_lib.SimError | array_typing.IntScalar,
 ]:
   """Runs the simulation loop with jax.jit.
 
@@ -338,12 +405,37 @@ def run_loop(
         state. If the sim error state is 1, then a truncated simulation history
         is returned up until the last valid timestep.
       - The sim error state.
+
+    If this function is traced by a JAX transformation (e.g. `jax.jit`,
+    `jax.grad` or `jax.vmap`), array shapes are static. The histories then have
+    a leading dimension of `max_steps + 1`, where the steps after the last valid
+    one are padded with NaN (floats) or zero (other dtypes), and the sim error
+    state is the integer value of the `SimError`. Neither the progress bar nor
+    timestep info is logged.
   """
   # TODO(b/579944647): Consider applying all the overrides at once, rather than
   # passing them in at every call.
 
   if max_steps is None:
     max_steps = _get_max_steps(step_fn, runtime_params_overrides)
+
+  # Whether this is called under a JAX transformation such as `jax.jit`,
+  # `jax.grad` or `jax.vmap`. The result of a JAX operation is traced under
+  # `jax.jit` even if no argument is, e.g. if the config is closed over.
+  inputs = (
+      step_fn,
+      runtime_params_overrides,
+      initial_state,
+      initial_post_processed_outputs,
+      log_timestep_info,
+      progress_bar,
+      log_n_steps,
+  )
+  is_traced = isinstance(jnp.zeros(()), jax.core.Tracer) or any(
+      isinstance(leaf, jax.core.Tracer) for leaf in jax.tree.leaves(inputs)
+  )
+  progress_bar = False if is_traced else bool(progress_bar)
+  log_timestep_info = False if is_traced else bool(log_timestep_info)
 
   # Use a nullcontext when `progress_bar` is False to manage the progress bar
   # lifecycle with a single `with` block.
@@ -383,13 +475,23 @@ def run_loop(
           initial_state=initial_state,
           initial_post_processed_outputs=initial_post_processed_outputs,
       )
-      # JAX dispatch is asynchronous: wait for pending logging callbacks
-      # before the progress bar is unregistered and closed.
-      jax.effects_barrier()
+      if progress_bar or log_timestep_info:
+        # JAX dispatch is asynchronous: wait for pending logging callbacks
+        # before the progress bar is unregistered and closed.
+        jax.effects_barrier()
     finally:
       if pbar is not None:
         with _LOCK:
           _TQDM_REF.pop(bar_ref, None)
+
+  if is_traced:
+    return _pad_invalid_steps(
+        step_fn,
+        states_history,
+        post_processed_outputs_history,
+        final_i,
+        runtime_params_overrides,
+    )
 
   # `states_history` has `initial_state` prepended at index 0, the `final_i`
   # executed step outputs at `1..final_i`, and NaN padding for unexecuted steps
@@ -405,16 +507,19 @@ def run_loop(
   sim_error = step_fn.check_for_errors(
       final_state,
       final_post_processed_outputs,
+      runtime_params_overrides=runtime_params_overrides,
   )
   if sim_error != sim_error_lib.SimError.NO_ERROR:
     # `while_loop_bounded` records the step output before `_cond_fun` checks
-    # `has_any_step_error` on the next iteration, so drop the invalid final
+    # `check_for_errors_jax` on the next iteration, so drop the invalid final
     # step. Guard `num_states > 1` so `initial_state` is kept if it had an
     # error at `t_initial` (`final_i == 0`), avoiding an empty `StateHistory`.
     sim_error.log_error()
     if num_states > 1:
       num_states -= 1
-  elif not step_fn.is_done(final_state.t):
+  elif not step_fn.is_done(
+      final_state.t, runtime_params_overrides=runtime_params_overrides
+  ):
     sim_error = sim_error_lib.SimError.DID_NOT_REACH_T_FINAL
 
   # Slice out the unexecuted (NaN-padded) steps from the bounded while_loop.
