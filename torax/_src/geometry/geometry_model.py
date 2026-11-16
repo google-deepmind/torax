@@ -41,8 +41,16 @@ class GeometryModel(static_dataclass.StaticDataclass, abc.ABC):
       runtime_params: runtime_params_lib.RuntimeParams,
       *,
       core_profiles: core_profiles_lib.CoreProfiles | None = None,
+      geometry_state: geometry_state_lib.GeometryState | None = None,
   ) -> tuple[geometry.Geometry, geometry_state_lib.GeometryState]:
-    """Evaluates initial `Geometry` and `GeometryState` at `t_initial`."""
+    """Evaluates `Geometry` and `GeometryState` at `runtime_params.t`.
+
+    Called at `t_initial`, and again at the start of every step to rebuild the
+    geometry at `t`. On those per-step calls `geometry_state` is the state
+    carried from the previous step, which a state-dependent model (e.g. an
+    in-loop equilibrium solve) can warm-start from. It is `None` at
+    initialization.
+    """
 
   def initial_state_from_datatree(
       self,
@@ -75,9 +83,10 @@ class PrescribedGeometryModel(GeometryModel):
       runtime_params: runtime_params_lib.RuntimeParams,
       *,
       core_profiles: core_profiles_lib.CoreProfiles | None = None,
+      geometry_state: geometry_state_lib.GeometryState | None = None,
   ) -> tuple[geometry.Geometry, geometry_state_lib.GeometryState]:
     """Evaluates initial Geometry and GeometryState at t_initial."""
-    del core_profiles
+    del core_profiles, geometry_state
     if not isinstance(
         runtime_params.geometry,
         geometry_runtime_params.PrescribedGeometryRuntimeParams,

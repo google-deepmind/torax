@@ -381,6 +381,7 @@ def get_consistent_runtime_params_and_geometry(
     geometry_model: geometry_model_lib.GeometryModel,
     edge_outputs: edge_base.EdgeModelOutputs | None = None,
     core_profiles: core_profiles_lib.CoreProfiles | None = None,
+    geometry_state: geometry_state_lib.GeometryState | None = None,
     is_initialization: bool = False,
 ) -> tuple[runtime_params_lib.RuntimeParams, geometry.Geometry]:
   """Returns the runtime params and geometry for a given time.
@@ -394,6 +395,9 @@ def get_consistent_runtime_params_and_geometry(
       ``density_fraction`` boundary condition mode to derive ``n_e_right_bc``
       from the evolved electron density. If ``None`` (e.g. at initialization),
       the prescribed ``n_e`` from the runtime params is used.
+    geometry_state: Optional geometry state carried from the previous step,
+      passed to `geometry_model.initialize` so that state-dependent geometry
+      models can warm-start from it. `None` at initialization.
     is_initialization: Indicates if the simulation is currently initializing. If
       this is `False`, then `core_profiles` cannot be `None`.
 
@@ -405,7 +409,9 @@ def get_consistent_runtime_params_and_geometry(
 
   runtime_params = runtime_params_provider(t=t)
   geo, _ = geometry_model.initialize(
-      runtime_params, core_profiles=core_profiles
+      runtime_params,
+      core_profiles=core_profiles,
+      geometry_state=geometry_state,
   )
   runtime_params, geo = runtime_params_lib.make_I_p_consistent(
       runtime_params, geo

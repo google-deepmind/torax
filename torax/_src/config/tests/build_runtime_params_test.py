@@ -692,6 +692,32 @@ class RuntimeParamsProviderUpdateTest(parameterized.TestCase):
     )
     self.assertGreater(runtime_params.profile_conditions.n_e_right_bc, 0.0)
 
+  def test_consistent_geometry_forwards_geometry_state(self):
+    """The carried GeometryState reaches GeometryModel.initialize."""
+    torax_config = config.ToraxConfig.from_dict(
+        default_configs.get_default_config_dict()
+    )
+    provider = build_runtime_params.RuntimeParamsProvider.from_config(
+        torax_config
+    )
+    model = torax_config.geometry.build_geometry_model()
+    _, geometry_state = model.initialize(provider(t=jnp.array(0.0)))
+
+    with mock.patch.object(
+        type(model),
+        'initialize',
+        autospec=True,
+        side_effect=type(model).initialize,
+    ) as initialize:
+      build_runtime_params.get_consistent_runtime_params_and_geometry(
+          t=jnp.array(0.0),
+          runtime_params_provider=provider,
+          geometry_model=model,
+          geometry_state=geometry_state,
+          is_initialization=True,
+      )
+    self.assertIs(initialize.call_args.kwargs['geometry_state'], geometry_state)
+
   def test_runtime_params_provider_geometry(self):
     """Tests geometry in RuntimeParamsProvider and updating it under jit."""
     config_dict = default_configs.get_default_config_dict()

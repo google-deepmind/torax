@@ -59,6 +59,7 @@ def pre_step(
           geometry_model=models.geometry_model,
           edge_outputs=input_state.edge_outputs,
           core_profiles=input_state.core_profiles,
+          geometry_state=input_state.model_state.geometry,
       )
   )
 
