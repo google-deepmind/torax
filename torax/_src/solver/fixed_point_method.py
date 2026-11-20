@@ -20,6 +20,8 @@ a standard linear solution.
 """
 
 
+import dataclasses
+
 import jax
 from jax import numpy as jnp
 from torax._src import jax_utils
@@ -33,6 +35,7 @@ from torax._src.fvm import implicit_solve_block
 from torax._src.geometry import geometry
 from torax._src.orchestration import explicit_model_outputs as explicit_model_outputs_lib
 from torax._src.solver import jax_fixed_point
+from torax._src.transport_model import pereverzev
 
 
 @jax.jit(
@@ -77,7 +80,7 @@ def fixed_point_method(
 
   # fixed-point loop. Will only be traversed once if not in
   # fixed-point mode
-  def loop_body(x_new_guess):
+  def loop_body(x_new_guess, consistent_boundary=False):
     coeffs_new = coeffs_callback(
         runtime_params_t_plus_dt,
         geo_t_plus_dt,
@@ -87,6 +90,16 @@ def fixed_point_method(
         model_state=model_state,
         allow_pereverzev=True,
     )
+    if consistent_boundary and coeffs_new.d_pereverzev_face is not None:
+      # Counter-convection from x_old (interior and boundary values at t)
+      # instead of the guess (interior at t, boundary values at t + dt).
+      coeffs_new = dataclasses.replace(
+          coeffs_new,
+          v_pereverzev_face=tuple(
+              d * pereverzev.log_face_grad(x)
+              for d, x in zip(coeffs_new.d_pereverzev_face, x_old)
+          ),
+      )
 
     return implicit_solve_block.implicit_solve_block(
         dt=dt,
@@ -98,11 +111,22 @@ def fixed_point_method(
         implicit_solver_type=solver_params.implicit_solver_type,
     )
 
+  use_consistent_boundary = (
+      solver_params.use_pereverzev
+      and solver_params.pereverzev_consistent_boundary
+  )
+  if use_consistent_boundary:
+    # The first pass is the one whose guess mixes t and t + dt.
+    x_new_guess = loop_body(x_new_guess, consistent_boundary=True)
+    n_remaining = solver_params.n_fixed_point_iterations
+  else:
+    n_remaining = solver_params.n_fixed_point_iterations + 1
+
   if solver_params.use_fixed_point:
     x_new, iterations = jax_fixed_point.fixed_point(
         loop_body,
         x_new_guess,
-        maxiter=solver_params.n_fixed_point_iterations + 1,
+        maxiter=n_remaining,
         atol=solver_params.fixed_point_atol,
         rtol=solver_params.fixed_point_rtol,
         termination_criterion=solver_params.fixed_point_termination_criterion,
@@ -110,6 +134,11 @@ def fixed_point_method(
         sufficient_decrease=solver_params.fixed_point_sufficient_decrease,
         step_size_reduction_factor=solver_params.delta_reduction_factor,
     )
+    if use_consistent_boundary:
+      iterations = iterations + 1
+  elif use_consistent_boundary:
+    x_new = x_new_guess
+    iterations = jnp.array(1, dtype=jax_utils.get_int_dtype())
   else:
     x_new = loop_body(x_new_guess)
     iterations = jnp.array(1, dtype=jax_utils.get_int_dtype())

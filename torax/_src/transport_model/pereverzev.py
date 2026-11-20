@@ -56,6 +56,23 @@ def _midpoint_face_value(var: cell_variable.CellVariable) -> jax.Array:
   ])
 
 
+def log_face_grad(var: cell_variable.CellVariable) -> jax.Array:
+  """`grad(u) / u_face` as used by the Pereverzev counter-convection.
+
+  Every channel's counter-convection is `v_per = d_per * log_face_grad(u)` (with
+  its own `d_per` metric factors), so `v_per` for another state of the same
+  variable is `d_per * log_face_grad(u_other)`.
+  """
+  all_two_point = jnp.ones(var.face_centers.shape, dtype=bool)
+  u_face = _midpoint_face_value(var)
+  safe_u_face = jnp.where(u_face != 0.0, u_face, 1.0)
+  return jnp.where(
+      u_face != 0.0,
+      var.face_grad(two_point_mask=all_two_point) / safe_u_face,
+      0.0,
+  )
+
+
 def calculate_pereverzev_transport(
     runtime_params: runtime_params_lib.RuntimeParams,
     geo: geometry.Geometry,

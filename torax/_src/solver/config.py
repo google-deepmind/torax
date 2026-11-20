@@ -60,6 +60,15 @@ class SolverConfigBase(torax_pydantic.ConfigBase):
       term.
     D_pereverzev: Large particle diffusion used for the Pereverzev-Corrigan
       term.
+    pereverzev_consistent_boundary: If True, the Pereverzev-Corrigan
+      counter-convection of the first linear pass of a step is built from the
+      profiles at time t (interior and boundary values), instead of from the
+      initial guess, which combines the interior at t with the boundary values
+      at t + dt. With the guess, a boundary value that changes over the step
+      enters the counter-convection as a gradient, which pins the per-step
+      change to zero at the boundary face: for a ramped Dirichlet boundary
+      condition the last cell then lags it by ~ D_pereverzev * dt * d(bc)/dt
+      / D_physical. Later fixed-point passes are unchanged.
     fixed_point_atol: Absolute tolerance on the residual norm for fixed-point
       iterations in the predictor-corrector solver. When
       `fixed_point_termination_criterion` is `'tolerance'`, iterations can exit
@@ -99,6 +108,9 @@ class SolverConfigBase(torax_pydantic.ConfigBase):
   ] = tridiagonal.SolverType.THOMAS
   chi_pereverzev: pydantic.PositiveFloat = 30.0
   D_pereverzev: pydantic.NonNegativeFloat = 15.0
+  pereverzev_consistent_boundary: Annotated[
+      bool, torax_pydantic.JAX_STATIC
+  ] = False
   fixed_point_atol: float = 1e-8
   fixed_point_rtol: float = 1e-6
   fixed_point_termination_criterion: Annotated[
@@ -122,6 +134,7 @@ class SolverConfigBase(torax_pydantic.ConfigBase):
         implicit_solver_type=self.implicit_solver_type,
         chi_pereverzev=self.chi_pereverzev,
         D_pereverzev=self.D_pereverzev,
+        pereverzev_consistent_boundary=self.pereverzev_consistent_boundary,
         n_fixed_point_iterations=self.n_fixed_point_iterations,
         fixed_point_atol=self.fixed_point_atol,
         fixed_point_rtol=self.fixed_point_rtol,

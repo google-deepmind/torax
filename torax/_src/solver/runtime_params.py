@@ -31,6 +31,7 @@ class RuntimeParams:
   implicit_solver_type: tridiagonal.SolverType = jax.tree.static()
   chi_pereverzev: float
   D_pereverzev: float  # pylint: disable=invalid-name
+  pereverzev_consistent_boundary: bool = jax.tree.static()
   fixed_point_atol: float
   fixed_point_rtol: float
   fixed_point_termination_criterion: str = jax.tree.static()
