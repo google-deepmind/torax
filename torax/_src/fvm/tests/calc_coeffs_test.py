@@ -604,6 +604,145 @@ class CalcCoeffsTest(parameterized.TestCase):
     self.assertLen(passed_he3, 1)
     np.testing.assert_allclose(passed_he3[0].n.value, 1e19)
 
+  def test_continuous_sawtooth_anomalous_resistivity_wiring(self):
+    base_cfg = {
+        'pedestal': {},
+        'transport': {
+            'core_transport_models': {
+                'prescribed': {
+                    'model_name': 'prescribed',
+                    'chi_i': 1.0,
+                    'chi_e': 1.0,
+                }
+            }
+        },
+        'solver': {},
+        'profile_conditions': {
+            'I_p': 15e6,
+            'I_p_source': 'profile_conditions',
+            'psi_source': 'j',
+            'current_profile_nu': 3.0,
+        },
+        'numerics': {'evolve_current': True, 'evolve_electron_heat': True},
+        'sources': {},
+        'geometry': {'model_name': 'circular', 'n_rho': 12},
+        'plasma_composition': {},
+    }
+    st_cfg = copy.deepcopy(base_cfg)
+    st_cfg['mhd'] = {
+        'sawtooth': {
+            'sawtooth_type': 'continuous',
+            'model': {
+                'model_name': 'anomalous_resistivity',
+                'chi_e_sawtooth': 2.0,
+                'chi_i_sawtooth': 2.0,
+                'D_e_sawtooth': 0.5,
+                'mixing_radius_multiplier': 1.3,
+            },
+        }
+    }
+
+    def _eval(cfg_dict):
+      inputs = _make_calc_coeffs_inputs(config.ToraxConfig.from_dict(cfg_dict))
+      return calc_coeffs.calc_coeffs(
+          runtime_params=inputs.runtime_params,
+          geo=inputs.geo,
+          solver_state=inputs.core_profiles.to_solver_state(),
+          explicit_model_outputs=inputs.explicit_model_outputs,
+          models=inputs.models,
+          evolving_names=('psi', 'T_e'),
+          model_state=inputs.model_state,
+      )
+
+    base_coeffs = _eval(base_cfg)
+    st_coeffs = _eval(st_cfg)
+    # Effective conductivity drops in the q < 1 core (reducing toc_psi), while
+    # d_face_psi stays untouched and CoreTransport.mhd boosts core T_e diff.
+    self.assertLess(
+        float(st_coeffs.transient_out_cell[0][0]),
+        0.5 * float(base_coeffs.transient_out_cell[0][0]),
+    )
+    np.testing.assert_allclose(
+        st_coeffs.transient_out_cell[0][-1],
+        base_coeffs.transient_out_cell[0][-1],
+        rtol=1e-5,
+    )
+    np.testing.assert_allclose(
+        st_coeffs.d_face[0], base_coeffs.d_face[0], rtol=1e-12
+    )
+    self.assertGreater(
+        float(st_coeffs.d_face[1][1]), float(base_coeffs.d_face[1][1])
+    )
+
+  def test_continuous_sawtooth_anomalous_psi_diffusion_wiring(self):
+    base_cfg = {
+        'pedestal': {},
+        'transport': {
+            'core_transport_models': {
+                'prescribed': {
+                    'model_name': 'prescribed',
+                    'chi_i': 1.0,
+                    'chi_e': 1.0,
+                }
+            }
+        },
+        'solver': {},
+        'profile_conditions': {
+            'I_p': 15e6,
+            'I_p_source': 'profile_conditions',
+            'psi_source': 'j',
+            'current_profile_nu': 3.0,
+        },
+        'numerics': {'evolve_current': True, 'evolve_electron_heat': True},
+        'sources': {},
+        'geometry': {'model_name': 'circular', 'n_rho': 12},
+        'plasma_composition': {},
+    }
+    st_cfg = copy.deepcopy(base_cfg)
+    st_cfg['mhd'] = {
+        'sawtooth': {
+            'sawtooth_type': 'continuous',
+            'model': {
+                'model_name': 'anomalous_psi_diffusion',
+                'chi_e_sawtooth': 2.0,
+                'chi_i_sawtooth': 2.0,
+                'D_e_sawtooth': 0.5,
+                'mixing_radius_multiplier': 1.3,
+            },
+        }
+    }
+
+    def _eval(cfg_dict):
+      inputs = _make_calc_coeffs_inputs(config.ToraxConfig.from_dict(cfg_dict))
+      return calc_coeffs.calc_coeffs(
+          runtime_params=inputs.runtime_params,
+          geo=inputs.geo,
+          solver_state=inputs.core_profiles.to_solver_state(),
+          explicit_model_outputs=inputs.explicit_model_outputs,
+          models=inputs.models,
+          evolving_names=('psi', 'T_e'),
+          model_state=inputs.model_state,
+      )
+
+    base_coeffs = _eval(base_cfg)
+    st_coeffs = _eval(st_cfg)
+    # Poloidal-flux diffusivity increases in the q < 1 core (faces > 0), stays
+    # pinned to 1x at the LCFS, and preserves neoclassical conductivity toc_psi.
+    np.testing.assert_allclose(
+        st_coeffs.transient_out_cell[0],
+        base_coeffs.transient_out_cell[0],
+        rtol=1e-12,
+    )
+    self.assertGreater(
+        float(st_coeffs.d_face[0][1]), 2.0 * float(base_coeffs.d_face[0][1])
+    )
+    np.testing.assert_allclose(
+        st_coeffs.d_face[0][-1], base_coeffs.d_face[0][-1], rtol=1e-12
+    )
+    self.assertGreater(
+        float(st_coeffs.d_face[1][1]), float(base_coeffs.d_face[1][1])
+    )
+
 
 if __name__ == '__main__':
   absltest.main()

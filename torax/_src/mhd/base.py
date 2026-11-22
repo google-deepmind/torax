@@ -16,8 +16,22 @@
 
 import dataclasses
 
+import jax
 from torax._src import static_dataclass
+from torax._src.mhd.sawtooth import continuous_sawtooth
 from torax._src.mhd.sawtooth import sawtooth_models as sawtooth_models_lib
+
+
+@jax.tree_util.register_dataclass
+@dataclasses.dataclass(frozen=True)
+class MHDOutputs:
+  """Outputs evaluated by active MHD models.
+
+  Attributes:
+    sawtooth: Optional outputs from the active sawtooth model.
+  """
+
+  sawtooth: continuous_sawtooth.ContinuousSawtoothOutputs | None = None
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
@@ -28,4 +42,9 @@ class MHDModels(static_dataclass.StaticDataclass):
   functions, so it is immutable and supports comparison and hashing by value.
   """
 
-  sawtooth_models: sawtooth_models_lib.SawtoothModels | None
+  discrete_sawtooth_models: (
+      sawtooth_models_lib.DiscreteSawtoothModels | None
+  ) = None
+  continuous_sawtooth_model: (
+      continuous_sawtooth.ContinuousSawtoothModel | None
+  ) = None

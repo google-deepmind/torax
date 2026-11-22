@@ -29,12 +29,15 @@ from torax._src import array_typing
 from torax._src import model_state as model_state_lib
 from torax._src.core_profiles import core_profiles as core_profiles_lib
 from torax._src.edge import base as edge_base
+from torax._src.fvm import cell_variable
 from torax._src.geometry import geometry as geometry_lib
+from torax._src.mhd import base as mhd_base
 from torax._src.orchestration import sim_error as sim_error_lib
 from torax._src.orchestration import sim_state
 from torax._src.output_tools import output_grid_context
 from torax._src.output_tools import output_keys
 from torax._src.output_tools import post_processing
+from torax._src.physics import psi_calculations
 from torax._src.solver import (
     solver_numeric_outputs as solver_numeric_outputs_lib,
 )
@@ -45,6 +48,24 @@ from torax._src.transport_model import transport_coeffs
 import xarray as xr
 
 # Internal import.
+
+
+def _calculate_anomalous_psi_diffusion_currents(
+    psi: cell_variable.CellVariable,
+    geo: geometry_lib.Geometry,
+    psi_diffusivity_multiplier_face: array_typing.FloatVectorFace,
+    min_rho_norm: float,
+) -> tuple[array_typing.FloatVectorCell, array_typing.FloatVectorCell]:
+  """Computes equivalent parallel and toroidal anomalous psi-diff currents."""
+  j_parallel = psi_calculations.calculate_j_parallel_anomalous_psi_diffusion(
+      psi=psi,
+      geo=geo,
+      psi_diffusivity_multiplier_face=psi_diffusivity_multiplier_face,
+  )
+  j_toroidal = psi_calculations.j_parallel_to_j_toroidal(
+      j_parallel, geo, min_rho_norm
+  )
+  return j_parallel, j_toroidal
 
 
 def _unstack_pytree(tree: Any) -> tuple[Any, ...]:
@@ -190,6 +211,9 @@ class StateHistory:
     ) = state_history.solver_numeric_outputs
     self._stacked_edge_outputs: edge_base.EdgeModelOutputs | None = (
         state_history.edge_outputs
+    )
+    self._stacked_mhd_outputs: mhd_base.MHDOutputs | None = (
+        state_history.mhd_outputs
     )
     self._geometry: geometry_lib.Geometry = state_history.geometry
     self._stacked_model_state: model_state_lib.ModelState = (
@@ -387,20 +411,51 @@ class StateHistory:
     )
     return self._output_grid_context.build_dataset(numerics_vars)
 
+  def _build_sawtooth_datatree(self) -> xr.DataTree | None:
+    """Builds the `/auxiliary/sawtooth` xr.DataTree if active."""
+    if (
+        self._stacked_mhd_outputs is None
+        or self._stacked_mhd_outputs.sawtooth is None
+    ):
+      return None
+    grid = self._output_grid_context
+    sawtooth_outputs = self._stacked_mhd_outputs.sawtooth
+    sawtooth_vars = sawtooth_outputs.to_output_dict(grid)
+    psi_diffusion_multiplier = sawtooth_outputs.psi_diffusivity_multiplier_face
+    if psi_diffusion_multiplier is not None:
+      j_parallel, j_toroidal = jax.vmap(
+          functools.partial(
+              _calculate_anomalous_psi_diffusion_currents,
+              min_rho_norm=self._torax_config.numerics.min_rho_norm,
+          )
+      )(
+          self._core_profiles.poloidal_flux.psi,
+          self._geometry,
+          psi_diffusion_multiplier,
+      )
+      sawtooth_vars[output_keys.J_PARALLEL_ANOMALOUS_PSI_DIFFUSION] = grid.pack(
+          output_keys.J_PARALLEL_ANOMALOUS_PSI_DIFFUSION, j_parallel
+      )
+      sawtooth_vars[output_keys.J_TOROIDAL_ANOMALOUS_PSI_DIFFUSION] = grid.pack(
+          output_keys.J_TOROIDAL_ANOMALOUS_PSI_DIFFUSION, j_toroidal
+      )
+    return xr.DataTree(dataset=grid.build_dataset(sawtooth_vars))
+
   def _build_auxiliary_datatree(self) -> xr.DataTree | None:
-    """Builds the auxiliary xr.DataTree if turbulent transport has children."""
+    """Builds the auxiliary xr.DataTree from active auxiliary model outputs."""
+    children: dict[str, xr.DataTree] = {}
     turbulent_transport_tree = (
         self._stacked_core_transport.turbulent.to_xr_datatree(
             self._output_grid_context
         )
     )
-    if not turbulent_transport_tree.children:
+    if turbulent_transport_tree.children:
+      children[output_keys.TURBULENT_TRANSPORT] = turbulent_transport_tree
+    if (sawtooth_tree := self._build_sawtooth_datatree()) is not None:
+      children[output_keys.SAWTOOTH] = sawtooth_tree
+    if not children:
       return None
-    return xr.DataTree(
-        children={
-            output_keys.TURBULENT_TRANSPORT: turbulent_transport_tree,
-        },
-    )
+    return xr.DataTree(children=children)
 
   def simulation_output_to_xr(self) -> xr.DataTree:
     """Build an xr.DataTree of the simulation output.
@@ -409,8 +464,9 @@ class StateHistory:
     `jax.jit`.
 
     Returns:
-      A xr.DataTree containing a single top level xr.Dataset and four child
-      datasets. The top level dataset contains the following variables:
+      An xr.DataTree containing a single top-level xr.Dataset and child
+      datasets (with optional edge, auxiliary, and model_state groups). The
+      top-level dataset contains the following variables:
         - time: The time of the simulation.
         - rho_norm: The normalized toroidal coordinate on the cell grid with the
             left and right face boundaries added.
@@ -423,8 +479,8 @@ class StateHistory:
         - profiles: Contains data variables for 1D profiles.
         - scalars: Contains data variables for scalars.
         - edge: Contains data variables for the edge model, if one is active.
-        - auxiliary: Contains auxiliary model outputs, such as turbulent
-            transport component outputs, if any are present.
+        - auxiliary: Contains auxiliary model outputs (such as turbulent
+            transport and sawtooth diagnostics), if any are present.
         - model_state: Contains cross-timestep model states, if any are active.
     """
     profiles_dataset, scalars_dataset = (
