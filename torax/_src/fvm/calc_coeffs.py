@@ -243,9 +243,14 @@ def _calc_coeffs_full(
   v_face_psi = jnp.zeros_like(d_face_psi)
 
   # Physical transport excludes Pereverzev-Corrigan stabilization terms.
-  physical_transport = transport_coeffs_lib.sum_transport_coeffs(
+  physical_coeffs = [
       transport_coefficients.turbulent.total,
       transport_coefficients.neoclassical,
+  ]
+  if transport_coefficients.mhd is not None:
+    physical_coeffs.append(transport_coefficients.mhd)
+  physical_transport = transport_coeffs_lib.sum_transport_coeffs(
+      *physical_coeffs
   )
 
   # Convert to "full" coefficients, i.e. the entire coefficient preceding the

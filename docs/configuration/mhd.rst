@@ -14,14 +14,27 @@ the sawtooth model will be disabled.
 sawtooth
 ========
 
-.. torax_config:: torax._src.mhd.sawtooth.config.SawtoothConfig
+Discrete sawtooth model
+-----------------------
+
+.. torax_config:: torax._src.mhd.sawtooth.config.DiscreteSawtoothConfig
 
 trigger_model
--------------
+^^^^^^^^^^^^^
 
 .. torax_config:: torax._src.mhd.sawtooth.simple_trigger.SimpleTriggerConfig
 
 redistribution_model
---------------------
+^^^^^^^^^^^^^^^^^^^^
 
 .. torax_config:: torax._src.mhd.sawtooth.simple_redistribution.SimpleRedistributionConfig
+
+Continuous sawtooth model
+-------------------------
+
+.. torax_config:: torax._src.mhd.sawtooth.continuous_sawtooth.ContinuousSawtoothConfig
+
+model
+^^^^^
+
+.. torax_config:: torax._src.mhd.sawtooth.continuous_sawtooth.AnomalousResistivityConfig
