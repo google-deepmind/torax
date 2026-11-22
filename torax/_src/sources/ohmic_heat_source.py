@@ -75,11 +75,14 @@ class OhmicHeatSource(source_lib.SourceUsingCoreProfiles):
         - SourceState for this source.
     """
     del runtime_params
-    # Joule dissipation of the Ohmic current, P_ohm = sigma <E.B>^2 / <B^2>,
-    # with <E.B> from dpsi/dt at fixed toroidal flux (psidot is at fixed
-    # rho_norm). See the "Ohmic power" section of docs/physics_models.rst.
+    # Joule dissipation of the collisional current, P_ohm = sigma <E.B>^2 /
+    # <B^2>, with <E.B> from the collisional loop voltage at fixed toroidal flux
+    # (`effective_psidot_collisional` equals `psidot` unless
+    # `anomalous_psi_diffusion` continuous sawteeth separate the inductive and
+    # collisional fields). See the "Ohmic power" section of
+    # docs/physics_models.rst.
     psidot_fixed_phi = (
-        core_profiles.psidot.value
+        core_profiles.effective_psidot_collisional.value
         - geo.rho_norm
         * phi_b_dot
         / (2.0 * geo.Phi_b)
