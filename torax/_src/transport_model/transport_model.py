@@ -149,7 +149,7 @@ class TransportModel(static_dataclass.StaticDataclass):
 
     Returns:
       A tuple of (turbulent_transport, updated_transport_state), where
-      turbulent_transport contains the combined 4-channel coefficients and
+      turbulent_transport contains the combined transport coefficients and
       individual model outputs, and updated_transport_state is the updated
       TransportState.
     """
@@ -303,7 +303,14 @@ class TransportModel(static_dataclass.StaticDataclass):
     accumulators = {}
     locks = {}
 
-    for channel in ('chi_face_ion', 'chi_face_el', 'd_face_el', 'v_face_el'):
+    for channel in (
+        'chi_face_ion',
+        'chi_face_el',
+        'd_face_el',
+        'v_face_el',
+        'v_heat_face_ion',
+        'v_heat_face_el',
+    ):
       accumulators[channel] = zero_profile
       locks[channel] = zero_bool
     model_outputs: dict[str, transport_coeffs.TransportCoeffs] = {}
@@ -335,6 +342,8 @@ class TransportModel(static_dataclass.StaticDataclass):
           ('chi_face_el', params.disable_chi_e),
           ('d_face_el', params.disable_D_e),
           ('v_face_el', params.disable_V_e),
+          ('v_heat_face_ion', params.disable_chi_i),
+          ('v_heat_face_el', params.disable_chi_e),
       )
 
       for channel, is_disabled in channels_and_flags:
@@ -344,6 +353,8 @@ class TransportModel(static_dataclass.StaticDataclass):
         )
 
         val = getattr(coeffs, channel)
+        if val is None:
+          val = zero_profile
         if params.merge_mode == enums.MergeMode.OVERWRITE:
           # Wiping: Replace accumulator values where active.
           accumulators[channel] = jnp.where(
@@ -396,6 +407,8 @@ class TransportModel(static_dataclass.StaticDataclass):
         chi_face_el=chi_face_el,
         d_face_el=d_face_el,
         v_face_el=v_face_el,
+        v_heat_face_ion=input_coeffs.v_heat_face_ion,
+        v_heat_face_el=input_coeffs.v_heat_face_el,
     )
 
   def _smooth_coeffs(
