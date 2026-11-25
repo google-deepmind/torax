@@ -508,6 +508,75 @@ class QuasilinearUtilsTest(parameterized.TestCase):
     np.testing.assert_allclose(gradients.lref_over_lni1, expected_lni1)
     self.assertFalse(np.allclose(gradients.lref_over_lni1, unscaled_lni1))
 
+  @parameterized.parameters(0.0, 1e-5)
+  def test_calculate_diffusive_convective_split_regimes_and_conservation(
+      self, flux_smooth_width: float
+  ):
+    # Covers flat gradient, inside-band (+/-), down-gradient outside band (+/-),
+    # up-gradient, and small down-gradient flux inside smooth_width.
+    flux = jnp.array([0.5, 0.5, -0.5, 0.5, -0.7, 0.5, 5e-6])
+    grad = jnp.array([0.0, 0.1, -0.1, 1.5, -0.8, -1.5, 1.5])
+    d_pure = jnp.where(
+        grad == 0.0, 0.0, flux / jnp.where(grad == 0.0, 1.0, grad)
+    )
+    v_pure = flux / 2.0
+    diffusivity, convectivity = (
+        quasilinear_utils.calculate_diffusive_convective_split(
+            pure_diffusivity=d_pure,
+            pure_convectivity=v_pure,
+            normalized_log_grad=grad,
+            normalized_log_grad_min=0.2,
+            normalized_flux=flux,
+            flux_smooth_width=flux_smooth_width,
+        )
+    )
+    np.testing.assert_allclose(
+        diffusivity * grad + 2.0 * convectivity, flux, rtol=1e-12
+    )
+    self.assertTrue(np.all(diffusivity >= 0.0))
+    # Down-gradient outside transition band: bit-exact unsplit division.
+    np.testing.assert_array_equal(diffusivity[3:5], d_pure[3:5])
+    np.testing.assert_array_equal(convectivity[3:5], jnp.zeros(2))
+    # Flat gradient and up-gradient: purely convective.
+    conv_idx = jnp.array([0, 5])
+    np.testing.assert_array_equal(diffusivity[conv_idx], jnp.zeros(2))
+    np.testing.assert_array_equal(convectivity[conv_idx], v_pure[conv_idx])
+
+  @parameterized.named_parameters(
+      ('grad_zero', 'grad', 0.0, 0.4, 1e-9),
+      ('grad_min_pos', 'grad', 0.2, 0.4, 1e-9),
+      ('grad_min_neg', 'grad', -0.2, -0.4, 1e-9),
+      ('flux_zero', 'flux', 0.0, 1.5, 1e-12),
+      ('flux_smooth_width', 'flux', 1e-5, 1.5, 1e-12),
+  )
+  def test_calculate_diffusive_convective_split_c1_across_seams(
+      self, vary: str, seam: float, fixed_val: float, eps: float
+  ):
+    def eval_pair(x):
+      flux = jnp.array([fixed_val]) if vary == 'grad' else jnp.array([x])
+      grad = jnp.array([x]) if vary == 'grad' else jnp.array([fixed_val])
+      d_pure = jnp.where(
+          grad == 0.0, 0.0, flux / jnp.where(grad == 0.0, 1.0, grad)
+      )
+      diffusivity, convectivity = (
+          quasilinear_utils.calculate_diffusive_convective_split(
+              pure_diffusivity=d_pure,
+              pure_convectivity=flux / 2.0,
+              normalized_log_grad=grad,
+              normalized_log_grad_min=0.2,
+              normalized_flux=flux,
+              flux_smooth_width=1e-5,
+          )
+      )
+      return jnp.array([diffusivity[0], convectivity[0]])
+
+    jac = jax.jacfwd(eval_pair)
+    lo, hi = jnp.array(seam - eps), jnp.array(seam + eps)
+    np.testing.assert_allclose(
+        eval_pair(lo), eval_pair(hi), rtol=1e-5, atol=1e-7
+    )
+    np.testing.assert_allclose(jac(lo), jac(hi), rtol=1e-4, atol=1e-4)
+
 
 if __name__ == '__main__':
   absltest.main()

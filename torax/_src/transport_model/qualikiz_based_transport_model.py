@@ -42,7 +42,7 @@ from torax._src.transport_model import transport_coeffs
 
 
 @jax.tree_util.register_dataclass
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(kw_only=True, frozen=True)
 class QualikizTransportModelOutput(transport_coeffs.TransportCoeffs):
   """QuaLiKiz transport coefficients with required sub-mode decompositions.
 
@@ -340,8 +340,21 @@ class QualikizBasedTransportModel(component.ComponentTransportModel):
     # while the gyrobohm flux reference length is the minor radius (a_minor).
     # We rescale the normalized logarithmic gradient by the ratio of the two
     # reference lengths (geo.R_major / geo.a_minor).
+    # Divide qi by the physical (unstabilized) ion temperature gradient length
+    # R/L_Ti rather than qualikiz_inputs.lref_over_lti (which includes fast-ion
+    # stabilization R/L_Ti / h). Otherwise the diffusive flux
+    # -chi_i * dT_i/dr would amplify the predicted heat flux qi by h.
+    raw_lref_over_lti = (
+        quasilinear_utils.calculate_normalized_logarithmic_gradient(
+            var=core_profiles.kinetic.T_i,
+            radial_coordinate=geo.r_mid,
+            radial_face_coordinate=geo.r_mid_face,
+            reference_length=geo.R_major,
+            two_point_mask=two_point_mask,
+        )
+    )
     chi_face_ion = (
-        ((geo.R_major / geo.a_minor) * qi) / qualikiz_inputs.lref_over_lti
+        ((geo.R_major / geo.a_minor) * qi) / raw_lref_over_lti
     ) * qualikiz_inputs.chiGB
     chi_face_el = (
         ((geo.R_major / geo.a_minor) * qe) / qualikiz_inputs.lref_over_lte
