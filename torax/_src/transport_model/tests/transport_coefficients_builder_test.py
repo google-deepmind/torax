@@ -336,6 +336,31 @@ class TransportCoefficientsBuilderTest(absltest.TestCase):
     )
     jax.tree.map(np.testing.assert_allclose, result.pereverzev, expected)
 
+  def test_includes_mhd_transport_when_provided(self):
+    mhd_transport = transport_coeffs.TransportCoeffs(
+        chi_face_ion=jnp.ones(self.n_face) * 3.0,
+        chi_face_el=jnp.ones(self.n_face) * 4.0,
+        d_face_el=jnp.ones(self.n_face) * 0.5,
+        v_face_el=jnp.zeros(self.n_face),
+    )
+    result, _ = transport_coefficients_builder.calculate_all_transport_coeffs(
+        transport_model=self.transport_model,
+        transport_state=self.transport_state,
+        neoclassical_transport=self.neoclassical_transport,
+        internal_boundary_conditions=self.empty_ibc,
+        runtime_params=self.runtime_params,
+        geo=self.geo,
+        core_profiles=self.core_profiles,
+        pedestal_model_output=self.ibc_pedestal_output,
+        use_pereverzev=False,
+        mhd_transport=mhd_transport,
+    )
+    self.assertEqual(result.mhd, mhd_transport)
+    expected_total = transport_coeffs.sum_transport_coeffs(
+        self.turbulent_total, self.neoclassical_transport, mhd_transport
+    )
+    jax.tree.map(np.testing.assert_allclose, result.total, expected_total)
+
 
 if __name__ == '__main__':
   absltest.main()

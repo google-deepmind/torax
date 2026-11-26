@@ -66,6 +66,7 @@ _INTERNAL_OR_BASE_CONFIG_CLASSES: frozenset[str] = frozenset({
     'torax._src.geometry.meq.MEQLYBundle',
     'torax._src.geometry.meq.MEQLYSlice',
     'torax._src.geometry.tokamaker.TokaMakerEquilibrium',
+    'torax._src.mhd.sawtooth.continuous_sawtooth.ContinuousSawtoothModelConfigBase',
     'torax._src.mhd.sawtooth.redistribution_base.RedistributionConfig',
     'torax._src.mhd.sawtooth.trigger_base.TriggerConfig',
     'torax._src.neoclassical.bootstrap_current.base.BootstrapCurrentModelConfig',

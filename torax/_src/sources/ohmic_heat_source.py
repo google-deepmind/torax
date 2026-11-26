@@ -34,12 +34,16 @@ from torax._src.torax_pydantic import torax_pydantic
 class OhmicHeatSource(source_lib.SourceUsingCoreProfiles):
   """Ohmic heat source for electron heat equation.
 
-  P_ohm = sigma * <E . B>^2 / <B^2>, the flux-surface-averaged collisional
-  Joule dissipation of the Ohmic (inductive) current. sigma and <E . B> are
-  those of the flux-surface-averaged parallel Ohm's law
-  <j . B> = sigma * <E . B> + <j_ni . B> solved in the psi equation; see e.g.
-  Hinton & Hazeltine, Rev. Mod. Phys. 48, 239 (1976) and Pereverzev &
-  Yushmanov, ASTRA Report IPP 5/98 (2002), Eq. (44).
+  P_ohm = <E . B> * <j_tot . B> / <B^2>, the total electromagnetic work done on
+  the parallel plasma current by the inductive electric field. Using the
+  flux-surface-averaged parallel Ohm's law
+  <j_tot . B> = sigma * <E . B> + <j_ni . B>, this decomposes into the
+  non-negative collisional dissipation sigma * <E . B>^2 / <B^2> plus the
+  non-inductive cross term <E . B> * <j_ni . B> / <B^2> (which can be negative
+  during non-inductive current overdrive, converting wave/beam power into
+  poloidal magnetic energy; see Fisch & Karney, Phys. Rev. Lett. 54, 897 (1985),
+  Hinton & Hazeltine, Rev. Mod. Phys. 48, 239 (1976), and Pereverzev &
+  Yushmanov, ASTRA Report IPP 5/98 (2002), Eq. (44)).
   """
 
   SOURCE_ID: ClassVar[str] = 'ohmic'
@@ -75,18 +79,42 @@ class OhmicHeatSource(source_lib.SourceUsingCoreProfiles):
         - SourceState for this source.
     """
     del runtime_params
-    # Joule dissipation of the Ohmic current, P_ohm = sigma <E.B>^2 / <B^2>,
-    # with <E.B> from dpsi/dt at fixed toroidal flux (psidot is at fixed
-    # rho_norm). See the "Ohmic power" section of docs/physics_models.rst.
-    psidot_fixed_phi = (
-        core_profiles.psidot.value
-        - geo.rho_norm
+    # Inductive parallel electric field from (dpsi/dt)|_Phi (subtracting the
+    # Phi_b_dot grid-motion term). See the "Ohmic power" section of
+    # docs/physics_models/sources.rst.
+    grid_motion_term = (
+        geo.rho_norm
         * phi_b_dot
         / (2.0 * geo.Phi_b)
         * core_profiles.poloidal_flux.psi.grad()
     )
+    psidot_fixed_phi = core_profiles.psidot.value - grid_motion_term
     E_dot_B = geo.F * geo.g3 / (2.0 * jnp.pi) * psidot_fixed_phi
-    P_ohm = core_profiles.conductivity.sigma * E_dot_B**2 / geo.gm5
+    sigma = core_profiles.conductivity.sigma
+    j_ni_dot_B = (
+        jnp.zeros_like(E_dot_B)
+        if core_profiles.j_parallel_non_inductive is None
+        else core_profiles.j_parallel_non_inductive * geo.B_0
+    )
+    if core_profiles.psidot_from_ampere_law is not None:
+      # When d_face_psi is scaled (M != 1, e.g. `anomalous_psi_diffusion`),
+      # `psidot` gives the inductive electric field of the generalized Ohm's
+      # law while `psidot_from_ampere_law` (M = 1) reconstructs Ampère's law
+      # `<j_tot.B>` in the same F * g3 / (2 * pi) metric (reducing identically
+      # to the standard branch wherever M = 1, including circular geometry).
+      # Enforce the exact M = 1 lower bound -(j_ni.B)^2 / (4*sigma*gm5) so
+      # transient negative inductive E_ind from anomalous core psi diffusion
+      # cannot drive unphysical cooling collapse in cold q < 1 layers.
+      psidot_ampere_fixed_phi = (
+          core_profiles.psidot_from_ampere_law.value - grid_motion_term
+      )
+      E_ampere_dot_B = geo.F * geo.g3 / (2.0 * jnp.pi) * psidot_ampere_fixed_phi
+      j_tot_dot_B = sigma * E_ampere_dot_B + j_ni_dot_B
+      p_floor = -(j_ni_dot_B**2) / (4.0 * sigma * geo.gm5)
+      P_ohm = jnp.maximum(E_dot_B * j_tot_dot_B / geo.gm5, p_floor)
+    else:
+      j_tot_dot_B = sigma * E_dot_B + j_ni_dot_B
+      P_ohm = E_dot_B * j_tot_dot_B / geo.gm5
     return core_sources.SourceOutput(power_density_e=P_ohm), source_state
 
 

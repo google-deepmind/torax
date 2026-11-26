@@ -138,6 +138,48 @@ class ImpurityRadiationConstantFractionTest(
         rtol=1e-2,  # TODO(b/382682284): this rtol seems v. high
     )
 
+  def test_negative_net_input_power_clamps_radiation_to_zero(self):
+    impurity_name = (
+        impurity_radiation_heat_sink_lib.ImpurityRadiationHeatSink.SOURCE_ID
+    )
+    impurity_radiation_params = (
+        impurity_radiation_constant_fraction.RuntimeParams(
+            prescribed_values=mock.ANY,
+            mode=sources_runtime_params_lib.Mode.MODEL_BASED,
+            is_explicit=False,
+            fraction_P_heating=0.5,
+        )
+    )
+    runtime_params = mock.create_autospec(
+        runtime_params_lib.RuntimeParams,
+        sources={impurity_name: impurity_radiation_params},
+    )
+    geo = circular_geometry.CircularConfig().build_runtime_params(0.0).geometry
+    impurity_radiation_sink = (
+        impurity_radiation_constant_fraction.ConstantFractionImpurityRadiationHeatSink()
+    )
+    impurity_output, _ = impurity_radiation_sink.get_value(
+        runtime_params=runtime_params,
+        geo=geo,
+        core_profiles=mock.ANY,
+        calculated_core_sources=core_sources.CoreSources(
+            bootstrap_current=mock.ANY,
+            qei=mock.ANY,
+            sources={
+                'ohmic': core_sources.SourceOutput(
+                    power_density_e=-1e5 * jnp.ones_like(geo.rho)
+                ),
+            },
+        ),
+        source_state=source_state_lib.SourceState(),
+    )
+    assert impurity_output.power_density_e is not None
+    chex.assert_trees_all_close(
+        impurity_output.power_density_e,
+        jnp.zeros_like(geo.rho),
+        atol=1e-12,
+    )
+
 
 if __name__ == '__main__':
   absltest.main()
