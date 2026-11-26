@@ -185,6 +185,7 @@ def finalize_outputs(
       pedestal_output=evaluated_state.pedestal_output,
       model_state=final_model_state,
       time_step_calculator_state=time_step_calculator_state_t,
+      mhd_outputs=evaluated_state.mhd_outputs,
   )
 
   # Update the time step calculator state.

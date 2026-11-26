@@ -98,7 +98,9 @@ class ConstantFractionImpurityRadiationHeatSink(
           total_power_in += output.power_density_i
 
     Q_total_in = total_power_in
-    P_total_in = math_utils.volume_integration(Q_total_in, geo)
+    P_total_in = jnp.maximum(
+        math_utils.volume_integration(Q_total_in, geo), 0.0
+    )
 
     # Calculate the heat sink as a fraction of the total power input.
     P_rad = (

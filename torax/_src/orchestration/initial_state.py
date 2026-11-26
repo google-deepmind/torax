@@ -161,6 +161,7 @@ def _get_initial_state(
       time_step_calculator_state=step_fn.time_step_calculator.initial_state(
           runtime_params
       ),
+      mhd_outputs=evaluated_state.mhd_outputs,
   )
 
 
@@ -444,6 +445,7 @@ def get_initial_state_and_post_processed_outputs_from_file(
       time_step_calculator_state=step_fn.time_step_calculator.initial_state(
           runtime_params_for_init
       ),
+      mhd_outputs=evaluated_state.mhd_outputs,
   )
 
   post_processed_outputs = post_processing.make_post_processed_outputs(
