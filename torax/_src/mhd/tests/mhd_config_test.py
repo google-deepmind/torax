@@ -17,11 +17,14 @@ from unittest import mock
 from absl.testing import absltest
 from absl.testing import parameterized
 import jax
+import numpy as np
+import pydantic
 from torax._src import jax_utils
 from torax._src.config import build_runtime_params
 from torax._src.mhd import config as mhd_config
 from torax._src.mhd import runtime_params as mhd_runtime_params
 from torax._src.mhd.sawtooth.discrete import config as discrete_sawtooth_config
+from torax._src.mhd.sawtooth.discrete import prescribed_trigger
 from torax._src.mhd.sawtooth.discrete import runtime_params as discrete_sawtooth_runtime_params
 from torax._src.neoclassical import neoclassical_model as neoclassical_model_lib
 from torax._src.pedestal_model import pedestal_model as pedestal_model_lib
@@ -166,6 +169,80 @@ class MHDConfigTest(parameterized.TestCase):
           output.discrete_sawtooth.trigger_params.minimum_radius, 0.07
       )
       self.assertEqual(jax_utils.get_number_of_compiles(f), 1)
+
+  @parameterized.named_parameters(
+      dict(testcase_name='zero', crash_step_duration=0.0),
+      dict(testcase_name='negative', crash_step_duration=-1e-5),
+      dict(testcase_name='nan', crash_step_duration=float('nan')),
+      dict(testcase_name='inf', crash_step_duration=float('inf')),
+  )
+  def test_invalid_crash_step_duration_raises(self, crash_step_duration: float):
+    with self.assertRaises(pydantic.ValidationError):
+      discrete_sawtooth_config.DiscreteSawtoothConfig.from_dict({
+          'trigger_model': {'model_name': 'simple'},
+          'redistribution_model': {'model_name': 'simple'},
+          'crash_step_duration': crash_step_duration,
+      })
+
+  @parameterized.named_parameters(
+      dict(
+          testcase_name='crash_step_duration_too_small',
+          crash_times=[0.5],
+          crash_step_duration=2e-7,
+          error_regex='crash_step_duration must be strictly greater',
+      ),
+      dict(
+          testcase_name='spacing_too_small',
+          crash_times=[0.1, 0.1 + 1.01e-5],
+          crash_step_duration=1e-5,
+          error_regex=r'crash_step_duration \+ 2 \* tolerance',
+      ),
+  )
+  def test_prescribed_trigger_invalid_config_raises(
+      self,
+      crash_times: list[float],
+      crash_step_duration: float,
+      error_regex: str,
+  ):
+    sawtooth_dict = {
+        'trigger_model': {
+            'model_name': 'prescribed',
+            'crash_times': crash_times,
+        },
+        'redistribution_model': {'model_name': 'simple'},
+        'crash_step_duration': crash_step_duration,
+    }
+    with self.assertRaisesRegex(pydantic.ValidationError, error_regex):
+      discrete_sawtooth_config.DiscreteSawtoothConfig.from_dict(sawtooth_dict)
+
+  def test_prescribed_trigger_updates_crash_times_without_recompile(self):
+    mhd_model = mhd_config.MHDConfig.from_dict({
+        'sawtooth': {
+            'trigger_model': {
+                'model_name': 'prescribed',
+                'crash_times': [0.5, 1.0, 1.5],
+            },
+            'redistribution_model': {'model_name': 'simple'},
+        }
+    })
+
+    @jax.jit
+    def f(x: mhd_config.MHDConfig):
+      return x.build_runtime_params(t=0.0)
+
+    for crash_times in ([0.5, 1.0, 1.5], [0.6, 1.1, 1.6]):
+      mhd_model._update_fields(
+          {'sawtooth.trigger_model.crash_times': crash_times}
+      )
+      out = f(mhd_model)
+      assert out.discrete_sawtooth is not None
+      assert isinstance(
+          out.discrete_sawtooth.trigger_params, prescribed_trigger.RuntimeParams
+      )
+      np.testing.assert_allclose(
+          out.discrete_sawtooth.trigger_params.crash_times, crash_times
+      )
+    self.assertEqual(jax_utils.get_number_of_compiles(f), 1)
 
 
 if __name__ == '__main__':

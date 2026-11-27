@@ -88,6 +88,11 @@ class TimeStepCalculatorConfigBase(torax_pydantic.ConfigBase, abc.ABC):
         allow_backtracking=self.allow_backtracking,
     )
 
+  @property
+  def supports_default_max_steps(self) -> bool:
+    """Whether `default_max_steps` is implemented for this calculator."""
+    return False
+
   def default_max_steps(
       self,
       *,
@@ -213,6 +218,10 @@ class FixedTimeStepCalculatorConfig(TimeStepCalculatorConfigBase):
   dt: torax_pydantic.PositiveTimeVaryingScalarStep = (
       torax_pydantic.ValidatedDefault(1e-1)
   )
+
+  @property
+  def supports_default_max_steps(self) -> bool:
+    return True
 
   def default_max_steps(
       self,

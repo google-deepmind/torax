@@ -18,7 +18,9 @@ import dataclasses
 from torax._src import model_state as model_state_lib
 from torax._src import static_dataclass
 from torax._src.config import runtime_params as runtime_params_lib
+from torax._src.core_profiles import core_profiles as core_profiles_lib
 from torax._src.edge import base as edge_model_lib
+from torax._src.geometry import geometry
 from torax._src.geometry import geometry_model as geometry_model_lib
 from torax._src.internal_boundary_conditions import base_model as internal_boundary_conditions_base_model
 from torax._src.mhd import base as mhd_model_lib
@@ -26,6 +28,7 @@ from torax._src.neoclassical import neoclassical_model as neoclassical_model_lib
 from torax._src.output_tools import output_keys
 from torax._src.pedestal_model import pedestal_model as pedestal_model_lib
 from torax._src.sources import source_models as source_models_lib
+from torax._src.time_step_calculator import time_step_constraint as time_step_constraint_lib
 from torax._src.time_step_calculator.time_step_calculator import TimeStepCalculator
 from torax._src.transport_model import transport_model as transport_model_lib
 import xarray as xr
@@ -52,6 +55,17 @@ class Models(static_dataclass.StaticDataclass):
   internal_boundary_condition_model: (
       internal_boundary_conditions_base_model.InternalBoundaryConditionModel
   )
+
+  def time_step_constraint(
+      self,
+      runtime_params: runtime_params_lib.RuntimeParams,
+      geo: geometry.Geometry,
+      core_profiles: core_profiles_lib.CoreProfiles,
+  ) -> time_step_constraint_lib.TimeStepConstraint | None:
+    """Returns optional timestep constraints from active physics models."""
+    return self.mhd_models.time_step_constraint(
+        runtime_params, geo, core_profiles
+    )
 
   def initial_state_from_datatree(
       self,
