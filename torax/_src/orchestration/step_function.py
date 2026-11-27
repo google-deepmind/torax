@@ -29,7 +29,6 @@ from torax._src.config import runtime_params as runtime_params_lib
 from torax._src.core_profiles import updaters
 from torax._src.edge import base as edge_base
 from torax._src.geometry import geometry
-
 from torax._src.mhd.sawtooth.discrete import sawtooth_solver as sawtooth_solver_lib
 from torax._src.orchestration import adaptive_step
 from torax._src.orchestration import explicit_model_outputs as explicit_model_outputs_lib
@@ -44,7 +43,6 @@ from torax._src.solver import (
     solver_numeric_outputs as solver_numeric_outputs_lib,
 )
 from torax._src.time_step_calculator import time_step_calculator as ts
-
 
 # pylint: disable=invalid-name
 
@@ -266,6 +264,14 @@ class SimulationStepFn:
 
     def _step():
       """Take either the adaptive or fixed step, depending on the config."""
+      dt_constraint = self._solver.models.time_step_constraint(
+          runtime_params_t, geo_t, input_state.core_profiles
+      )
+      dt = self.time_step_calculator.next_dt(
+          runtime_params_t.time_step_calculator,
+          input_state,
+          dt_constraint=dt_constraint,
+      )
       step_args = (
           max_dt,
           runtime_params_t,
@@ -276,16 +282,48 @@ class SimulationStepFn:
           previous_post_processed_outputs,
           runtime_params_provider,
           model_state_t,
+          dt,
       )
-      # If dt backtracking is enabled, take the adaptive step if the max_dt is
-      # greater than the min_dt, otherwise take the fixed step.
+      # `_adaptive_step` aborts immediately with REACHED_MIN_DT if `dt < min_dt`
+      # before running the solver. When `max_dt` or `dt_constraint` deliberately
+      # shortens `dt` to `<= min_dt`, route to `_fixed_step` instead so the
+      # solver gets one shot at landing on the target (still reporting
+      # REACHED_MIN_DT if it fails to converge). If the unconstrained calculator
+      # itself proposed `dt < min_dt` (`dt == unconstrained_dt`), keep routing
+      # to `_adaptive_step` so the normal REACHED_MIN_DT abort still fires.
       if runtime_params_provider.time_step_calculator.allow_backtracking:
-        return jax.lax.cond(
-            max_dt > runtime_params_t.time_step_calculator.min_dt,
+        min_dt = runtime_params_t.time_step_calculator.min_dt
+        use_adaptive = max_dt > min_dt
+        clipped_below_min_dt = None
+        if dt_constraint is not None:
+          unconstrained_dt = self.time_step_calculator.next_dt(
+              runtime_params_t.time_step_calculator,
+              input_state,
+          )
+          clipped_below_min_dt = (dt <= min_dt) & (dt < unconstrained_dt)
+          use_adaptive &= ~clipped_below_min_dt
+        output_state, post_processed_outputs = jax.lax.cond(
+            use_adaptive,
             self._adaptive_step,
             self._fixed_step,
             *step_args,
         )
+        if clipped_below_min_dt is not None:
+          # Preserve stateful calculator history (e.g.
+          # FromPreviousTimeStepCalculator.previous_non_sawtooth_dt) when a
+          # constraint forced a step <= min_dt, so the next unconstrained step
+          # does not spuriously abort with REACHED_MIN_DT.
+          output_state = dataclasses.replace(
+              output_state,
+              time_step_calculator_state=jax.tree.map(
+                  lambda prev, curr: jnp.where(
+                      clipped_below_min_dt, prev, curr
+                  ),
+                  input_state.time_step_calculator_state,
+                  output_state.time_step_calculator_state,
+              ),
+          )
+        return output_state, post_processed_outputs
       else:
         return self._fixed_step(*step_args)
 
@@ -480,16 +518,13 @@ class SimulationStepFn:
       previous_post_processed_outputs: post_processing.PostProcessedOutputs,
       runtime_params_provider: build_runtime_params.RuntimeParamsProvider,
       model_state_t: model_state_lib.ModelState,
+      initial_dt: array_typing.FloatScalar,
   ) -> tuple[
       sim_state.SimState,
       post_processing.PostProcessedOutputs,
   ]:
     """Performs a (possibly) adaptive simulation step."""
     evolving_names = runtime_params_t.numerics.evolving_names
-    initial_dt = self.time_step_calculator.next_dt(
-        runtime_params_t.time_step_calculator,
-        input_state,
-    )
     initial_dt = jnp.minimum(initial_dt, max_dt)
     initial_loop_stats = {
         'inner_solver_iterations': jnp.array(0, jax_utils.get_int_dtype()),
@@ -573,15 +608,12 @@ class SimulationStepFn:
       previous_post_processed_outputs: post_processing.PostProcessedOutputs,
       runtime_params_provider: build_runtime_params.RuntimeParamsProvider,
       model_state_t: model_state_lib.ModelState,
+      dt: array_typing.FloatScalar,
   ) -> tuple[
       sim_state.SimState,
       post_processing.PostProcessedOutputs,
   ]:
     """Performs a single simulation step."""
-    dt = self.time_step_calculator.next_dt(
-        runtime_params_t.time_step_calculator,
-        input_state,
-    )
     dt = jnp.minimum(dt, max_dt)
 
     runtime_params_t_plus_dt, geo_t_plus_dt, updated_geometry_state = (
