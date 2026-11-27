@@ -15,7 +15,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import dataclasses
+import types
 from typing import Literal
 
 from fusion_surrogates.tglfnn_ukaea import tglfnn_ukaea_model
@@ -30,12 +32,108 @@ from torax._src.transport_model import transport_coeffs
 from torax._src.transport_model import transport_state as transport_state_lib
 
 
+# Training input bounds (min, max) for each machine, ordered to match
+# `TGLFNNukaeaModel.input_labels`. Taken from Zanisi et al., "TGLFNN-UKAEA:
+# Multi-machine surrogate models of TGLF for EuroFusion tokamaks and STEP".
+#
+# `multimachine` was trained on a Latin hypercube; bounds are the hypercube
+# ranges from Table 1 of the paper.
+_INPUT_RANGES_MULTIMACHINE: Mapping[str, tuple[float, float]] = (
+    types.MappingProxyType({
+        "RLNS_1": (-2.0, 15.0),
+        "RLTS_1": (0.0, 25.0),
+        "RLTS_2": (0.0, 25.0),
+        "TAUS_2": (0.25, 2.5),
+        "RMIN_LOC": (0.1, 1.0),
+        "DRMAJDX_LOC": (-0.3, 0.0),
+        "Q_LOC": (0.66, 8.0),
+        "SHAT": (-1.0, 5.0),
+        "XNUE": (1e-5, 5.0),
+        "KAPPA_LOC": (1.0, 1.5),
+        "DELTA_LOC": (-0.2, 0.3),
+        "ZEFF": (1.0, 3.0),
+        "VEXB_SHEAR": (-0.2, 0.2),
+    })
+)
+
+# STEP was trained on samples from a kernel density estimate of STEP ramp-up
+# simulations rather than a hypercube, so there is no tabulated range. Bounds
+# are the support of the training distributions in Figure 2 of the paper
+# (`BETAE` converted from % to a fraction).
+_INPUT_RANGES_STEP: Mapping[str, tuple[float, float]] = types.MappingProxyType({
+    "RLNS_1": (-1.4, 2.6),
+    "RLTS_1": (0.08, 6.1),
+    "RLTS_2": (0.07, 7.5),
+    "TAUS_2": (0.2, 1.1),
+    "RMIN_LOC": (0.095, 0.89),
+    "DRMAJDX_LOC": (-0.49, 0.0),
+    "Q_LOC": (0.87, 21.5),
+    "SHAT": (-0.94, 4.1),
+    "XNUE": (8.5e-4, 0.066),
+    "KAPPA_LOC": (1.38, 3.03),
+    "S_KAPPA_LOC": (-0.13, 0.58),
+    "DELTA_LOC": (-0.063, 0.46),
+    "S_DELTA_LOC": (-0.042, 0.69),
+    "BETAE": (3.7e-4, 0.0226),
+    "ZEFF": (1.0, 3.0),
+})
+
+
+def get_input_ranges(
+    machine: Literal["step", "multimachine"],
+) -> Mapping[str, tuple[float, float]]:
+  """Returns training input ranges for the given machine."""
+  match machine:
+    case "step":
+      return _INPUT_RANGES_STEP
+    case "multimachine":
+      return _INPUT_RANGES_MULTIMACHINE
+    case _:
+      raise ValueError(f"Unsupported machine: {machine}")
+
+
+def clip_inputs(
+    inputs: jax.Array,
+    clip_margin: float,
+    input_ranges: Mapping[str, tuple[float, float]],
+) -> jax.Array:
+  """Clips TGLFNN input features to within `clip_margin` of training bounds.
+
+  Args:
+    inputs: Unnormalized input tensor of shape `(..., n_inputs)`, ordered to
+      match `input_ranges`.
+    clip_margin: Multiplicative inward margin factor (e.g. `0.95` shrinks each
+      finite bound inward by 5% of its magnitude, matching QLKNN).
+    input_ranges: Ordered mapping from input feature name to `(min, max)`
+      training bounds.
+
+  Returns:
+    Clipped input tensor with the same shape as `inputs`.
+  """
+  min_vals = jnp.asarray(
+      [bounds[0] for bounds in input_ranges.values()], dtype=inputs.dtype
+  )
+  max_vals = jnp.asarray(
+      [bounds[1] for bounds in input_ranges.values()], dtype=inputs.dtype
+  )
+  min_vals = min_vals + jnp.where(
+      jnp.isfinite(min_vals), jnp.abs(min_vals) * (1.0 - clip_margin), 0.0
+  )
+  max_vals = max_vals - jnp.where(
+      jnp.isfinite(max_vals), jnp.abs(max_vals) * (1.0 - clip_margin), 0.0
+  )
+  return jnp.clip(inputs, min_vals, max_vals)
+
+
 # pylint: disable=invalid-name
 @jax.tree_util.register_dataclass
 @dataclasses.dataclass(frozen=True)
 class RuntimeParams(tglf_based_transport_model.RuntimeParams):
-  # Left blank for future extension: bool
-  pass
+  """Runtime parameters for TGLFNN-ukaea transport model."""
+
+  clip_margin: float
+  clip_inputs: bool = jax.tree.static()
+  clip_heat_fluxes: bool = jax.tree.static()
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
@@ -129,6 +227,11 @@ class TGLFNNukaeaTransportModel(
       case _:
         raise ValueError(f"Unsupported machine: {self.machine}")
 
+  @property
+  def input_ranges(self) -> Mapping[str, tuple[float, float]]:
+    """Training input ranges for the configured machine."""
+    return get_input_ranges(self.machine)
+
   def call_implementation(
       self,
       transport: tglf_based_transport_model.RuntimeParams,
@@ -141,6 +244,7 @@ class TGLFNNukaeaTransportModel(
       transport_coeffs.TransportCoeffs,
       transport_state_lib.ComponentTransportState,
   ]:
+    assert isinstance(transport, RuntimeParams)
     tglf_inputs = self._prepare_tglf_inputs(
         transport=transport,
         geo=geo,
@@ -148,13 +252,27 @@ class TGLFNNukaeaTransportModel(
         two_point_mask=two_point_mask,
     )
     tglfnn_inputs = self._prepare_tglfnn_inputs(tglf_inputs)
+    if transport.clip_inputs:
+      tglfnn_inputs = clip_inputs(
+          tglfnn_inputs,
+          transport.clip_margin,
+          self.input_ranges,
+      )
     predictions = self.model.predict(tglfnn_inputs)
+
+    ion_heat_flux_GB = predictions["efi_gb"][..., 0]
+    electron_heat_flux_GB = predictions["efe_gb"][..., 0]
+    if transport.clip_heat_fluxes:
+      # Clip turbulent heat fluxes to be non-negative (matching QLKNN) to
+      # prevent anti-diffusive heat transport when extrapolating near the edge.
+      ion_heat_flux_GB = jnp.maximum(ion_heat_flux_GB, 0.0)
+      electron_heat_flux_GB = jnp.maximum(electron_heat_flux_GB, 0.0)
 
     # TODO(b/323504363): expose variance outputs
     return (
         self._make_transport_coeffs(
-            ion_heat_flux_GB=predictions["efi_gb"][..., 0],
-            electron_heat_flux_GB=predictions["efe_gb"][..., 0],
+            ion_heat_flux_GB=ion_heat_flux_GB,
+            electron_heat_flux_GB=electron_heat_flux_GB,
             # TODO(b/323504363): Convert pfi to pfe for multi-ion plasmas
             electron_particle_flux_GB=predictions["pfi_gb"][..., 0],
             tglf_inputs=tglf_inputs,
