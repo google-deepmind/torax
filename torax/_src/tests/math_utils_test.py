@@ -563,6 +563,250 @@ class MathUtilsTest(parameterized.TestCase):
         (matrix @ rho_face)[idx], rho_face[idx], atol=5e-4
     )
 
+  def test_smooth_clip_values_and_bounds(self):
+    xs = jnp.array([-1.0, 0.0, 0.05, 0.1, 0.5, 0.9, 0.95, 1.0, 2.0])
+    clipped = math_utils.smooth_clip(xs, min_val=0.0, max_val=1.0, margin=0.1)
+    # At t = 0.5 inside the transition band: t^3 * (6 - 8t + 3t^2) = 11 / 32.
+    mid_offset = (11.0 / 32.0) * 0.1
+    expected = jnp.array([
+        0.0,
+        0.0,
+        mid_offset,
+        0.1,
+        0.5,
+        0.9,
+        1.0 - mid_offset,
+        1.0,
+        1.0,
+    ])
+    np.testing.assert_allclose(clipped, expected)
+
+  def test_smooth_clip_is_monotone(self):
+    fn = lambda x: math_utils.smooth_clip(
+        x, min_val=0.0, max_val=1.0, margin=0.1
+    )
+    grid = jnp.linspace(-0.1, 1.1, 501)
+    slopes = jax.vmap(jax.grad(fn))(grid)
+    self.assertGreaterEqual(float(jnp.min(slopes)), -1e-12)
+    self.assertLessEqual(float(jnp.max(slopes)), 1.512 + 1e-6)
+
+  @parameterized.parameters(
+      (0.0, 0.0),
+      (0.1, 1.0),
+      (0.9, 1.0),
+      (1.0, 0.0),
+  )
+  def test_smooth_clip_is_c2_at_seam(self, pt, expected_slope):
+    fn = lambda x: math_utils.smooth_clip(
+        x, min_val=0.0, max_val=1.0, margin=0.1
+    )
+    grad_fn = jax.grad(fn)
+    hess_fn = jax.grad(grad_fn)
+    np.testing.assert_allclose(grad_fn(pt), expected_slope, atol=1e-7)
+    np.testing.assert_allclose(
+        hess_fn(pt - 1e-9), hess_fn(pt + 1e-9), atol=1e-5
+    )
+
+  @parameterized.product(
+      bounds_and_margin=(
+          (0.0, 1.0, 0.1),
+          (0.0, 1.0, 10.0),
+          (0.0, None, 0.1),
+          (None, 1.0, 0.1),
+          (None, None, 0.1),
+      ),
+      x_val=(-jnp.inf, jnp.inf, 0.5),
+  )
+  def test_smooth_clip_finite_ad_with_infinite_x(
+      self, bounds_and_margin, x_val
+  ):
+    lo, hi, margin = bounds_and_margin
+
+    def fn(x, m):
+      return math_utils.smooth_clip(x, lo, hi, margin=m)
+
+    args = (jnp.array(x_val), jnp.array(margin))
+    grads = jax.grad(fn, argnums=(0, 1))(*args)
+    self.assertTrue(all(np.isfinite(float(g)) for g in grads))
+    _, tangent = jax.jvp(fn, args, (jnp.array(1.0), jnp.array(1.0)))
+    self.assertTrue(np.isfinite(float(tangent)))
+
+  @parameterized.named_parameters(
+      dict(testcase_name='nan_min', min_val=jnp.nan, max_val=1.0, margin=0.1),
+      dict(testcase_name='nan_max', min_val=0.0, max_val=jnp.nan, margin=0.1),
+      dict(
+          testcase_name='nan_margin', min_val=0.0, max_val=1.0, margin=jnp.nan
+      ),
+      dict(
+          testcase_name='nan_lower_margin',
+          min_val=0.0,
+          max_val=1.0,
+          margin=(jnp.nan, 0.1),
+      ),
+      dict(
+          testcase_name='nan_upper_margin',
+          min_val=0.0,
+          max_val=1.0,
+          margin=(0.1, jnp.nan),
+      ),
+  )
+  def test_smooth_clip_nan_propagates(self, min_val, max_val, margin):
+    xs = jnp.array([-5.0, 0.5, 5.0])
+    self.assertTrue(
+        np.all(
+            np.isnan(
+                math_utils.smooth_clip(xs, min_val, max_val, margin=margin)
+            )
+        )
+    )
+
+  @parameterized.parameters(0.0, -0.5)
+  def test_smooth_clip_nonpositive_margin_reduces_to_hard_clip(self, margin):
+    xs = jnp.array([-5.0, 0.5, 5.0])
+    np.testing.assert_allclose(
+        math_utils.smooth_clip(xs, 0.0, 1.0, margin=margin),
+        jnp.clip(xs, 0.0, 1.0),
+    )
+
+  def test_smooth_clip_inverted_bounds_match_jnp_clip(self):
+    xs = jnp.array([-5.0, 0.5, 5.0])
+    np.testing.assert_allclose(
+        math_utils.smooth_clip(xs, min_val=2.0, max_val=1.0, margin=0.1),
+        jnp.clip(xs, 2.0, 1.0),
+    )
+
+  @parameterized.named_parameters(
+      dict(
+          testcase_name='lower_only',
+          min_val=0.0,
+          max_val=None,
+          expected=[0.0, 0.5, 5.0],
+      ),
+      dict(
+          testcase_name='upper_only',
+          min_val=None,
+          max_val=1.0,
+          expected=[-5.0, 0.5, 1.0],
+      ),
+      dict(
+          testcase_name='unbounded',
+          min_val=None,
+          max_val=None,
+          expected=[-5.0, 0.5, 5.0],
+      ),
+  )
+  def test_smooth_clip_none_bounds_disable_clipping(
+      self, min_val, max_val, expected
+  ):
+    xs = jnp.array([-5.0, 0.5, 5.0])
+    np.testing.assert_allclose(
+        math_utils.smooth_clip(
+            xs, min_val=min_val, max_val=max_val, margin=0.1
+        ),
+        jnp.array(expected),
+    )
+
+  def test_smooth_clip_narrow_interval_caps_margin_at_half_span(self):
+    clipped = math_utils.smooth_clip(
+        jnp.array([-1.0, 0.0, 0.5, 1.0, 2.0]),
+        min_val=0.0,
+        max_val=1.0,
+        margin=10.0,
+    )
+    np.testing.assert_allclose(clipped, jnp.array([0.0, 0.0, 0.5, 1.0, 1.0]))
+
+  def test_smooth_clip_asymmetric_margin_tuple(self):
+    xs = jnp.array([0.0, 0.05, 0.1, 5.0, 9.0, 9.5, 10.0])
+    clipped = math_utils.smooth_clip(
+        xs, min_val=0.0, max_val=10.0, margin=(0.1, 1.0)
+    )
+    expected = jnp.array([
+        0.0,
+        (11.0 / 32.0) * 0.1,
+        0.1,
+        5.0,
+        9.0,
+        10.0 - (11.0 / 32.0) * 1.0,
+        10.0,
+    ])
+    np.testing.assert_allclose(clipped, expected)
+
+  def test_smooth_clip_overlapping_asymmetric_margins_meet_c2(self):
+    # Margins (0.2, 0.8) on [0, 0.5] scale to (0.1, 0.4), meeting at x = 0.1.
+    fn = lambda x: math_utils.smooth_clip(
+        x, min_val=0.0, max_val=0.5, margin=(0.2, 0.8)
+    )
+    grad_fn = jax.grad(fn)
+    hess_fn = jax.grad(grad_fn)
+    np.testing.assert_allclose(fn(0.1), 0.1)
+    np.testing.assert_allclose(grad_fn(0.1), 1.0, atol=1e-7)
+    np.testing.assert_allclose(
+        hess_fn(0.1 - 1e-9), hess_fn(0.1 + 1e-9), atol=1e-5
+    )
+
+  def test_smooth_clip_one_side_hard_other_side_smooth(self):
+    xs = jnp.array([-1.0, 0.0, 0.05, 0.5, 0.9, 1.0])
+    clipped = math_utils.smooth_clip(
+        xs, min_val=0.0, max_val=1.0, margin=(0.0, 0.2)
+    )
+    expected = jnp.array([0.0, 0.0, 0.05, 0.5, 1.0 - (11.0 / 32.0) * 0.2, 1.0])
+    np.testing.assert_allclose(clipped, expected)
+
+  @parameterized.parameters(jnp.float32, jnp.bfloat16)
+  def test_smooth_clip_preserves_dtype(self, dtype):
+    out = math_utils.smooth_clip(
+        jnp.array([0.05, 0.5], dtype=dtype), 0.0, 1.0, margin=0.1
+    )
+    self.assertEqual(out.dtype, dtype)
+
+  def test_smooth_clip_python_float_with_disable_jit(self):
+    with jax.disable_jit():
+      out = math_utils.smooth_clip(0.5, 0.0, 1.0, margin=0.1)
+    np.testing.assert_allclose(out, 0.5)
+
+  @parameterized.named_parameters(
+      dict(testcase_name='log_scale', log_scale=True),
+      dict(testcase_name='linear_scale', log_scale=False),
+  )
+  def test_smooth_piecewise_lookup_values_and_midpoint(self, log_scale: bool):
+    knots = np.array([1.0, 10.0])
+    values = np.array([[1.0, 3.0, 7.0], [10.0, 20.0, 40.0]])
+    xs = jnp.array([0.5, 1.0, 5.0, 10.0, 20.0])
+    got = math_utils.smooth_piecewise_lookup(
+        xs, knots, values, smoothing_frac=0.1, log_scale=log_scale
+    )
+    expected = np.array([
+        [1.0, 2.0, 3.0, 5.0, 7.0],
+        [10.0, 15.0, 20.0, 30.0, 40.0],
+    ])
+    np.testing.assert_allclose(got, expected, rtol=1e-6)
+
+  def test_smooth_piecewise_lookup_empty_knots_and_scalar_x(self):
+    values = np.array([[2.0], [5.0]])
+    got = math_utils.smooth_piecewise_lookup(
+        jnp.asarray(3.0), (), values, smoothing_frac=0.05
+    )
+    np.testing.assert_allclose(got, np.array([2.0, 5.0]))
+
+  @parameterized.parameters('left', 'knot', 'right')
+  def test_smooth_piecewise_lookup_is_c1_continuous(self, endpoint: str):
+    knot = 2.0
+    frac = 0.05
+    values = np.array([1.0, 5.0])
+    point = {
+        'left': knot / (1.0 + frac),
+        'knot': knot,
+        'right': knot * (1.0 + frac),
+    }[endpoint]
+    fn = lambda x: math_utils.smooth_piecewise_lookup(
+        x, (knot,), values, smoothing_frac=frac, log_scale=True
+    )
+    eps = 1e-9 * point
+    grad_fn = jax.grad(fn)
+    np.testing.assert_allclose(
+        grad_fn(point - eps), grad_fn(point + eps), atol=1e-5, rtol=1e-5
+    )
+
 
 if __name__ == '__main__':
   absltest.main()

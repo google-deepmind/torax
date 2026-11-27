@@ -16,6 +16,8 @@
 
 from absl.testing import absltest
 from absl.testing import parameterized
+import jax
+import jax.numpy as jnp
 import numpy as np
 from torax._src.edge.extended_lengyel import collisional_radiative_models
 from torax._src.edge.extended_lengyel import mavrin_2017_charge_states_data
@@ -365,13 +367,46 @@ class CollisionalRadiativeModelsTest(parameterized.TestCase):
         )
     )
 
+    # Tolerance accounts for ~1.5e-4 shift from smooth Mavrin knot blending.
     np.testing.assert_allclose(
         calculated_weighted_L_INT,
         expected_weighted_L_INT,
-        rtol=1e-5,
+        rtol=2e-4,
         err_msg=(
             'Weighted L_INT calculation does not match the reference value.'
         ),
+    )
+
+  @parameterized.product(
+      species_knot=[('N', 0.1), ('Ne', 0.003), ('Ar', 0.15)],
+      endpoint=['left', 'knot', 'right'],
+  )
+  def test_noncoronal_charge_state_c1_continuous_across_interval_knot(
+      self, species_knot, endpoint
+  ):
+    ion_symbol, knot_keV = species_knot
+    frac = collisional_radiative_models._INTERVAL_SMOOTH_FRAC  # pylint: disable=protected-access
+    point = {
+        'left': knot_keV / (1.0 + frac),
+        'knot': knot_keV,
+        'right': knot_keV * (1.0 + frac),
+    }[endpoint]
+
+    def _charge_state(te):
+      return (
+          collisional_radiative_models.calculate_mavrin_noncoronal_charge_state(
+              jnp.array([te], dtype=jnp.float64),
+              n_e_tau=jnp.array(1e16, dtype=jnp.float64),
+              ion_symbol=ion_symbol,
+          )[0]
+      )
+
+    grad_fn = jax.grad(_charge_state)
+    np.testing.assert_allclose(
+        grad_fn(point - 1e-10),
+        grad_fn(point + 1e-10),
+        rtol=1e-2,
+        atol=1e-2,
     )
 
 

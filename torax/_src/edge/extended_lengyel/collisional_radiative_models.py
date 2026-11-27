@@ -20,16 +20,19 @@ J Fusion Energ (2017) 36:161-172
 DOI 10.1007/s10894-017-0136-z
 """
 
-from typing import Mapping
+from typing import Final, Mapping
 import jax
 from jax import numpy as jnp
 from torax._src import array_typing
+from torax._src import math_utils
 from torax._src.edge.extended_lengyel import extended_lengyel_defaults
 from torax._src.edge.extended_lengyel import mavrin_2017_charge_states_data
 from torax._src.physics.radiation import radiation
 
 # pylint: disable=invalid-name
-_N_E_TAU_CORONAL_LIMIT = 1e19
+_N_E_TAU_CORONAL_LIMIT: Final[float] = 1e19
+_BOUND_SMOOTH_FRAC: Final[float] = 1e-4
+_INTERVAL_SMOOTH_FRAC: Final[float] = 0.025
 
 
 # TODO(b/479521524): Similarly to radiation, create a new package for
@@ -72,24 +75,28 @@ def calculate_mavrin_noncoronal_charge_state(
     return jnp.zeros_like(T_e)
 
   # Mavrin 2017 formulas are constructed for [eV] temperature input
-  T_e_ev = T_e * 1e3
+  T_e_ev = jnp.asarray(T_e) * 1e3
 
   # Avoid extrapolating fitted polynomial out of bounds.
   min_temp = mavrin_2017_charge_states_data.MIN_TEMPERATURES[ion_symbol_lookup]
   max_temp = mavrin_2017_charge_states_data.MAX_TEMPERATURES[ion_symbol_lookup]
-  T_e_ev = jnp.clip(T_e_ev, min_temp, max_temp)
+  T_e_ev = math_utils.smooth_clip(
+      T_e_ev,
+      min_temp,
+      max_temp,
+      margin=(_BOUND_SMOOTH_FRAC * min_temp, _BOUND_SMOOTH_FRAC * max_temp),
+  )
   # Residence parameter capped at 10^19, which is the coronal limit.
   n_e_tau = jnp.clip(n_e_tau, max=_N_E_TAU_CORONAL_LIMIT)
 
-  # Gather coefficients for each temperature
-  interval_indices = jnp.searchsorted(
-      mavrin_2017_charge_states_data.TEMPERATURE_INTERVALS[ion_symbol_lookup],
+  # Smoothly interpolate Mavrin polynomial coefficients across interval knots.
+  coeffs_in_range = math_utils.smooth_piecewise_lookup(
       T_e_ev,
-  )
-  coeffs_in_range = jnp.take(
-      mavrin_2017_charge_states_data.COEFFS[ion_symbol_lookup],
-      interval_indices,
-      axis=1,
+      knots=mavrin_2017_charge_states_data.TEMPERATURE_INTERVALS[
+          ion_symbol_lookup
+      ],
+      values=mavrin_2017_charge_states_data.COEFFS[ion_symbol_lookup],
+      smoothing_frac=_INTERVAL_SMOOTH_FRAC,
   )
 
   X = jnp.log10(T_e_ev)

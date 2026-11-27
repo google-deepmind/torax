@@ -18,6 +18,7 @@ Math operations that are needed for Torax, but are not specific to plasma
 physics or differential equation solvers.
 """
 
+from collections.abc import Sequence
 import enum
 import functools
 
@@ -388,6 +389,93 @@ def smooth_sqrt(
   return jnp.where(x >= epsilon, safe_sqrt_x, rational_approx)
 
 
+def _smooth_lower_clip(
+    x: jax.Array,
+    bound: jax.Array,
+    margin: jax.Array,
+) -> jax.Array:
+  """One-sided C2 quintic lower clip over `[bound, bound + margin]`."""
+  # Quintic `t^3 * (6 - 8t + 3t^2)` on `t = (x - bound) / margin in [0, 1]`
+  # matches y=bound, y'=0, y''=0 at t=0 and y=x, y'=1, y''=0 at t=1.
+  safe_margin = jnp.where(margin > 0.0, margin, 1.0)
+  dx = x - bound
+  # Clip numerator before dividing so x = +/-inf yields finite AD gradients
+  # w.r.t. `margin` (avoids 0 * inf = NaN in reverse mode).
+  t = jnp.clip(dx, 0.0, safe_margin) / safe_margin
+  smooth = bound + margin * t**3 * (6.0 - 8.0 * t + 3.0 * t**2)
+  # Check `isnan(margin)` explicitly so a NaN margin propagates even when
+  # `x <= bound`.
+  return jnp.where(
+      jnp.isnan(margin),
+      margin,
+      jnp.where(dx <= 0.0, bound, jnp.where(dx >= margin, x, smooth)),
+  )
+
+
+@jax.jit
+def smooth_clip(
+    x: array_typing.ArrayOrFloatScalar,
+    min_val: array_typing.ArrayOrFloatScalar | None = None,
+    max_val: array_typing.ArrayOrFloatScalar | None = None,
+    *,
+    margin: (
+        array_typing.ArrayOrFloatScalar
+        | tuple[
+            array_typing.ArrayOrFloatScalar, array_typing.ArrayOrFloatScalar
+        ]
+    ),
+) -> jax.Array:
+  """Clips `x` to `[min_val, max_val]` with one-sided C2 quintic transitions.
+
+  Each active bound is smoothed within `[min_val, max_val]` (over
+  `[min_val, min_val + lower_margin]` and `[max_val - upper_margin, max_val]`),
+  preserving exact `min_val` for `x <= min_val`, exact `max_val` for
+  `x >= max_val`, and exact `x` between the transition bands. Monotone
+  (`0 <= dy/dx <= 1.512`) and C2 continuous in `x`. Non-positive margins reduce
+  that side to hard `jnp.clip`, and NaN bounds or active margins propagate as
+  NaN.
+
+  Args:
+    x: Floating-point input array or scalar. Output preserves `x`'s dtype.
+    min_val: Lower clip bound (`None` disables lower clipping).
+    max_val: Upper clip bound (`None` disables upper clipping).
+    margin: Finite transition width inside each active bound in the units of
+      `x`. Pass a scalar/array for a shared width, or a `(lower_margin,
+      upper_margin)` 2-tuple for bounds on different scales. If both bounds are
+      provided and the bands would overlap, both widths are scaled down
+      proportionally to fit.
+
+  Returns:
+    Smoothly clipped array matching the shape of `x`.
+  """
+  x = jnp.asarray(x)
+  if isinstance(margin, tuple):
+    lower_margin, upper_margin = margin
+  else:
+    lower_margin = upper_margin = margin
+  lower_margin = jnp.maximum(jnp.asarray(lower_margin, dtype=x.dtype), 0.0)
+  upper_margin = jnp.maximum(jnp.asarray(upper_margin, dtype=x.dtype), 0.0)
+
+  min_arr = None if min_val is None else jnp.asarray(min_val, dtype=x.dtype)
+  max_arr = None if max_val is None else jnp.asarray(max_val, dtype=x.dtype)
+
+  if min_arr is not None and max_arr is not None:
+    # Scale widths down proportionally if the two transition bands overlap.
+    span = jnp.maximum(max_arr - min_arr, 0.0)
+    total = lower_margin + upper_margin
+    overlaps = total > span
+    scale = jnp.where(overlaps, span / jnp.where(overlaps, total, 1.0), 1.0)
+    lower_margin = lower_margin * scale
+    upper_margin = upper_margin * scale
+
+  if min_arr is not None:
+    x = _smooth_lower_clip(x, min_arr, lower_margin)
+  if max_arr is not None:
+    # Upper clip is the reflection of lower clip: -lower_clip(-x, -max_val).
+    x = -_smooth_lower_clip(-x, -max_arr, upper_margin)
+  return x
+
+
 @jax.jit(static_argnames=['log_scale'])
 def smoothstep_transition(
     x: jax.Array,
@@ -432,6 +520,66 @@ def smoothstep_transition(
   # Smoothstep function (https://en.wikipedia.org/wiki/Smoothstep)
   w = 3.0 * t**2 - 2.0 * t**3
   return w * y_right + (1 - w) * y_left
+
+
+def smooth_piecewise_lookup(
+    x: array_typing.ArrayOrFloatScalar,
+    knots: Sequence[float] | array_typing.Array,
+    values: array_typing.Array,
+    *,
+    smoothing_frac: float,
+    log_scale: bool = True,
+) -> jax.Array:
+  """Smoothly blends interval-indexed values across sorted knots.
+
+  Selects values from `M + 1` intervals delimited by `knots`, transitioning
+  C1-continuously between `values[..., k]` and `values[..., k + 1]` around each
+  boundary `b_k` via `smoothstep_transition` so outputs and derivatives stay
+  smooth across interval boundaries. Each transition spans `[b_k / (1 +
+  smoothing_frac), b_k * (1 + smoothing_frac)]` when `log_scale=True`, or
+  `[b_k * (1 - smoothing_frac), b_k * (1 + smoothing_frac)]` when
+  `log_scale=False`. Assumes adjacent transition bands do not overlap.
+
+  Args:
+    x: Query points of arbitrary shape (including scalar).
+    knots: Sorted 1D sequence/array of `M` interval boundaries (may be empty).
+    values: Array of shape `(*leading_shape, M + 1)` whose last axis indexes the
+      `M + 1` intervals.
+    smoothing_frac: Positive relative half-width of each knot transition band.
+    log_scale: Whether to center and evaluate each smoothstep in `log(x)` space.
+
+  Returns:
+    Array of shape `(*leading_shape, *x.shape)` with `x`'s dtype.
+  """
+  x_arr = jnp.asarray(x)
+  values_arr = jnp.asarray(values, dtype=x_arr.dtype)
+  # Append trailing singleton axes for `x_arr`'s dims so each interval slice
+  # `values_arr[..., k]` (shape `(*leading, 1, ..., 1)`) broadcasts against
+  # `x_arr` whether `x` is scalar or N-D (e.g. `radiation.py` passes both 1D
+  # `T_e` profiles and scalar `T_e_min`) and `values` is 1D or N-D.
+  slice_shape = values_arr.shape[:-1] + (1,) * x_arr.ndim
+  result = jnp.broadcast_to(
+      values_arr[..., 0].reshape(slice_shape),
+      values_arr.shape[:-1] + x_arr.shape,
+  )
+  for k, knot in enumerate(knots):
+    knot_val = float(knot)
+    # Center the transition band at `knot_val` (weight 0.5 at the knot):
+    # symmetric in log(x) via `[knot / (1 + f), knot * (1 + f)]`, or
+    # symmetric in x via `[knot * (1 - f), knot * (1 + f)]`.
+    if log_scale:
+      smoothing_start = knot_val / (1.0 + smoothing_frac)
+    else:
+      smoothing_start = knot_val * (1.0 - smoothing_frac)
+    result = smoothstep_transition(
+        x_arr,
+        smoothing_start=smoothing_start,
+        smoothing_end=knot_val * (1.0 + smoothing_frac),
+        y_left=result,
+        y_right=values_arr[..., k + 1].reshape(slice_shape),
+        log_scale=log_scale,
+    )
+  return result
 
 
 def gaussian_smoothing_matrix(
