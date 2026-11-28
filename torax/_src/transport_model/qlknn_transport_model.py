@@ -415,6 +415,8 @@ class QLKNNTransportModel(
           chi_face_el=base_transport.chi_face_el,
           d_face_el=base_transport.d_face_el,
           v_face_el=base_transport.v_face_el,
+          v_heat_face_ion=base_transport.v_heat_face_ion,
+          v_heat_face_el=base_transport.v_heat_face_el,
           chi_face_ion_itg=chi_ion_itg,
           chi_face_ion_tem=chi_ion_tem,
           chi_face_el_itg=chi_el_itg,
