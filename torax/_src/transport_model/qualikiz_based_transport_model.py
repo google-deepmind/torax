@@ -42,7 +42,7 @@ from torax._src.transport_model import transport_coeffs
 
 
 @jax.tree_util.register_dataclass
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(kw_only=True, frozen=True)
 class QualikizTransportModelOutput(transport_coeffs.TransportCoeffs):
   """QuaLiKiz transport coefficients with required sub-mode decompositions.
 
@@ -128,7 +128,11 @@ class RuntimeParams(transport_runtime_params.ComponentRuntimeParams):
     DV_effective: Effective D / effective V approach for particle transport.
     An_min: Minimum `|R/Lne|` below which effective V is used instead of
       effective D.
+    At_min: Minimum `|R/LT|` below which turbulent heat flux transitions from
+      diffusive (`chi`) to convective (`V_heat`).
     DV_effective_smooth_width: Particle flux width over which down-gradient
+      transport transitions from convection to diffusion.
+    heat_flux_smooth_width: Heat flux width over which down-gradient heat
       transport transitions from convection to diffusion.
     collisionality_multiplier: Multiplier applied to collisionality.
     max_normalized_collisionality: Upper bound clamping normalized
@@ -145,7 +149,9 @@ class RuntimeParams(transport_runtime_params.ComponentRuntimeParams):
 
   DV_effective: bool = jax.tree.static()
   An_min: float
+  At_min: float
   DV_effective_smooth_width: float
+  heat_flux_smooth_width: float
   collisionality_multiplier: float
   max_normalized_collisionality: float
   avoid_big_negative_s: bool
@@ -172,23 +178,31 @@ class QualikizBasedTransportModelConfig(
     avoid_big_negative_s: If `True`, modifies input magnetic shear so that
       $s_hat - alpha_MHD >= -0.2$ always, compensating for the lack of slab ITG
       modes in QuaLiKiz.
-    smag_alpha_correction: If `True`, reduces input magnetic shear by
-      $0.5 * alpha_MHD$ to capture the main impact of $alpha_MHD$.
-    q_sawtooth_proxy: If `True`, clips QuaLiKiz inputs to $q = 1$ and
-      $s_hat = 0.1$ in zones where $q < 1$, acting as a proxy for sawteeth to
-      avoid unphysical transport barriers.
+    smag_alpha_correction: If `True`, reduces input magnetic shear by $0.5 *
+      alpha_MHD$ to capture the main impact of $alpha_MHD$.
+    q_sawtooth_proxy: If `True`, clips QuaLiKiz inputs to $q = 1$ and $s_hat =
+      0.1$ in zones where $q < 1$, acting as a proxy for sawteeth to avoid
+      unphysical transport barriers.
     DV_effective: If `True`, uses either $D_eff$ or $V_eff$ for particle
       transport. See :ref:`physics_models` for details.
     An_min: Minimum $abs(R_over_L_ne)$ [dimensionless] (normalized logarithmic
       density gradient with respect to midplane minor radius `r_mid`) below
       which $V_eff$ is used instead of $D_eff$ when `DV_effective=True`.
       Recommended range is `[0.2, 0.5]`.
+    At_min: Minimum $abs(R_over_L_T)$ [dimensionless] (normalized logarithmic
+      temperature gradient with respect to midplane minor radius `r_mid`) below
+      which turbulent heat flux transitions smoothly from diffusivity ($chi$) to
+      heat convection ($V_heat$).
     DV_effective_smooth_width: Width [$Gamma_e / Gamma_GB$] (dimensionless
       GyroBohm-normalized particle flux) over which down-gradient transport
       transitions smoothly from $V_eff$ to $D_eff$. If `0.0`, uses a sharp step
       transition. Because QuaLiKiz normalizes using major radius $R_major$
       rather than minor radius $a$, the default (`0.01`) corresponds roughly to
       the TGLF default (`0.001`) in SI units.
+    heat_flux_smooth_width: Width [$Q / Q_GB$] (dimensionless
+      GyroBohm-normalized heat flux) over which down-gradient turbulent heat
+      flux transitions smoothly from heat convection ($V_heat$) to diffusivity
+      ($chi$).
     rotation_multiplier: Multiplier for $v_ExB$ in the rotation correction
       factor.
     rotation_mode: Defines how the rotation correction is applied: `'off'` (no
@@ -203,7 +217,9 @@ class QualikizBasedTransportModelConfig(
   q_sawtooth_proxy: bool = True
   DV_effective: Annotated[bool, torax_pydantic.JAX_STATIC] = False
   An_min: pydantic.PositiveFloat = 0.2
+  At_min: pydantic.PositiveFloat = 0.2
   DV_effective_smooth_width: pydantic.NonNegativeFloat = 0.01
+  heat_flux_smooth_width: pydantic.PositiveFloat = 1e-5
   rotation_multiplier: pydantic.NonNegativeFloat = 1.0
   rotation_mode: Annotated[RotationMode, torax_pydantic.JAX_STATIC] = (
       RotationMode.OFF
@@ -219,7 +235,9 @@ class QualikizBasedTransportModelConfig(
         q_sawtooth_proxy=self.q_sawtooth_proxy,
         DV_effective=self.DV_effective,
         An_min=self.An_min,
+        At_min=self.At_min,
         DV_effective_smooth_width=self.DV_effective_smooth_width,
+        heat_flux_smooth_width=self.heat_flux_smooth_width,
         rotation_multiplier=self.rotation_multiplier,
         rotation_mode=self.rotation_mode,
         **vars(base_params),
@@ -322,10 +340,32 @@ class QualikizBasedTransportModel(component.ComponentTransportModel):
       core_profiles: core_profiles_lib.CoreProfiles,
       two_point_mask: array_typing.BoolVectorFace,
   ) -> transport_coeffs.TransportCoeffs:
-    """Converts model output to TransportCoeffs."""
-    # Convert the electron particle flux from GB (pfe) to SI units.
-    # The gyrobohm flux reference length in QuaLiKiz is the minor radius
-    # (a_minor).
+    """Converts QuaLiKiz GyroBohm fluxes to TORAX `TransportCoeffs`.
+
+    QuaLiKiz normalizes GyroBohm fluxes (`qi`, `qe`, `pfe`) with `a_minor` and
+    logarithmic gradients with `R_major`, so pure midplane heat diffusivity is
+    `chi_pure = (R_major / a_minor) * Q_GB * chiGB / (R_major / L_T)`.
+
+    Heat fluxes are converted into SI flux densities (`[W/m^2]`) and split
+    between `chi` and `V_heat` via `calculate_diffusive_convective_split` using
+    the physical (unstabilized) `T_i` and `T_e` profiles so fast-ion
+    stabilization in `qualikiz_inputs.lref_over_lti` does not amplify the
+    effective ion heat flux. Particle transport uses either `DV_effective`
+    splitting or `calculate_d_scaled`.
+
+    Args:
+      qi: Dimensionless QuaLiKiz ion heat flux on the face grid.
+      qe: Dimensionless QuaLiKiz electron heat flux on the face grid.
+      pfe: Dimensionless QuaLiKiz electron particle flux on the face grid.
+      qualikiz_inputs: Prepared QuaLiKiz inputs including `chiGB`.
+      transport: QuaLiKiz runtime parameters.
+      geo: Torus geometry.
+      core_profiles: Core plasma profiles.
+      two_point_mask: Boolean mask for 2-point face gradients.
+
+    Returns:
+      `TransportCoeffs` on the face grid.
+    """
     pfe_SI = (
         pfe
         * core_profiles.kinetic.n_e.face_value()
@@ -333,30 +373,85 @@ class QualikizBasedTransportModel(component.ComponentTransportModel):
         / geo.a_minor
     )
 
-    # chi outputs in SI units.
-    # chi[GB] = -Q[GB]/(Lref/LT), where chi is heat diffusivity, Q is heat flux,
-    # and LT is the logarithmic gradient length.
-    # In QuaLiKiz, the gradient reference length is the major radius (R_major),
-    # while the gyrobohm flux reference length is the minor radius (a_minor).
-    # We rescale the normalized logarithmic gradient by the ratio of the two
-    # reference lengths (geo.R_major / geo.a_minor).
-    chi_face_ion = (
-        ((geo.R_major / geo.a_minor) * qi) / qualikiz_inputs.lref_over_lti
-    ) * qualikiz_inputs.chiGB
-    chi_face_el = (
-        ((geo.R_major / geo.a_minor) * qe) / qualikiz_inputs.lref_over_lte
-    ) * qualikiz_inputs.chiGB
+    # Use CellVariable.face_grad (rather than jnp.gradient on r_mid_face) so
+    # dr_mid/drho_norm matches CellVariable's discrete gradient ratio,
+    # conserving total heat flux to machine precision across blended faces on
+    # shaped/non-uniform grids.
+    r_mid_cv = cell_variable.CellVariable(
+        value=geo.r_mid,
+        face_centers=geo.rho_face_norm,
+        left_face_constraint=geo.r_mid_face[0],
+        left_face_grad_constraint=None,
+        right_face_constraint=geo.r_mid_face[-1],
+        right_face_grad_constraint=None,
+    )
+    dr_mid_drhon = r_mid_cv.face_grad(two_point_mask=two_point_mask)
+    # Convert QuaLiKiz GyroBohm heat fluxes to SI flux densities Q_SI [W/m^2]
+    # consistent with TORAX's FVM closure and QuaLiKiz's midplane chi formula
+    # chi_pure = (R_major / a_minor) * Q_GB * chiGB / (R_major / L_T):
+    #   Q_SI = n * T * (Q_GB * chiGB / a_minor) * dr_mid_drhon * (g1 / vpr^2)
+    #          * rho_b  (with T in [J])
+    heat_flux_scale = (
+        (qualikiz_inputs.chiGB / geo.a_minor)
+        * dr_mid_drhon
+        * geo.g1_over_vpr2_face
+        * geo.rho_b
+    )
+    keV_to_J = constants_module.CONSTANTS.keV_to_J
+    n_i_keV_to_J = core_profiles.kinetic.n_i.face_value() * keV_to_J
+    n_e_keV_to_J = core_profiles.kinetic.n_e.face_value() * keV_to_J
+    Q_i_SI = (
+        qi
+        * n_i_keV_to_J
+        * core_profiles.kinetic.T_i.face_value()
+        * heat_flux_scale
+    )
+    Q_e_SI = (
+        qe
+        * n_e_keV_to_J
+        * core_profiles.kinetic.T_e.face_value()
+        * heat_flux_scale
+    )
+    chi_face_ion, v_heat_face_ion = (
+        quasilinear_utils.calculate_diffusive_convective_split(
+            flux_SI=Q_i_SI,
+            normalized_flux=qi,
+            var=core_profiles.kinetic.T_i,
+            geo=geo,
+            gradient_reference_length=geo.R_major,
+            normalized_log_grad_min=transport.At_min,
+            flux_smooth_width=transport.heat_flux_smooth_width,
+            flux_prefactor=n_i_keV_to_J,
+            two_point_mask=two_point_mask,
+        )
+    )
+    chi_face_el, v_heat_face_el = (
+        quasilinear_utils.calculate_diffusive_convective_split(
+            flux_SI=Q_e_SI,
+            normalized_flux=qe,
+            var=core_profiles.kinetic.T_e,
+            geo=geo,
+            gradient_reference_length=geo.R_major,
+            normalized_log_grad_min=transport.At_min,
+            flux_smooth_width=transport.heat_flux_smooth_width,
+            flux_prefactor=n_e_keV_to_J,
+            two_point_mask=two_point_mask,
+        )
+    )
 
     if transport.DV_effective:
-      d_face_el, v_face_el = quasilinear_utils.calculate_dv_effective(
-          particle_flux_SI=pfe_SI,
-          normalized_particle_flux=pfe,
-          n_e=core_profiles.kinetic.n_e,
-          geo=geo,
-          gradient_reference_length=geo.R_major,
-          An_min=transport.An_min,
-          DV_effective_smooth_width=transport.DV_effective_smooth_width,
-          two_point_mask=two_point_mask,
+      d_face_el, v_face_el = (
+          quasilinear_utils.calculate_diffusive_convective_split(
+              flux_SI=pfe_SI,
+              normalized_flux=pfe,
+              var=core_profiles.kinetic.n_e,
+              geo=geo,
+              gradient_reference_length=geo.R_major,
+              normalized_log_grad_min=transport.An_min,
+              flux_smooth_width=transport.DV_effective_smooth_width,
+              flux_prefactor=1.0,
+              two_point_mask=two_point_mask,
+          )
       )
     else:
       # Scaled D approach. Scale electron diffusivity to electron heat
@@ -376,6 +471,8 @@ class QualikizBasedTransportModel(component.ComponentTransportModel):
         chi_face_el=chi_face_el,
         d_face_el=d_face_el,
         v_face_el=v_face_el,
+        v_heat_face_ion=v_heat_face_ion,
+        v_heat_face_el=v_heat_face_el,
     )
 
   def _prepare_qualikiz_inputs(
