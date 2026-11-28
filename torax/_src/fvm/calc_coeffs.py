@@ -271,8 +271,8 @@ def _calc_coeffs_full(
   # Add Phi_b_dot terms to convection equations.
   # Note:
   # - Psi equation has no Phi_b_dot term.
-  # - Convection in the heat equations is solely due to Phi_b_dot, with no
-  #   contribution from TransportCoefficients.
+  # - Heat convection combines the Phi_b_dot term with physical heat convection
+  #   from transport models when present.
   phib_dot_factor = (
       model_state.geometry.Phi_b_dot
       / geo.Phi_b
@@ -283,18 +283,18 @@ def _calc_coeffs_full(
   # The Phi_b_dot term for the heat equation is derived by splitting V'^(5/3) as
   # V'^(2/3) * V' and using the product derivative rule to split the total
   # Phi_b_dot proportional term into a convective term and an effective source
-  # term.
+  # term. Physical heat convection from transport models is added when present.
+  v_heat_ion = -0.75 * phib_dot_factor
+  if physical_transport.v_heat_face_ion is not None:
+    v_heat_ion = v_heat_ion + geo.g0_face * physical_transport.v_heat_face_ion
   full_v_heat_face_ion = (
-      -0.75
-      * phib_dot_factor
-      * core_profiles.kinetic.n_i.face_value()
-      * consts.keV_to_J
+      v_heat_ion * core_profiles.kinetic.n_i.face_value() * consts.keV_to_J
   )
+  v_heat_el = -0.75 * phib_dot_factor
+  if physical_transport.v_heat_face_el is not None:
+    v_heat_el = v_heat_el + geo.g0_face * physical_transport.v_heat_face_el
   full_v_heat_face_el = (
-      -0.75
-      * phib_dot_factor
-      * core_profiles.kinetic.n_e.face_value()
-      * consts.keV_to_J
+      v_heat_el * core_profiles.kinetic.n_e.face_value() * consts.keV_to_J
   )
   # Particle equations. No effective source term will be needed for particles.
   full_v_face_el -= 0.5 * phib_dot_factor

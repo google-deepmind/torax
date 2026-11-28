@@ -80,12 +80,25 @@ class NeoclassicalTransportModel(abc.ABC):
         runtime_params.V_e_min,
         runtime_params.V_e_max,
     )
+    zeros = jnp.zeros_like(chi_face_ion)
+    v_heat_face_ion = (
+        zeros
+        if neoclassical_transport.v_heat_face_ion is None
+        else neoclassical_transport.v_heat_face_ion
+    )
+    v_heat_face_el = (
+        zeros
+        if neoclassical_transport.v_heat_face_el is None
+        else neoclassical_transport.v_heat_face_el
+    )
     return transport_coeffs_lib.NeoclassicalTransport(
         chi_face_ion=chi_face_ion,
         chi_face_el=chi_face_el,
         d_face_el=d_face_el,
         v_face_el=v_face_el,
         v_face_el_ware=neoclassical_transport.v_face_el_ware,
+        v_heat_face_ion=v_heat_face_ion,
+        v_heat_face_el=v_heat_face_el,
     )
 
   @abc.abstractmethod

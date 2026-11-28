@@ -40,10 +40,10 @@ class ComponentTransportConfigBase(torax_pydantic.ConfigBase):
     rho_max: Normalized radius $rho_norm$ below which this transport model is
       applied. `rho_min` and `rho_max` must share the same interpolation mode so
       that `rho_min < rho_max` holds at all times.
-    disable_chi_i: If `True`, disables contribution from ion heat conductivity
-      `chi_i` to the combined transport coefficients.
-    disable_chi_e: If `True`, disables contribution from electron heat
-      conductivity `chi_e` to the combined transport coefficients.
+    disable_chi_i: If `True`, disables contribution from ion heat transport
+      (`chi_i` and `v_heat_face_ion`) to the combined transport coefficients.
+    disable_chi_e: If `True`, disables contribution from electron heat transport
+      (`chi_e` and `v_heat_face_el`) to the combined transport coefficients.
     disable_D_e: If `True`, disables contribution from electron diffusivity
       `D_e` to the combined transport coefficients.
     disable_V_e: If `True`, disables contribution from electron convection `V_e`
@@ -75,6 +75,8 @@ class ComponentTransportConfigBase(torax_pydantic.ConfigBase):
   rho_max: torax_pydantic.UnitIntervalTimeVaryingScalar = (
       torax_pydantic.ValidatedDefault(1.0)
   )
+  # TODO(b/590388748): In V3, rename disable_chi_i/disable_chi_e since they
+  # disable both diffusive (chi) and convective (v_heat) heat transport.
   disable_chi_i: interpolated_param_1d.TimeVaryingScalar = (
       torax_pydantic.ValidatedDefault(False)
   )
