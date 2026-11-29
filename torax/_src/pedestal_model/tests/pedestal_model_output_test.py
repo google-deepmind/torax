@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import dataclasses
 from unittest import mock
 from absl.testing import absltest
 from absl.testing import parameterized
@@ -104,6 +105,8 @@ class PedestalStructureTest(parameterized.TestCase):
         chi_face_el=jnp.ones(n_face),
         d_face_el=jnp.ones(n_face),
         v_face_el=jnp.ones(n_face),
+        v_heat_face_ion=jnp.zeros(n_face),
+        v_heat_face_el=jnp.zeros(n_face),
     )
     turbulent_pedestal = transport_coeffs.TransportCoeffs.zeros(self.geo)
     bgb_output = transport_coeffs.TransportCoeffs(
@@ -152,6 +155,8 @@ class PedestalStructureTest(parameterized.TestCase):
     pedestal_runtime_params.D_e_max = jnp.array(1.0)
     pedestal_runtime_params.V_e_max = jnp.array(1.0)
     pedestal_runtime_params.V_e_min = jnp.array(-1.0)
+    pedestal_runtime_params.V_heat_max = jnp.array(1.0)
+    pedestal_runtime_params.V_heat_min = jnp.array(-1.0)
     pedestal_runtime_params.pedestal_top_smoothing_width = jnp.array(0.0)
 
     output = pedestal_model_output.AdaptiveTransportPedestalModelOutput(
@@ -281,12 +286,16 @@ class PedestalStructureTest(parameterized.TestCase):
         chi_face_el=jnp.ones(n_face),
         d_face_el=jnp.ones(n_face),
         v_face_el=jnp.ones(n_face),
+        v_heat_face_ion=jnp.zeros(n_face),
+        v_heat_face_el=jnp.zeros(n_face),
     )
     turbulent_pedestal = transport_coeffs.TransportCoeffs(
         chi_face_ion=jnp.where(pedestal_mask, 0.25, 0.0),
         chi_face_el=jnp.where(pedestal_mask, 0.35, 0.0),
         d_face_el=jnp.where(pedestal_mask, 0.15, 0.0),
         v_face_el=jnp.where(pedestal_mask, -0.05, 0.0),
+        v_heat_face_ion=jnp.zeros(n_face),
+        v_heat_face_el=jnp.zeros(n_face),
     )
     turbulent = transport_coeffs.TurbulentTransport(
         core=turbulent_core,
@@ -306,6 +315,8 @@ class PedestalStructureTest(parameterized.TestCase):
     pedestal_runtime_params.D_e_max = jnp.array(1.0)
     pedestal_runtime_params.V_e_max = jnp.array(1.0)
     pedestal_runtime_params.V_e_min = jnp.array(-1.0)
+    pedestal_runtime_params.V_heat_max = jnp.array(1.0)
+    pedestal_runtime_params.V_heat_min = jnp.array(-1.0)
     pedestal_runtime_params.pedestal_top_smoothing_width = jnp.array(0.0)
 
     output = pedestal_model_output.AdaptiveTransportPedestalModelOutput(
@@ -373,12 +384,16 @@ class PedestalStructureTest(parameterized.TestCase):
         chi_face_el=jnp.linspace(1.5, 2.5, n_face),
         d_face_el=jnp.linspace(0.5, 1.5, n_face),
         v_face_el=jnp.linspace(-0.5, 0.5, n_face),
+        v_heat_face_ion=jnp.zeros(n_face),
+        v_heat_face_el=jnp.zeros(n_face),
     )
     turbulent_pedestal = transport_coeffs.TransportCoeffs(
         chi_face_ion=jnp.where(pedestal_mask, 0.25, 0.0),
         chi_face_el=jnp.where(pedestal_mask, 0.35, 0.0),
         d_face_el=jnp.where(pedestal_mask, 0.15, 0.0),
         v_face_el=jnp.where(pedestal_mask, -0.05, 0.0),
+        v_heat_face_ion=jnp.zeros(n_face),
+        v_heat_face_el=jnp.zeros(n_face),
     )
     turbulent = transport_coeffs.TurbulentTransport(
         core=turbulent_core,
@@ -415,6 +430,8 @@ class PedestalStructureTest(parameterized.TestCase):
     pedestal_runtime_params.D_e_max = jnp.array(10.0)
     pedestal_runtime_params.V_e_max = jnp.array(10.0)
     pedestal_runtime_params.V_e_min = jnp.array(-10.0)
+    pedestal_runtime_params.V_heat_max = jnp.array(10.0)
+    pedestal_runtime_params.V_heat_min = jnp.array(-10.0)
     pedestal_runtime_params.pedestal_top_smoothing_width = smoothing_width
 
     modified = ped_output.modify_core_transport(
@@ -766,6 +783,8 @@ class PedestalModelOutputTest(parameterized.TestCase):
     self.pedestal_runtime_params.D_e_max = jnp.array(10.0)
     self.pedestal_runtime_params.V_e_max = jnp.array(10.0)
     self.pedestal_runtime_params.V_e_min = jnp.array(-10.0)
+    self.pedestal_runtime_params.V_heat_max = jnp.array(10.0)
+    self.pedestal_runtime_params.V_heat_min = jnp.array(-10.0)
     self.pedestal_runtime_params.pedestal_top_smoothing_width = jnp.array(0.0)
 
   def test_ibc_output_to_internal_boundary_conditions_set_at_top(self):
@@ -859,6 +878,8 @@ class PedestalModelOutputTest(parameterized.TestCase):
         chi_face_el=jnp.ones(n_face),
         d_face_el=jnp.ones(n_face),
         v_face_el=jnp.ones(n_face),
+        v_heat_face_ion=jnp.zeros(n_face),
+        v_heat_face_el=jnp.zeros(n_face),
     )
     turbulent_pedestal = transport_coeffs.TransportCoeffs.zeros(self.geo)
     turbulent = transport_coeffs.TurbulentTransport(
@@ -930,6 +951,79 @@ class PedestalModelOutputTest(parameterized.TestCase):
         core_transport.turbulent.core.v_face_el[-1]
         * multipliers.v_e_multiplier,
     )
+
+  def _modify_adaptive_v_heat(
+      self,
+      *,
+      v_heat_ion: float,
+      v_heat_el: float,
+      chi_val: float = 0.0,
+      chi_i_multiplier: float = 1.0,
+      chi_e_multiplier: float = 1.0,
+  ) -> transport_coeffs.TransportCoeffs:
+    n_face = self.geo.rho_face_norm.shape[0]
+    turbulent_core = dataclasses.replace(
+        transport_coeffs.TransportCoeffs.zeros(self.geo),
+        chi_face_ion=jnp.full(n_face, chi_val),
+        chi_face_el=jnp.full(n_face, chi_val),
+        v_heat_face_ion=jnp.full(n_face, v_heat_ion),
+        v_heat_face_el=jnp.full(n_face, v_heat_el),
+    )
+    core_transport = dataclasses.replace(
+        transport_coeffs.CoreTransport.zeros(self.geo),
+        total=turbulent_core,
+        turbulent=dataclasses.replace(
+            transport_coeffs.TurbulentTransport.zeros(self.geo),
+            core=turbulent_core,
+        ),
+    )
+    output = pedestal_model_output.AdaptiveTransportPedestalModelOutput(
+        structure=self.structure,
+        confinement_mode=jnp.asarray(
+            pedestal_runtime_params_lib.ConfinementMode.H_MODE
+        ),
+        transport_multipliers=dataclasses.replace(
+            pedestal_model_output.TransportMultipliers.default(),
+            chi_i_multiplier=jnp.array(chi_i_multiplier),
+            chi_e_multiplier=jnp.array(chi_e_multiplier),
+        ),
+    )
+    return output.modify_core_transport(
+        core_transport=core_transport,
+        geo=self.geo,
+        pedestal_runtime_params=self.pedestal_runtime_params,
+    ).turbulent.core
+
+  def test_adaptive_transport_scales_v_heat_with_chi_max_cap(self):
+    chi_max = float(self.pedestal_runtime_params.chi_max)
+    core = self._modify_adaptive_v_heat(
+        v_heat_ion=8.0,
+        v_heat_el=-8.0,
+        chi_val=4.0 * chi_max,
+        chi_e_multiplier=0.5,
+    )
+    self.assertIsNotNone(core.v_heat_face_ion)
+    self.assertIsNotNone(core.v_heat_face_el)
+    # multiplier == 1.0 leaves ion v_heat unchanged even when chi > chi_max;
+    # multiplier != 1.0 applies the same chi_max attenuation ratio (1/4 * 0.5).
+    np.testing.assert_allclose(core.v_heat_face_ion[-1], 8.0)
+    np.testing.assert_allclose(core.v_heat_face_el[-1], -8.0 * 0.25 * 0.5)
+    np.testing.assert_allclose(core.v_heat_face_el[0], -8.0)
+
+  def test_adaptive_transport_clips_v_heat_to_bounds(self):
+    self.pedestal_runtime_params.V_heat_min = jnp.array(-1.0)
+    self.pedestal_runtime_params.V_heat_max = jnp.array(1.0)
+    core = self._modify_adaptive_v_heat(
+        v_heat_ion=5.0,
+        v_heat_el=-5.0,
+        chi_i_multiplier=0.25,
+        chi_e_multiplier=0.5,
+    )
+    self.assertIsNotNone(core.v_heat_face_ion)
+    self.assertIsNotNone(core.v_heat_face_el)
+    np.testing.assert_allclose(core.v_heat_face_ion[-1], 1.0 * 0.25)
+    np.testing.assert_allclose(core.v_heat_face_el[-1], -1.0 * 0.5)
+    np.testing.assert_allclose(core.v_heat_face_ion[0], 5.0)
 
 
 if __name__ == '__main__':
