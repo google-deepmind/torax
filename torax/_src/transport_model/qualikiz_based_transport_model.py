@@ -179,8 +179,10 @@ class QualikizBasedTransportModelConfig(
       avoid unphysical transport barriers.
     DV_effective: If `True`, uses either $D_eff$ or $V_eff$ for particle
       transport. See :ref:`physics_models` for details.
-    An_min: Minimum $abs(R_over_L_ne)$ value below which $V_eff$ is used instead
-      of $D_eff$ when `DV_effective=True`.
+    An_min: Minimum $abs(R_over_L_ne)$ [dimensionless] (normalized logarithmic
+      density gradient with respect to midplane minor radius `r_mid`) below
+      which $V_eff$ is used instead of $D_eff$ when `DV_effective=True`.
+      Recommended range is `[0.2, 0.5]`.
     DV_effective_smooth_width: Width [$Gamma_e / Gamma_GB$] (dimensionless
       GyroBohm-normalized particle flux) over which down-gradient transport
       transitions smoothly from $V_eff$ to $D_eff$. If `0.0`, uses a sharp step
@@ -200,7 +202,7 @@ class QualikizBasedTransportModelConfig(
   smag_alpha_correction: bool = True
   q_sawtooth_proxy: bool = True
   DV_effective: Annotated[bool, torax_pydantic.JAX_STATIC] = False
-  An_min: pydantic.PositiveFloat = 0.05
+  An_min: pydantic.PositiveFloat = 0.2
   DV_effective_smooth_width: pydantic.NonNegativeFloat = 0.01
   rotation_multiplier: pydantic.NonNegativeFloat = 1.0
   rotation_mode: Annotated[RotationMode, torax_pydantic.JAX_STATIC] = (
