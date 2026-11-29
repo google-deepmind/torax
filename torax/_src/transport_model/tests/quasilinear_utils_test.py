@@ -97,15 +97,18 @@ class QuasilinearUtilsTest(parameterized.TestCase):
     pfe = jnp.full_like(geo.rho_face_norm, pfe_val)
     pfe_SI = pfe * (n_e.face_value() / geo.a_minor) * 4.0
 
-    d_face_el, v_face_el = quasilinear_utils.calculate_dv_effective(
-        particle_flux_SI=pfe_SI,
-        normalized_particle_flux=pfe,
-        n_e=n_e,
-        geo=geo,
-        gradient_reference_length=L_ref,
-        An_min=An_min,
-        DV_effective_smooth_width=DV_effective_smooth_width,
-        two_point_mask=two_point_mask,
+    d_face_el, v_face_el = (
+        quasilinear_utils.calculate_diffusive_convective_split(
+            flux_SI=pfe_SI,
+            normalized_flux=pfe,
+            var=n_e,
+            geo=geo,
+            gradient_reference_length=L_ref,
+            normalized_log_grad_min=An_min,
+            flux_smooth_width=DV_effective_smooth_width,
+            flux_prefactor=1.0,
+            two_point_mask=two_point_mask,
+        )
     )
     reconstructed_flux = (
         -d_face_el
@@ -156,14 +159,15 @@ class QuasilinearUtilsTest(parameterized.TestCase):
         geo=geo,
         two_point_mask=two_point_mask,
     )
-    d_dv_eff, v_dv_eff = quasilinear_utils.calculate_dv_effective(
-        particle_flux_SI=pfe_SI,
-        normalized_particle_flux=pfe,
-        n_e=n_e,
+    d_dv_eff, v_dv_eff = quasilinear_utils.calculate_diffusive_convective_split(
+        flux_SI=pfe_SI,
+        normalized_flux=pfe,
+        var=n_e,
         geo=geo,
         gradient_reference_length=geo.R_major,
-        An_min=0.05,
-        DV_effective_smooth_width=0.0,
+        normalized_log_grad_min=0.05,
+        flux_smooth_width=0.0,
+        flux_prefactor=1.0,
         two_point_mask=two_point_mask,
     )
     np.testing.assert_allclose(d_scaled, chi_face_el)
@@ -507,6 +511,60 @@ class QuasilinearUtilsTest(parameterized.TestCase):
     )
     np.testing.assert_allclose(gradients.lref_over_lni1, expected_lni1)
     self.assertFalse(np.allclose(gradients.lref_over_lni1, unscaled_lni1))
+
+  @parameterized.named_parameters(
+      ('grad_zero', 'grad', 0.0, 0.4, 1e-9),
+      ('grad_min_pos', 'grad', 0.2, 0.4, 1e-9),
+      ('grad_min_neg', 'grad', -0.2, -0.4, 1e-9),
+      ('flux_zero', 'flux', 0.0, 1.5, 1e-12),
+      ('flux_smooth_width', 'flux', 1e-5, 1.5, 1e-12),
+  )
+  def test_calculate_diffusive_convective_split_c1_across_seams(
+      self, vary: str, seam: float, fixed_val: float, eps: float
+  ):
+    geo = (
+        circular_geometry.CircularConfig(n_rho=4)
+        .build_runtime_params(0.0)
+        .geometry
+    )
+    face_idx = 2
+    val_at_face = 5.0
+
+    def eval_pair(x):
+      flux_val = fixed_val if vary == 'grad' else x
+      grad_val = x if vary == 'grad' else fixed_val
+      slope = -grad_val * val_at_face * geo.rho_b / geo.R_major
+      var = cell_variable.CellVariable(
+          value=val_at_face
+          + slope * (geo.rho_norm - geo.rho_face_norm[face_idx]),
+          face_centers=geo.rho_face_norm,
+          left_face_grad_constraint=slope,
+          right_face_constraint=val_at_face
+          + slope * (1.0 - geo.rho_face_norm[face_idx]),
+          right_face_grad_constraint=None,
+      )
+      flux = jnp.full_like(geo.rho_face_norm, flux_val)
+      prefactor = jnp.full_like(geo.rho_face_norm, 2.5)
+      diffusivity, convectivity = (
+          quasilinear_utils.calculate_diffusive_convective_split(
+              flux_SI=flux * prefactor,
+              normalized_flux=flux,
+              var=var,
+              geo=geo,
+              gradient_reference_length=geo.R_major,
+              normalized_log_grad_min=0.2,
+              flux_smooth_width=1e-5,
+              flux_prefactor=prefactor,
+          )
+      )
+      return jnp.array([diffusivity[face_idx], convectivity[face_idx]])
+
+    jac = jax.jacfwd(eval_pair)
+    lo, hi = jnp.array(seam - eps), jnp.array(seam + eps)
+    np.testing.assert_allclose(
+        eval_pair(lo), eval_pair(hi), rtol=1e-5, atol=1e-7
+    )
+    np.testing.assert_allclose(jac(lo), jac(hi), rtol=1e-4, atol=1e-4)
 
 
 if __name__ == '__main__':
