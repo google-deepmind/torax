@@ -119,6 +119,8 @@ class RuntimeParams:
     D_e_max: Maximum effective particle diffusion coefficient [m^2/s].
     V_e_max: Maximum effective particle pinch velocity [m/s].
     V_e_min: Minimum effective particle pinch velocity [m/s].
+    V_heat_max: Maximum effective convective heat transport velocity [m/s].
+    V_heat_min: Minimum effective convective heat transport velocity [m/s].
     pedestal_top_smoothing_width: Width of the smoothing kernel at the pedestal
       top.
     initial_L_mode_bc_multiplier: Multiplier applied to the LCFS boundary
@@ -137,5 +139,7 @@ class RuntimeParams:
   D_e_max: array_typing.FloatScalar
   V_e_max: array_typing.FloatScalar
   V_e_min: array_typing.FloatScalar
+  V_heat_max: array_typing.FloatScalar
+  V_heat_min: array_typing.FloatScalar
   pedestal_top_smoothing_width: array_typing.FloatScalar
   initial_L_mode_bc_multiplier: array_typing.FloatScalar
