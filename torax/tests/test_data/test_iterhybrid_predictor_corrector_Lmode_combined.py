@@ -35,7 +35,6 @@ CONFIG['transport'] = {
             'include_TEM': True,
             'include_ETG': True,
             'avoid_big_negative_s': True,
-            'An_min': 0.05,
             'ITG_flux_ratio_correction': 1.0,
         },
         'edge_patch': {

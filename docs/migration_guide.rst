@@ -654,7 +654,7 @@ than a flat single-model dictionary or ``'model_name': 'combined'`` list:
          'transport': {
              'model_name': 'qlknn',
              'DV_effective': True,
-             'An_min': 0.05,
+             'An_min': 0.2,
              'apply_inner_patch': True,
              'rho_inner': 0.25,
              'chi_i_inner': 1.5,
@@ -674,7 +674,7 @@ than a flat single-model dictionary or ``'model_name': 'combined'`` list:
                  'qlknn': {
                      'model_name': 'qlknn',
                      'DV_effective': True,
-                     'An_min': 0.05,
+                     'An_min': 0.2,
                      'rho_min': 0.25,
                  },
                  'inner_patch': {

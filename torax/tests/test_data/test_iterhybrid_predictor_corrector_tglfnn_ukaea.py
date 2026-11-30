@@ -28,7 +28,6 @@ CONFIG['transport'] = {
         'tglfnn_ukaea': {
             'model_name': 'tglfnn_ukaea',
             'machine': 'multimachine',
-            'An_min': 0.05,
             'DV_effective': True,
             'rho_min': 0.15,
             'rho_max': 0.95,

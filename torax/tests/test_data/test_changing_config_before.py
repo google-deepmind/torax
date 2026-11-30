@@ -142,9 +142,6 @@ CONFIG = {
                 # ensure that smag - fusion > -0.2 always, to compensate for
                 # no slab modes
                 'avoid_big_negative_s': True,
-                # minimum |R/Lne| below which effective V is used instead of
-                # effective D
-                'An_min': 0.05,
                 'ITG_flux_ratio_correction': 1,
                 'rho_min': 0.15,
                 'rho_max': 0.95,

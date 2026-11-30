@@ -27,7 +27,6 @@ CONFIG['transport'] = {
             # qualikiz params.
             'DV_effective': True,
             'avoid_big_negative_s': True,
-            'An_min': 0.05,
             'n_max_runs': 2,
             'n_processes': 24,
             'rho_min': 0.15,

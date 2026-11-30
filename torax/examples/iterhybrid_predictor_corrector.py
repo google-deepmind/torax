@@ -130,9 +130,6 @@ CONFIG = {
                 # Ensure that smag - alpha > -0.2 always, to compensate for
                 # no slab modes
                 'avoid_big_negative_s': True,
-                # Minimum |R/Lne| below which effective V is used instead of
-                # effective D
-                'An_min': 0.05,
                 'ITG_flux_ratio_correction': 1,
                 'output_mode_contributions': True,
                 'rho_min': 0.15,
