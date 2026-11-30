@@ -307,78 +307,121 @@ class FlattenProfileTest(parameterized.TestCase):
       )
 
   # pylint: disable=invalid-name
-  def test_flatten_current_profile(self):
-    """Based on q profile with a q=1 surface."""
-
+  @parameterized.named_parameters(
+      dict(
+          testcase_name='uniform_grid_ip_bc',
+          face_centers=np.linspace(0.0, 1.0, _NRHO + 1),
+          use_v_loop_bc=False,
+      ),
+      dict(
+          testcase_name='non_uniform_grid_ip_bc',
+          face_centers=1.0 - (1.0 - np.linspace(0.0, 1.0, 26)) ** 1.5,
+          use_v_loop_bc=False,
+      ),
+      dict(
+          testcase_name='non_uniform_grid_v_loop_bc',
+          face_centers=1.0 - (1.0 - np.linspace(0.0, 1.0, 26)) ** 1.5,
+          use_v_loop_bc=True,
+      ),
+  )
+  def test_flatten_current_profile(
+      self,
+      face_centers: np.ndarray,
+      use_v_loop_bc: bool,
+  ):
+    """Tests current conservation and outer-region invariance on a q=1 grid."""
+    geo = (
+        circular_geometry.CircularConfig(face_centers=face_centers)
+        .build_runtime_params(0.0)
+        .geometry
+    )
     I_p = 15e6  # A
-    current_profile_nu = 2
-
-    jformula = (1 - self.geo.rho_norm**2) ** current_profile_nu
-    denom = jax.scipy.integrate.trapezoid(
-        jformula * self.geo.spr, self.geo.rho_norm
+    j_shape = (1.0 - geo.rho_norm**2) ** 2
+    j_toroidal = (
+        j_shape
+        * I_p
+        / jax.scipy.integrate.trapezoid(j_shape * geo.spr, geo.rho_norm)
     )
-
-    Ctot = I_p / denom
-    j_toroidal_total = jformula * Ctot
-
-    j_toroidal_total_hires = np.interp(
-        self.geo.rho_hires_norm, self.geo.rho_norm, j_toroidal_total
+    j_hires = np.interp(geo.rho_hires_norm, geo.rho_norm, j_toroidal)
+    original_psi = initialization.update_psi_from_j(
+        I_p, geo, j_hires, use_v_loop_lcfs_boundary_condition=use_v_loop_bc
     )
-
-    original_psi_profile = initialization.update_psi_from_j(
-        I_p, self.geo, j_toroidal_total_hires
+    original_j, _, original_I_p_face = psi_calculations.calc_j_toroidal_total(
+        geo, original_psi, min_rho_norm=0.01
     )
+    original_q = psi_calculations.calc_q_face(geo, original_psi)
 
-    original_j_toroidal_total_profile, _, _ = (
-        psi_calculations.calc_j_toroidal_total(
-            self.geo, original_psi_profile, min_rho_norm=0.01
-        )
-    )
-    original_q = psi_calculations.calc_q_face(self.geo, original_psi_profile)
-
-    flattening_factor = 1.001
-    rho_norm_q1 = np.interp(1.0, original_q, self.geo.rho_face_norm)
+    rho_norm_q1 = float(np.interp(1.0, original_q, geo.rho_face_norm))
     rho_norm_mixing = rho_norm_q1 * 1.2
-
-    redistribution_mask = self._get_redistribution_mask(rho_norm_mixing)
-
-    redistributed_psi_profile = flatten_profile.flatten_current_profile(
-        rho_norm_q1=jnp.array(rho_norm_q1),
-        rho_norm_mixing=jnp.array(rho_norm_mixing),
-        redistribution_mask=jnp.array(redistribution_mask),
-        flattening_factor=jnp.array(flattening_factor),
-        original_psi_profile=original_psi_profile,
-        original_j_toroidal_total_profile=original_j_toroidal_total_profile,
-        I_p_total=I_p,
-        geo=self.geo,
+    idx_mixing = int(
+        np.searchsorted(geo.rho_norm, rho_norm_mixing, side='left')
     )
+    redistribution_mask = jnp.arange(geo.rho_norm.shape[0]) < idx_mixing
 
-    redistributed_j_toroidal_total_profile, _, _ = (
+    redistributed_psi = flatten_profile.flatten_current_profile(
+        rho_norm_q1=jnp.asarray(rho_norm_q1),
+        rho_norm_mixing=jnp.asarray(rho_norm_mixing),
+        redistribution_mask=redistribution_mask,
+        flattening_factor=jnp.asarray(1.001),
+        original_psi_profile=original_psi,
+        original_j_toroidal_total_profile=original_j,
+        geo=geo,
+    )
+    redistributed_j, _, redistributed_I_p_face = (
         psi_calculations.calc_j_toroidal_total(
-            self.geo, redistributed_psi_profile, min_rho_norm=0.01
+            geo, redistributed_psi, min_rho_norm=0.01
         )
     )
-    redistributed_q = psi_calculations.calc_q_face(
-        self.geo, redistributed_psi_profile
+    redistributed_q = psi_calculations.calc_q_face(geo, redistributed_psi)
+
+    self.assertGreater(redistributed_q[0], original_q[0])
+    np.testing.assert_allclose(
+        math_utils.area_integration(redistributed_j, geo),
+        math_utils.area_integration(original_j, geo),
+        rtol=1e-6,
+    )
+    np.testing.assert_array_equal(
+        redistributed_psi.value[idx_mixing:],
+        original_psi.value[idx_mixing:],
+    )
+    np.testing.assert_array_equal(
+        redistributed_psi.face_value()[-1],
+        original_psi.face_value()[-1],
+    )
+    np.testing.assert_array_equal(
+        redistributed_psi.face_grad()[-1],
+        original_psi.face_grad()[-1],
+    )
+    np.testing.assert_array_equal(
+        redistributed_I_p_face[idx_mixing:],
+        original_I_p_face[idx_mixing:],
+    )
+    np.testing.assert_array_equal(
+        redistributed_j[idx_mixing:],
+        original_j[idx_mixing:],
     )
 
-    with self.subTest('approximate_current_conservation_within_mixing_radius'):
-      self._check_conservation_within_mixing_radius(
-          original_j_toroidal_total_profile,
-          redistributed_j_toroidal_total_profile,
-          rho_norm_mixing,
-          rtol=2e-2,
-      )
-
-    with self.subTest('approximate_total_current_conservation'):
-      self._check_total_conservation(
-          original_j_toroidal_total_profile,
-          redistributed_j_toroidal_total_profile,
-          rtol=1e-3,
-      )
-
-    with self.subTest('q[0] has gone up'):
-      self.assertGreater(redistributed_q[0], original_q[0])
+    # Low-conductivity edge psidot must stay unchanged outside mixing radius.
+    sigma = 1e7 * (1.0 - 0.99 * geo.rho_norm**2) ** 1.5
+    psi_sources = jnp.zeros_like(geo.rho_norm)
+    psidot_before = psi_calculations.calculate_psidot_from_psi_sources(
+        psi_sources=psi_sources,
+        sigma=sigma,
+        psi=original_psi,
+        geo=geo,
+        phi_b_dot=jnp.asarray(0.0),
+    )
+    psidot_after = psi_calculations.calculate_psidot_from_psi_sources(
+        psi_sources=psi_sources,
+        sigma=sigma,
+        psi=redistributed_psi,
+        geo=geo,
+        phi_b_dot=jnp.asarray(0.0),
+    )
+    np.testing.assert_array_equal(
+        psidot_after[idx_mixing:],
+        psidot_before[idx_mixing:],
+    )
 
   @parameterized.named_parameters(
       dict(

@@ -162,7 +162,6 @@ class SimpleRedistribution(
         redistribution_params.flattening_factor,
         core_profiles_t.poloidal_flux.psi,
         core_profiles_t.poloidal_flux.j_toroidal_total,
-        core_profiles_t.poloidal_flux.I_p_profile_face[-1],
         geo,
     )
 
