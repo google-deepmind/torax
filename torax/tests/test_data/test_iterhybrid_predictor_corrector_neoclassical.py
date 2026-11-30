@@ -19,3 +19,9 @@ from torax.tests.test_data import test_iterhybrid_predictor_corrector
 
 CONFIG = copy.deepcopy(test_iterhybrid_predictor_corrector.CONFIG)
 CONFIG['neoclassical']['transport'] = {'model_name': 'angioni_sauter'}
+# Use stronger Pereverzev damping with multi-iteration fixed-point convergence
+# to eliminate stiff inner-core ITG oscillations without introducing Pereverzev
+# lag.
+CONFIG['solver']['chi_pereverzev'] = 50
+CONFIG['solver']['n_fixed_point_iterations'] = 20
+CONFIG['solver']['fixed_point_termination_criterion'] = 'tolerance'
