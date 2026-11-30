@@ -434,7 +434,7 @@ CHEASE geometry), is shown below. The configuration file is also available in
           'smoothing_width': 0.1,
           'DV_effective': True,
           'avoid_big_negative_s': True,
-          'An_min': 0.05,
+          'An_min': 0.2,
           'ITG_flux_ratio_correction': 1,
       },
       'pedestal': {
