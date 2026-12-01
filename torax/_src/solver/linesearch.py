@@ -81,10 +81,12 @@ def backtracking_linesearch(
   Returns:
     LinesearchState with the accepted (or last tried) trial point.
   """
+  leaves = jax.tree.leaves(x_init)
+  # Include Python float 0.0 (weakly typed in JAX) so integer/bool leaves
+  # promote to the default float dtype for step_size without widening
+  # floating-point leaf dtypes (e.g., float16/bfloat16 or float32 under x64).
   dtype = (
-      x_init.dtype
-      if hasattr(x_init, "dtype")
-      else jnp.float32
+      jnp.result_type(*leaves, 0.0) if leaves else jnp.asarray(0.0).dtype
   )
 
   def evaluate_step(step_size):
@@ -100,7 +102,7 @@ def backtracking_linesearch(
         evaluate_step=evaluate_step,
         delta_reduction_factor=delta_reduction_factor,
         max_steps=max_steps,
-        dtype=dtype,  # pyrefly: ignore[bad-argument-type]
+        dtype=dtype,
     )
 
   return _sequential_backtracking_linesearch(
@@ -110,7 +112,7 @@ def backtracking_linesearch(
       initial_residual_norm=initial_residual_norm,
       delta_reduction_factor=delta_reduction_factor,
       max_steps=max_steps,
-      dtype=dtype,  # pyrefly: ignore[bad-argument-type]
+      dtype=dtype,
   )
 
 

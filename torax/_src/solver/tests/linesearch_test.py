@@ -128,8 +128,45 @@ class BacktrackingLinesearchTest(absltest.TestCase):
     )
 
     self.assertTrue(bool(final.accepted))
+    self.assertEqual(final.step_size.dtype, x_init['a'].dtype)
     chex.assert_trees_all_close(
         final.x, {'a': jnp.array(2.0), 'b': jnp.array(3.0)}
+    )
+
+  def test_linesearch_pytree_preserves_leaf_dtype_on_backtrack(self, use_vmap):
+    def residual_fn(x):
+      return {'a': jnp.where(x['a'] > 0.5, 10.0, x['a'] - 1.0)}
+
+    x_init = {'a': jnp.array(0.0)}
+    direction = {'a': jnp.array(1.0)}
+
+    def accept_fn(step_size, trial_norm):
+      del step_size
+      return trial_norm <= 0.75
+
+    def norm_fn(res):
+      return jnp.abs(res['a'])
+
+    init_res = residual_fn(x_init)
+    init_norm = norm_fn(init_res)
+
+    final = linesearch.backtracking_linesearch(
+        residual_fn=residual_fn,
+        x_init=x_init,
+        direction=direction,
+        accept_fn=accept_fn,
+        norm_fn=norm_fn,
+        initial_residual=init_res,
+        initial_residual_norm=init_norm,
+        delta_reduction_factor=0.3,
+        max_steps=5,
+        vmap=use_vmap,
+    )
+
+    self.assertTrue(bool(final.accepted))
+    self.assertEqual(final.step_size.dtype, x_init['a'].dtype)
+    chex.assert_trees_all_close(
+        final.step_size, jnp.array(0.3, dtype=x_init['a'].dtype)
     )
 
 
