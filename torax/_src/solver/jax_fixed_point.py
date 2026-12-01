@@ -35,7 +35,7 @@ def fixed_point(
     sufficient_decrease: float = 1e-4,
     step_size_reduction_factor: float = 0.5,
     max_backtrack_steps: int = 50,
-) -> PyTree:
+) -> tuple[PyTree, jax.Array]:
   """Solves `func(x, *args) = x` for `x` with backtracking linesearch.
 
   Iterates x_new = func(x_old, *args) until either the requested tolerance is
@@ -65,7 +65,8 @@ def fixed_point(
     max_backtrack_steps: Maximum number of backtracking steps.
 
   Returns:
-    The fixed point `PyTree`.
+    A tuple `(x_final, iterations)` with the fixed point `PyTree` and the
+    number of iterations performed.
   """
   if maxiter <= 0:
     raise ValueError(f'Invalid maxiter: {maxiter} must be positive.')
@@ -98,10 +99,10 @@ def fixed_point(
     count = jnp.array(0, dtype=jax_utils.get_int_dtype())
     initial_sq_norm = jnp.array(jnp.inf, dtype=jax_utils.get_dtype())
     initial_carry = (x0, initial_sq_norm, count)
-    x_final, _, _ = jax.lax.fori_loop(
+    x_final, _, iterations = jax.lax.fori_loop(
         0, maxiter, lambda _, val: body(val), initial_carry
     )
-    return x_final
+    return x_final, iterations
 
   # TODO(b/515255142): pass in the initial residual as an argument, and use it
   # as the basis for the tolerance instead of calculating it here.
@@ -151,20 +152,20 @@ def fixed_point(
     initial_count = jnp.array(0, dtype=jax_utils.get_int_dtype())
     initial_carry = (x0, r0, initial_residual_norm, initial_count)
     if termination_criterion == 'max_iterations':
-      x_final, _, _, _ = jax.lax.fori_loop(
+      x_final, _, _, iterations = jax.lax.fori_loop(
           0, maxiter, lambda _, val: backtracking_body(val), initial_carry
       )
-      return x_final
+      return x_final, iterations
 
     def backtracking_cond(carry):
       _, _, residual_norm, count = carry
       is_converged = residual_norm <= tol
       return (count < maxiter) & jnp.logical_not(is_converged)
 
-    x_final, _, _, _ = jax.lax.while_loop(
+    x_final, _, _, iterations = jax.lax.while_loop(
         backtracking_cond, backtracking_body, initial_carry
     )
-    return x_final
+    return x_final, iterations
 
   sq_tol = tol**2
 
@@ -177,5 +178,5 @@ def fixed_point(
   # initialization above.
   initial_count = jnp.array(1, dtype=jax_utils.get_int_dtype())
   initial_carry = (f_x0, initial_sq_norm, initial_count)
-  x_final, _, _ = jax.lax.while_loop(cond, body, initial_carry)
-  return x_final
+  x_final, _, iterations = jax.lax.while_loop(cond, body, initial_carry)
+  return x_final, iterations

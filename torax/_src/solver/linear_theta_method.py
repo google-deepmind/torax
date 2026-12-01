@@ -88,7 +88,7 @@ class LinearThetaMethod(solver_lib.Solver):
     # standard linear solve if
     # runtime_params_slice.predictor_corrector=False.
     # init_val is the initialization for the predictor_corrector loop.
-    x_new = fixed_point_method.fixed_point_method(
+    x_new, inner_solver_iterations = fixed_point_method.fixed_point_method(
         dt=dt,
         runtime_params_t_plus_dt=runtime_params_t_plus_dt,
         geo_t_plus_dt=geo_t_plus_dt,
@@ -101,17 +101,8 @@ class LinearThetaMethod(solver_lib.Solver):
         model_state=model_state,
     )
 
-    if runtime_params_t_plus_dt.solver.use_fixed_point:
-      inner_solver_iterations = (
-          1 + runtime_params_t_plus_dt.solver.n_fixed_point_iterations
-      )
-    else:
-      inner_solver_iterations = 1
-
     solver_numeric_outputs = solver_numeric_outputs_lib.SolverNumericOutputs(
-        inner_solver_iterations=jnp.array(
-            inner_solver_iterations, jax_utils.get_int_dtype()
-        ),
+        inner_solver_iterations=inner_solver_iterations,
         outer_solver_iterations=jnp.array(1, jax_utils.get_int_dtype()),
         # linear method always works
         solver_error_state=jnp.array(0, jax_utils.get_int_dtype()),

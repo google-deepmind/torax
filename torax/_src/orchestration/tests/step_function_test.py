@@ -476,6 +476,38 @@ class StepFunctionTest(parameterized.TestCase):
         )
     )
 
+  def test_linear_solver_tolerance_reports_actual_inner_iterations(self):
+    config_dict = default_configs.get_default_config_dict()
+    config_dict['solver'] = {
+        'solver_type': 'linear',
+        'use_fixed_point': True,
+        'n_fixed_point_iterations': 20,
+        'fixed_point_termination_criterion': 'tolerance',
+    }
+    step_fn, sim_state, post_processed_outputs = (
+        get_step_fn_sim_state_and_post_processed_outputs(config_dict)
+    )
+    new_state, _ = step_fn(sim_state, post_processed_outputs)
+    iters = int(new_state.solver_numeric_outputs.inner_solver_iterations)
+    self.assertGreater(iters, 0)
+    self.assertLess(iters, 21)
+
+  def test_linear_solver_max_iterations_reports_full_inner_iterations(self):
+    config_dict = default_configs.get_default_config_dict()
+    config_dict['solver'] = {
+        'solver_type': 'linear',
+        'use_fixed_point': True,
+        'n_fixed_point_iterations': 4,
+        'fixed_point_termination_criterion': 'max_iterations',
+    }
+    step_fn, sim_state, post_processed_outputs = (
+        get_step_fn_sim_state_and_post_processed_outputs(config_dict)
+    )
+    new_state, _ = step_fn(sim_state, post_processed_outputs)
+    self.assertEqual(
+        int(new_state.solver_numeric_outputs.inner_solver_iterations), 5
+    )
+
 
 if __name__ == '__main__':
   absltest.main()

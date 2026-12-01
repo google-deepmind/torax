@@ -21,6 +21,8 @@ a standard linear solution.
 
 
 import jax
+from jax import numpy as jnp
+from torax._src import jax_utils
 from torax._src import model_state as model_state_lib
 from torax._src.config import runtime_params as runtime_params_lib
 from torax._src.core_profiles import solver_state
@@ -49,7 +51,7 @@ def fixed_point_method(
     coeffs_callback: calc_coeffs.CoeffsCallback,
     explicit_model_outputs: explicit_model_outputs_lib.ExplicitModelOutputs,
     model_state: model_state_lib.ModelState,
-) -> tuple[cell_variable.CellVariable, ...]:
+) -> tuple[tuple[cell_variable.CellVariable, ...], jax.Array]:
   """Fixed-point method.
 
   Args:
@@ -68,7 +70,8 @@ def fixed_point_method(
     model_state: State of models across timesteps.
 
   Returns:
-    x_new: Solution of evolving core profile state variables
+    A tuple `(x_new, iterations)` containing the solution of evolving core
+    profile state variables and the number of iterations performed.
   """
   solver_params = runtime_params_t_plus_dt.solver
 
@@ -96,7 +99,7 @@ def fixed_point_method(
     )
 
   if solver_params.use_fixed_point:
-    x_new = jax_fixed_point.fixed_point(
+    x_new, iterations = jax_fixed_point.fixed_point(
         loop_body,
         x_new_guess,
         maxiter=solver_params.n_fixed_point_iterations + 1,
@@ -109,4 +112,5 @@ def fixed_point_method(
     )
   else:
     x_new = loop_body(x_new_guess)
-  return x_new
+    iterations = jnp.array(1, dtype=jax_utils.get_int_dtype())
+  return x_new, iterations

@@ -194,7 +194,7 @@ def newton_raphson_solve_block(
       x_new_guess = convertors.solver_state_to_solver_x_tuple(
           solver_state_t_plus_dt, evolving_names
       )
-      init_x_new = fixed_point_method.fixed_point_method(
+      init_x_new, _ = fixed_point_method.fixed_point_method(
           dt=dt,
           runtime_params_t_plus_dt=runtime_params_t_plus_dt,
           geo_t_plus_dt=geo_t_plus_dt,
