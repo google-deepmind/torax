@@ -104,7 +104,9 @@ class SolverConfigBase(torax_pydantic.ConfigBase):
   fixed_point_termination_criterion: Annotated[
       Literal['tolerance', 'max_iterations'], torax_pydantic.JAX_STATIC
   ] = 'max_iterations'
-  fixed_point_sufficient_decrease: torax_pydantic.UnitInterval = 0.5
+  # Small Armijo threshold (matching root_newton_raphson) so slowly
+  # contracting modes (f'(x) <= 1 - 1e-4) do not stall at all step sizes.
+  fixed_point_sufficient_decrease: torax_pydantic.UnitInterval = 1e-4
   fixed_point_use_backtracking: Annotated[bool, torax_pydantic.JAX_STATIC] = (
       False
   )

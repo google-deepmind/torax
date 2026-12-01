@@ -117,6 +117,60 @@ class FixedPointTest(parameterized.TestCase):
         out_with_backtracking, out_without_backtracking, atol=1e-5
     )
 
+  @parameterized.named_parameters(
+      dict(
+          testcase_name='stiff_oscillating_minus_2_tolerance',
+          slope=-2.0,
+          termination_criterion='tolerance',
+      ),
+      dict(
+          testcase_name='stiff_oscillating_minus_2_5_tolerance',
+          slope=-2.5,
+          termination_criterion='tolerance',
+      ),
+      dict(
+          testcase_name='stiff_oscillating_minus_2_5_max_iterations',
+          slope=-2.5,
+          termination_criterion='max_iterations',
+      ),
+      dict(
+          testcase_name='slow_contracting_0_7_tolerance',
+          slope=0.7,
+          termination_criterion='tolerance',
+      ),
+  )
+  def test_fixed_point_backtracking_linear_modes(
+      self, slope, termination_criterion
+  ):
+    x0 = jnp.array([1.0, -2.0])
+    out = jax_fixed_point.fixed_point(
+        lambda x: slope * x,
+        x0,
+        maxiter=100,
+        atol=1e-8,
+        rtol=1e-8,
+        termination_criterion=termination_criterion,
+        use_backtracking=True,
+    )
+    chex.assert_trees_all_close(out, jnp.zeros_like(x0), atol=1e-7)
+
+  @parameterized.parameters('tolerance', 'max_iterations')
+  def test_fixed_point_backtracking_applies_on_first_step(
+      self, termination_criterion
+  ):
+    # For f(x) = -2x at x0 = 1, undamped step gives -2 (|R| = 6 > |R(x0)| = 3),
+    # while alpha = 0.5 gives -0.5 (|R| = 1.5 <= (1 - 0.5e-4) * 3).
+    out = jax_fixed_point.fixed_point(
+        lambda x: -2.0 * x,
+        jnp.array([1.0]),
+        maxiter=1,
+        atol=1e-8,
+        rtol=1e-8,
+        termination_criterion=termination_criterion,
+        use_backtracking=True,
+    )
+    chex.assert_trees_all_close(out, jnp.array([-0.5]))
+
 
 if __name__ == '__main__':
   absltest.main()
