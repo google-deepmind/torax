@@ -312,6 +312,15 @@ When adding or updating a Pydantic config model:
     physics equations, edge cases, config validation rules, time-dependent
     interpolation, and JAX/JIT recompilation invariants.
 
+*   **Keep Tests Lean & Non-Redundant:** Audit new tests before finishing to
+    cut boilerplate, redundancy, and tech debt. Extend existing fakes, fixture
+    builders, and coverage tests rather than building mock harnesses around
+    private methods. Construct inputs with `.zeros(geo)` / `.default()` plus
+    `dataclasses.replace(...)` and real `Config.build_runtime_params(t)`
+    instead of populating unrelated fields. Test independent invariants
+    rather than copy-pasting internal formulas or repeating checks implied by a
+    stronger test.
+
 *   **Precision in Tests (`jax_enable_x64`):** Never unconditionally call
     `jax.config.update('jax_enable_x64', True)` at test module scope (it breaks
     `JAX_PRECISION=f32` runs). Gate any `float64` requirement on
@@ -320,8 +329,8 @@ When adding or updating a Pydantic config model:
 *   **Assertions & Logic in Tests:** Avoid `if`/`for` logic inside test bodies.
     Split multi-setup `self.subTest` blocks into separate tests or
     `@parameterized.parameters`. Prefer `assertRaisesRegex` over bare
-    `assertRaises` to verify the error message, and use `assertIs` for enum
-    identity assertions (e.g., `SimError.NO_ERROR`).
+    `assertRaises`, `assertIs` for enum identity (e.g., `SimError.NO_ERROR`),
+    and `assertIsNotNone` / `assertIsInstance` over bare `assert`.
 
 *   **Test Function Docstrings:** Prefer making each test name self-explanatory,
     and avoid redundant test function docstrings. If a test needs a long
