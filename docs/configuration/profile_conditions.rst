@@ -59,6 +59,23 @@ Multiple radial locations or ranges can be specified in the same dictionary:
       }
   }
 
+To turn prescribed internal boundary conditions on or off mid-simulation without
+setting channel values to ``0.0``, use ``active`` (step-interpolated by default)
+so that ``T_i``, ``T_e``, and ``n_e`` can still ramp smoothly with
+piecewise-linear time interpolation up to the switch-off time:
+
+.. code-block:: python
+
+  {
+      'internal_boundary_conditions': {
+          'model_name': 'prescribed',
+          'active': {0.0: True, 0.5: False},
+          'T_i': {0.0: {(0.9, 1.0): 0.3}, 0.5: {(0.9, 1.0): 0.1}},
+          'T_e': {0.0: {(0.9, 1.0): 0.3}, 0.5: {(0.9, 1.0): 0.1}},
+          'n_e': {0.0: {(0.9, 1.0): 4.0e19}, 0.5: {(0.9, 1.0): 1.0e19}},
+      }
+  }
+
 beta_poloidal_prime
 -------------------
 
