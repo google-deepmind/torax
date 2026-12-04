@@ -20,15 +20,20 @@ J Fusion Energ (2017) 36:161-172
 DOI 10.1007/s10894-017-0136-z
 """
 
-from typing import Final, Mapping
+from collections.abc import Mapping
+from typing import Final
 
 import immutabledict
+import jax
 import numpy as np
 from torax._src import array_typing
+from torax._src.physics.atomic.mavrin import mavrin_fit
 
 # Tables 2, 4, 7, 9, 10, 12, 14, 16
-# Disable line-too-long check for the coefficients table for readability.
+# Disable line-too-long check and auto-formatting for the coefficients table
+# for readability.
 # pylint: disable=line-too-long
+# pyformat: disable
 COEFFS: Final[Mapping[str, array_typing.Array]] = (
     immutabledict.immutabledict({
         'He': np.array([
@@ -129,6 +134,7 @@ COEFFS: Final[Mapping[str, array_typing.Array]] = (
         ]),
     })
 )
+# pyformat: enable
 # pylint: enable=line-too-long
 
 # All temperatures are in eV
@@ -166,3 +172,23 @@ MAX_TEMPERATURES: Final[Mapping[str, float]] = immutabledict.immutabledict({
     'Ne': 1.0e4,
     'Ar': 1.5e4,
 })
+
+# pylint: disable=invalid-name
+
+
+def evaluate(
+    T_e: array_typing.ArrayOrFloatScalar,
+    ion_symbol: str,
+    n_e_tau: array_typing.FloatScalar = mavrin_fit.N_E_TAU_CORONAL_LIMIT,
+) -> jax.Array:
+  """Evaluates the Mavrin (2017) non-coronal average charge state."""
+  return mavrin_fit.evaluate_mavrin_2017_fit(
+      T_e,
+      ion_symbol,
+      n_e_tau,
+      coeffs=COEFFS,
+      min_temperatures=MIN_TEMPERATURES,
+      max_temperatures=MAX_TEMPERATURES,
+      temperature_intervals=TEMPERATURE_INTERVALS,
+      table_in_ev=True,
+  )

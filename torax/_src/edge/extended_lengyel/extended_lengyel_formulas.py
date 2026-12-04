@@ -30,8 +30,8 @@ import jax
 from jax import numpy as jnp
 from torax._src import array_typing
 from torax._src import constants
-from torax._src.edge.extended_lengyel import collisional_radiative_models
 from torax._src.edge.extended_lengyel import extended_lengyel_defaults
+from torax._src.physics.atomic import charge_states
 
 # pylint: disable=invalid-name
 
@@ -265,7 +265,7 @@ def calc_Z_eff(
   # Contribution from seeded impurities, with n_e_ratio = c_z*weight.
   for key, weight in seed_impurity_weights.items():
     Z_impurity_per_species = (
-        collisional_radiative_models.calculate_mavrin_noncoronal_charge_state(
+        charge_states.calculate_mavrin_noncoronal_charge_state(
             T_e=T_e_1d,
             n_e_tau=n_e_tau,
             ion_symbol=key,
@@ -276,7 +276,7 @@ def calc_Z_eff(
   # Contribution from fixed impurities, with n_e_ratio=concentration
   for key, concentration in fixed_impurity_concentrations.items():
     Z_impurity_per_species = (
-        collisional_radiative_models.calculate_mavrin_noncoronal_charge_state(
+        charge_states.calculate_mavrin_noncoronal_charge_state(
             T_e=T_e_1d,
             n_e_tau=n_e_tau,
             ion_symbol=key,

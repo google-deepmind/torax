@@ -16,10 +16,10 @@
 from absl.testing import absltest
 from absl.testing import parameterized
 import numpy as np
-from torax._src.physics.radiation import mavrin_coronal_cooling_rate
-from torax._src.physics.radiation import mavrin_noncoronal_cooling_rate
-from torax._src.physics.radiation import radiation
-
+from torax._src.physics.atomic import radiation
+from torax._src.physics.atomic.mavrin import coronal_cooling_rate as mavrin_coronal_cooling_rate
+from torax._src.physics.atomic.mavrin import mavrin_fit
+from torax._src.physics.atomic.mavrin import noncoronal_cooling_rate as mavrin_noncoronal_cooling_rate
 
 # pylint: disable=invalid-name
 
@@ -75,7 +75,7 @@ class RadiationTest(parameterized.TestCase):
     """Tests that n_e_tau is correctly capped at the coronal limit."""
     ion_symbol = 'C'
     T_e = np.array([1.0])
-    n_e_tau_limit = radiation._N_E_TAU_CORONAL_LIMIT  # pylint: disable=protected-access
+    n_e_tau_limit = mavrin_fit.N_E_TAU_CORONAL_LIMIT
     n_e_tau_high = 2 * n_e_tau_limit
 
     val_high = radiation.calculate_mavrin_cooling_rate(
@@ -95,7 +95,7 @@ class RadiationTest(parameterized.TestCase):
   def test_noncoronal_coronal_limit_vs_coronal_model(self):
     """Compares noncoronal model in coronal limit to coronal model for Ar."""
     ion_symbol = 'Ar'
-    n_e_tau = radiation._N_E_TAU_CORONAL_LIMIT  # pylint: disable=protected-access
+    n_e_tau = mavrin_fit.N_E_TAU_CORONAL_LIMIT
     T_e = np.array([0.1, 0.2, 0.5, 0.9, 1.5, 9.0])
 
     lz_noncoronal_limit = radiation.calculate_mavrin_cooling_rate(
