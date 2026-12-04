@@ -151,7 +151,8 @@ class PlasmaComposition(torax_pydantic.ConfigBase):
 
   def tree_flatten(self):
     # Override the default tree_flatten to also save out the cached
-    # main_ion_mixture and impurity_mixture objects.
+    # main_ion_mixture and impurity_mixture objects and preserve dict key order
+    # across JAX pytree dict sorting.
     children = (
         self.main_ion,
         self.impurity,
@@ -160,19 +161,48 @@ class PlasmaComposition(torax_pydantic.ConfigBase):
         self.A_i_override,
         self._main_ion_mixture,
     )
-    aux_data = ()
+    aux_data = (
+        tuple(self._main_ion_mixture.species.keys()),
+        tuple(self.impurity.species.keys()),
+    )
     return children, aux_data
 
   @classmethod
   def tree_unflatten(cls, aux_data, children):
+    main_keys, imp_keys = aux_data
+    main_ion = children[0]
+    if isinstance(main_ion, dict) and set(main_ion.keys()) == set(main_keys):
+      main_ion = {k: main_ion[k] for k in main_keys}
+
+    def _restore_species_order(model, keys):
+      if (
+          isinstance(
+              model,
+              (
+                  ion_mixture.IonMixture,
+                  impurity_fractions.ImpurityFractions,
+                  electron_density_ratios.ElectronDensityRatios,
+                  electron_density_ratios_zeff.ElectronDensityRatiosZeff,
+              ),
+          )
+          and isinstance(model.species, dict)
+          and set(model.species.keys()) == set(keys)
+      ):
+        return model.model_copy(
+            update={'species': {k: model.species[k] for k in keys}}
+        )
+      return model
+
+    impurity = _restore_species_order(children[1], imp_keys)
+    main_ion_mixture = _restore_species_order(children[5], main_keys)
     obj = cls.model_construct(
-        main_ion=children[0],
-        impurity=children[1],
+        main_ion=main_ion,
+        impurity=impurity,
         Z_eff=children[2],
         Z_i_override=children[3],
         A_i_override=children[4],
     )
-    obj._main_ion_mixture = children[5]  # pylint: disable=protected-access
+    obj._main_ion_mixture = main_ion_mixture  # pylint: disable=protected-access
     return obj
 
   @functools.cached_property

@@ -15,7 +15,6 @@
 """Pydantic config for Solver."""
 
 import abc
-import functools
 from typing import Annotated, Literal
 import pydantic
 from torax._src import models as models_lib
@@ -112,7 +111,7 @@ class SolverConfigBase(torax_pydantic.ConfigBase):
   )
   delta_reduction_factor: float = 0.5
 
-  @functools.cached_property
+  @property
   def build_runtime_params(self) -> runtime_params.RuntimeParams:
     """Builds runtime params from the config."""
     return runtime_params.RuntimeParams(
@@ -237,7 +236,7 @@ class NewtonRaphsonThetaMethodConfig(SolverConfigBase):
       pydantic.PositiveInt, torax_pydantic.JAX_STATIC
   ] = 100
 
-  @functools.cached_property
+  @property
   def build_runtime_params(
       self,
   ) -> nonlinear_theta_method.NewtonRaphsonRuntimeParams:
@@ -293,7 +292,7 @@ class OptimizerThetaMethodConfig(SolverConfigBase):
   n_max_iterations: pydantic.NonNegativeInt = 100
   loss_tol: float = 1e-10
 
-  @functools.cached_property
+  @property
   def build_runtime_params(
       self,
   ) -> nonlinear_theta_method.OptimizerRuntimeParams:
