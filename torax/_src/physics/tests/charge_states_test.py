@@ -14,6 +14,8 @@
 
 from absl.testing import absltest
 from absl.testing import parameterized
+import jax
+import jax.numpy as jnp
 import numpy as np
 from torax._src import constants
 from torax._src.physics import charge_states
@@ -137,7 +139,7 @@ class ChargeStatesTest(parameterized.TestCase):
       ('Carbon', {'C': 1.0}, [0.1, 2, 10], [5.2862, 6.0, 6.0]),
       ('Nitrogen', {'N': 1.0}, [0.1, 2, 10], [5.32042, 7.0, 7.0]),
       ('Oxygen', {'O': 1.0}, [0.1, 2, 10], [6.0341, 8.0, 8.0]),
-      ('Neon', {'Ne': 1.0}, [0.1, 2, 10], [7.9777, 9.98704209, 10.0]),
+      ('Neon', {'Ne': 1.0}, [0.1, 2, 10], [7.9777, 9.99352105, 10.0]),
       ('Argon', {'Ar': 1.0}, [0.1, 2, 10], [8.6427, 16.606264, 17.9163]),
       ('Krypton', {'Kr': 1.0}, [0.1, 2, 10], [12.66, 27.6349, 33.8548]),
       ('Xenon', {'Xe': 1.0}, [0.1, 2, 10], [12.0, 35.382961, 46.965]),
@@ -202,6 +204,34 @@ class ChargeStatesTest(parameterized.TestCase):
     )
     for ion_symbol in species:
       np.testing.assert_allclose(Z_per_species[ion_symbol], expected_profile)
+
+  @parameterized.product(
+      species_knot=[('Ne', 2.0), ('W', 1.5), ('W', 4.0)],
+      endpoint=['left', 'knot', 'right'],
+  )
+  def test_charge_state_c1_continuous_across_interval_knot(
+      self, species_knot, endpoint
+  ):
+    ion_symbol, knot_keV = species_knot
+    frac = charge_states._INTERVAL_SMOOTH_FRAC  # pylint: disable=protected-access
+    point = {
+        'left': knot_keV / (1.0 + frac),
+        'knot': knot_keV,
+        'right': knot_keV * (1.0 + frac),
+    }[endpoint]
+
+    def _charge_state(te):
+      return charge_states.calculate_average_charge_state_single_species(
+          jnp.array([te], dtype=jnp.float64), ion_symbol
+      )[0]
+
+    grad_fn = jax.grad(_charge_state)
+    np.testing.assert_allclose(
+        grad_fn(point - 1e-9),
+        grad_fn(point + 1e-9),
+        rtol=1e-2,
+        atol=1e-3,
+    )
 
 
 if __name__ == '__main__':

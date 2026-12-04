@@ -14,6 +14,8 @@
 """Combined model for atomic cooling rates."""
 
 import enum
+from typing import Final
+
 import jax
 import jax.numpy as jnp
 from torax._src import array_typing
@@ -29,7 +31,10 @@ from torax._src.physics.radiation import mavrin_noncoronal_cooling_rate
 # Equilibrium State", J Fusion Energ (2017) 36:161–172
 # DOI 10.1007/s10894-017-0136-z
 
-_N_E_TAU_CORONAL_LIMIT = 1e19
+_N_E_TAU_CORONAL_LIMIT: Final[float] = 1e19
+_BOUND_SMOOTH_FRAC: Final[float] = 1e-4
+_INTERVAL_SMOOTH_FRAC: Final[float] = 0.025
+_LOWER_SEAM_SMOOTH_FRAC: Final[float] = 0.003
 
 # pylint: disable=invalid-name
 
@@ -160,10 +165,15 @@ def calculate_cooling_rate(
     extrapolated_noncoronal_cooling_rate = min_noncoronal_cooling_rate * (
         T_e / T_e_min_noncoronal
     )
-    noncoronal_cooling_rate = jnp.where(
-        T_e >= T_e_min_noncoronal,
-        noncoronal_cooling_rate_from_mavrin_fit,
-        extrapolated_noncoronal_cooling_rate,
+    # Start the transition above `smooth_clip`'s lower margin
+    # (`_BOUND_SMOOTH_FRAC * T_e_min`) so the Mavrin fit is in its interior.
+    noncoronal_cooling_rate = math_utils.smoothstep_transition(
+        T_e,
+        smoothing_start=T_e_min_noncoronal * (1.0 + _BOUND_SMOOTH_FRAC),
+        smoothing_end=T_e_min_noncoronal * (1.0 + _LOWER_SEAM_SMOOTH_FRAC),
+        y_left=extrapolated_noncoronal_cooling_rate,
+        y_right=noncoronal_cooling_rate_from_mavrin_fit,
+        log_scale=False,
     )
 
   # Smoothly transition between the noncoronal and coronal models based on the
@@ -209,26 +219,25 @@ def calculate_mavrin_cooling_rate(
     return jnp.zeros_like(T_e)
 
   # Restrict temperature to region of validity for Mavrin fits
+  T_e = jnp.asarray(T_e)
   T_e_min = cooling_rate_module.MIN_TEMPERATURES[ion_symbol]
   T_e_max = cooling_rate_module.MAX_TEMPERATURES[ion_symbol]
-  T_e = jnp.clip(T_e, T_e_min, T_e_max)
+  T_e = math_utils.smooth_clip(
+      T_e,
+      T_e_min,
+      T_e_max,
+      margin=(_BOUND_SMOOTH_FRAC * T_e_min, _BOUND_SMOOTH_FRAC * T_e_max),
+  )
 
   # Restrict residence parameter to below the coronal limit
   n_e_tau = jnp.clip(n_e_tau, max=_N_E_TAU_CORONAL_LIMIT)
 
-  # Gather coefficients for each temperature
-  # If the ion has different coefficients for different temperature ranges, we
-  # need to find which interval each T_e value falls into. Otherwise, we can
-  # just use the first set.
-  if ion_symbol in cooling_rate_module.TEMPERATURE_INTERVALS:
-    intervals = cooling_rate_module.TEMPERATURE_INTERVALS[ion_symbol]
-    interval_indices = jnp.searchsorted(intervals, T_e)
-  else:
-    interval_indices = jnp.zeros_like(T_e, dtype=jnp.int32)
-
-  # Select the appropriate coefficients based on the interval indices
-  coeffs_in_range = jnp.take(
-      cooling_rate_module.COEFFS[ion_symbol], interval_indices, axis=1
+  # Smoothly interpolate Mavrin polynomial coefficients across interval knots.
+  coeffs_in_range = math_utils.smooth_piecewise_lookup(
+      T_e,
+      knots=cooling_rate_module.TEMPERATURE_INTERVALS.get(ion_symbol, ()),
+      values=cooling_rate_module.COEFFS[ion_symbol],
+      smoothing_frac=_INTERVAL_SMOOTH_FRAC,
   )
 
   return cooling_rate_module.evaluate_polynomial_fit(

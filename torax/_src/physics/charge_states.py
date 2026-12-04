@@ -22,8 +22,12 @@ from jax import numpy as jnp
 import numpy as np
 from torax._src import array_typing
 from torax._src import constants
+from torax._src import math_utils
 
 # pylint: disable=invalid-name
+
+_BOUND_SMOOTH_FRAC: Final[float] = 1e-4
+_INTERVAL_SMOOTH_FRAC: Final[float] = 0.025
 
 # Polynomial fit coefficients from A. A. Mavrin (2018):
 # Improved fits of coronal radiative cooling rates for high-temperature plasmas,
@@ -123,13 +127,22 @@ def calculate_average_charge_state_single_species(
 
   # Avoid extrapolating fitted polynomial out of bounds.
   T_e_allowed_range = (0.1, 100.0)
-  T_e = jnp.clip(T_e, *T_e_allowed_range)
+  T_e = math_utils.smooth_clip(
+      T_e,
+      *T_e_allowed_range,
+      margin=(
+          _BOUND_SMOOTH_FRAC * T_e_allowed_range[0],
+          _BOUND_SMOOTH_FRAC * T_e_allowed_range[1],
+      ),
+  )
 
-  # Gather coefficients for each temperature
-  interval_indices = jnp.searchsorted(_TEMPERATURE_INTERVALS[ion_symbol], T_e)
-  Zavg_coeffs_in_range = jnp.take(
-      _MAVRIN_Z_COEFFS[ion_symbol], interval_indices, axis=0
-  ).transpose()
+  # Smoothly interpolate Mavrin polynomial coefficients across interval knots.
+  Zavg_coeffs_in_range = math_utils.smooth_piecewise_lookup(
+      T_e,
+      knots=_TEMPERATURE_INTERVALS[ion_symbol],
+      values=_MAVRIN_Z_COEFFS[ion_symbol].T,
+      smoothing_frac=_INTERVAL_SMOOTH_FRAC,
+  )
 
   # Calculate Zavg from the polynomial fit.
   X = jnp.log10(T_e)

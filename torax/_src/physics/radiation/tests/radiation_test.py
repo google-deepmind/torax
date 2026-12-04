@@ -15,6 +15,8 @@
 
 from absl.testing import absltest
 from absl.testing import parameterized
+import jax
+import jax.numpy as jnp
 import numpy as np
 from torax._src.physics.radiation import mavrin_coronal_cooling_rate
 from torax._src.physics.radiation import mavrin_noncoronal_cooling_rate
@@ -216,7 +218,7 @@ class RadiationTest(parameterized.TestCase):
               1.896847e-32,
               2.307938e-33,
               2.598795e-33,
-              3.290844e-33,
+              3.435048e-33,
               2.534101e-33,
               2.065501e-33,
               1.793180e-33,
@@ -281,9 +283,9 @@ class RadiationTest(parameterized.TestCase):
               7.461065e-32,
               3.026853e-32,
               4.361645e-32,
-              2.588634e-32,
+              2.718460e-32,
               1.595603e-32,
-              1.216467e-32,
+              1.164634e-32,
               6.767691e-33,
           ]),
       ),
@@ -349,7 +351,7 @@ class RadiationTest(parameterized.TestCase):
       (
           'Nitrogen',
           'N',
-          [6.97912189e-34, 9.68950644e-35, 1.15250226e-34],
+          [6.97912189e-34, 9.68685599e-35, 1.15250226e-34],
       ),
       (
           'Oxygen',
@@ -374,7 +376,7 @@ class RadiationTest(parameterized.TestCase):
       (
           'Xenon',
           'Xe',
-          [2.89734288e-31, 8.96916315e-32, 2.87740863e-32],
+          [2.89734288e-31, 8.96916315e-32, 2.86978922e-32],
       ),
       (
           'Tungsten',
@@ -457,6 +459,57 @@ class RadiationTest(parameterized.TestCase):
         T_e, ion_symbol, radiation.MavrinModelType.NONCORONAL, n_e_tau=n_e_tau
     )
     np.testing.assert_allclose(cooling_rate, noncoronal_cooling_rate, rtol=1e-2)
+
+  @parameterized.product(
+      species_knot=[('Ne', 0.7), ('W', 1.5), ('W', 4.0)],
+      endpoint=['left', 'knot', 'right'],
+  )
+  def test_cooling_rate_c1_continuous_across_interval_knot(
+      self, species_knot, endpoint
+  ):
+    ion_symbol, knot_keV = species_knot
+    frac = radiation._INTERVAL_SMOOTH_FRAC  # pylint: disable=protected-access
+    point = {
+        'left': knot_keV / (1.0 + frac),
+        'knot': knot_keV,
+        'right': knot_keV * (1.0 + frac),
+    }[endpoint]
+
+    def _cooling_rate(te):
+      return radiation.calculate_cooling_rate(
+          jnp.array([te], dtype=jnp.float64), ion_symbol
+      )[0]
+
+    grad_fn = jax.grad(_cooling_rate)
+    np.testing.assert_allclose(
+        grad_fn(point - 1e-9),
+        grad_fn(point + 1e-9),
+        rtol=1e-2,
+        atol=1e-35,
+    )
+
+  @parameterized.parameters('t_min', 'smooth_start', 'smooth_end')
+  def test_noncoronal_lower_extrapolation_seam_is_c1_continuous(self, location):
+    ion_symbol = 'Ne'
+    t_min = mavrin_noncoronal_cooling_rate.MIN_TEMPERATURES[ion_symbol]
+    seam = {
+        't_min': t_min,
+        'smooth_start': t_min * (1.0 + radiation._BOUND_SMOOTH_FRAC),  # pylint: disable=protected-access
+        'smooth_end': t_min * (1.0 + radiation._LOWER_SEAM_SMOOTH_FRAC),  # pylint: disable=protected-access
+    }[location]
+
+    def _cooling_rate(te):
+      return radiation.calculate_cooling_rate(
+          jnp.array([te], dtype=jnp.float64), ion_symbol
+      )[0]
+
+    grad_fn = jax.grad(_cooling_rate)
+    np.testing.assert_allclose(
+        grad_fn(seam - 1e-10),
+        grad_fn(seam + 1e-10),
+        rtol=1e-2,
+        atol=1e-42,
+    )
 
 
 if __name__ == '__main__':
