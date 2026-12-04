@@ -31,7 +31,7 @@ from torax._src.fvm import cell_variable
 from torax._src.geometry import circular_geometry
 from torax._src.orchestration import run_simulation
 from torax._src.orchestration import sim_error
-from torax._src.physics import charge_states
+from torax._src.physics.atomic import charge_states
 from torax._src.test_utils import core_profile_helpers
 from torax._src.test_utils import default_configs
 from torax._src.torax_pydantic import config

@@ -16,8 +16,8 @@ from absl.testing import parameterized
 import numpy as np
 from torax._src import constants
 from torax._src.core_profiles.plasma_composition import plasma_composition
-from torax._src.physics import charge_states
-from torax._src.physics.radiation import radiation
+from torax._src.physics.atomic import charge_states
+from torax._src.physics.atomic import radiation
 from torax._src.sources import config as sources_config
 from torax._src.sources import source as source_lib
 from torax._src.sources.impurity_radiation_heat_sink import impurity_radiation_heat_sink as impurity_radiation_heat_sink_lib

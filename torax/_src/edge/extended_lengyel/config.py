@@ -23,7 +23,7 @@ from torax._src.edge import base
 from torax._src.edge.extended_lengyel import extended_lengyel_defaults
 from torax._src.edge.extended_lengyel import extended_lengyel_enums
 from torax._src.edge.extended_lengyel import extended_lengyel_model
-from torax._src.physics.radiation import radiation
+from torax._src.physics.atomic import radiation
 from torax._src.torax_pydantic import torax_pydantic
 
 # pylint: disable=invalid-name
