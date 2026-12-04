@@ -542,8 +542,10 @@ def _resolve_geometric_parameters(
     geo_flux_exp = None
   if geo.B_pol_OMP is not None:
     bpol_avg_lcfs = jnp.sqrt(
-        psi_calculations.calc_bpol_squared(geo, core_profiles.poloidal_flux.psi)
-    )[-1]
+        psi_calculations.calc_bpol_squared(
+            geo, core_profiles.poloidal_flux.psi
+        )[-1]
+    )
     geo_ratio_bpol = jnp.abs(geo.B_pol_OMP) / bpol_avg_lcfs
   else:
     geo_ratio_bpol = None
