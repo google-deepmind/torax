@@ -44,6 +44,10 @@
 .. _epednn_mit_link: https://github.com/aaronkho/epednn_mit
 .. _tglfnn_ukaea_link: https://github.com/ukaea/tglfnn-ukaea
 .. _tokamaker_docs_link: https://openfusiontoolkit.github.io/OpenFUSIONToolkit/doc_tokamaker_main.html
+.. _tokamaker_repo_link: https://github.com/OpenFUSIONToolkit/OpenFUSIONToolkit
+.. _hpi2nn_link: https://github.com/DIFFER-NL/hpi2nn
+.. _chease_fs_link: https://gitlab.epfl.ch/spc/public/chease-fs
+.. _torax_muscle3_link: https://github.com/iterorganization/TORAX-MUSCLE3
 .. _imas_multi_dd_docs_link: https://imas-python.readthedocs.io/en/latest/multi-dd.html
 .. _gacode_link: https://gacode.io
 .. _tglf_docs_link: https://gacode.io/tglf/tglf_list.html
@@ -125,6 +129,10 @@
 .. |epednn_mit| replace:: `epednn-mit <epednn_mit_link_>`__
 .. |tglfnn_ukaea| replace:: `ukaea/tglfnn-ukaea <tglfnn_ukaea_link_>`__
 .. |tokamaker_docs| replace:: `OpenFUSIONToolkit TokaMaker documentation <tokamaker_docs_link_>`__
+.. |tokamaker_repo| replace:: `OpenFUSIONToolkit <tokamaker_repo_link_>`__
+.. |hpi2nn| replace:: `DIFFER-NL/hpi2nn <hpi2nn_link_>`__
+.. |chease_fs| replace:: `CHEASE-FS <chease_fs_link_>`__
+.. |torax_muscle3| replace:: `TORAX-MUSCLE3 <torax_muscle3_link_>`__
 .. |imas_multi_dd_docs| replace:: `IMAS-Python multi-DD documentation <imas_multi_dd_docs_link_>`__
 .. |gacode| replace:: `GACODE <gacode_link_>`__
 .. |tglf_docs| replace:: `TGLF documentation <tglf_docs_link_>`__

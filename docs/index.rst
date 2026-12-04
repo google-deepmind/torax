@@ -138,5 +138,6 @@ design workflows. TORAX is written in Python using the |jax| library.
    roadmap
    contributing
    contribution_tips
+   community_models
    citing
    contact
