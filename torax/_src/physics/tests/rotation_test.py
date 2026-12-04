@@ -14,6 +14,8 @@
 """Tests for the rotation module."""
 
 from absl.testing import absltest
+import jax
+import jax.numpy as jnp
 import numpy as np
 from torax._src.fvm import cell_variable
 from torax._src.geometry import circular_geometry
@@ -185,6 +187,32 @@ class RotationTest(absltest.TestCase):
     )
     # v_ExB should not be zero when Er is non-zero.
     self.assertTrue(np.any(np.abs(v_ExB) > 1e-12))
+
+  def test_calculate_rotation_jvp_is_finite_on_axis(self):
+    base_psi = jnp.linspace(0.1, 1.0, self.geo.rho_norm.size) ** 2
+
+    def fn(scale):
+      return rotation.calculate_rotation(
+          psi=cell_variable.CellVariable(
+              value=base_psi * scale,
+              face_centers=self.geo.rho_face_norm,
+          ),
+          n_i=core_profile_helpers.make_constant_core_profile(self.geo, 1.0),
+          Z_i_face=jnp.ones_like(self.geo.rho_face_norm),
+          toroidal_angular_velocity=(
+              core_profile_helpers.make_constant_core_profile(self.geo, 0.0)
+          ),
+          poloidal_velocity=core_profile_helpers.make_constant_core_profile(
+              self.geo, 0.0
+          ),
+          pressure_total_i=core_profile_helpers.make_constant_core_profile(
+              self.geo, 1.0
+          ),
+          geo=self.geo,
+      ).v_ExB
+
+    _, dv_ExB = jax.jvp(fn, (jnp.array(1.0),), (jnp.array(1.0),))
+    self.assertTrue(np.all(np.isfinite(dv_ExB)))
 
 
 if __name__ == "__main__":
