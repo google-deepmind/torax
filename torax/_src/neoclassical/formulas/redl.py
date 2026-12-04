@@ -23,10 +23,23 @@ at higher collisionalities typical of tokamak edge pedestals and in the
 presence of impurities.
 """
 
+import jax
 import jax.numpy as jnp
 from torax._src import array_typing
+from torax._src import math_utils
 
 # pylint: disable=invalid-name
+
+
+def _safe_sqrt(x: array_typing.Array) -> jax.Array:
+  """Computes sqrt(max(x, 0)) with finite zero derivative at x <= 0."""
+  return math_utils.sqrt_with_zero_gradient_at_zero(jnp.maximum(x, 0.0))
+
+
+def _safe_pow(x: array_typing.Array, p: float) -> jax.Array:
+  """Computes max(x, 0)**p with finite zero derivative at x <= 0."""
+  pos = x > 0.0
+  return jnp.where(pos, jnp.where(pos, x, 1.0) ** p, 0.0)
 
 
 def calculate_L31(
@@ -36,12 +49,13 @@ def calculate_L31(
 ) -> array_typing.FloatVectorFace:
   """Calculates the L31 coefficient: Redl PoP 2021 Eqs. 10-11."""
   # Equation 11
+  z_minus_1 = Z_eff - 1.0
   f_eff_31 = f_trap / (
       1.0
       + (0.67 * (1 - 0.7 * f_trap) * jnp.sqrt(nu_e_star))
       / (0.56 + 0.44 * Z_eff)
       + ((0.52 + 0.086 * jnp.sqrt(nu_e_star)) * (1 + 0.87 * f_trap) * nu_e_star)
-      / (1 + 1.13 * jnp.sqrt(Z_eff - 1))
+      / (1 + 1.13 * _safe_sqrt(z_minus_1))
   )
 
   # Equation 10
@@ -65,20 +79,24 @@ def calculate_L32(
   # contributions.
 
   # Equation 14
+  z_minus_1 = Z_eff - 1.0
   f_eff_32_ee = f_trap / (
       1.0
       + ((0.23 * (1 - 0.96 * f_trap) * jnp.sqrt(nu_e_star)) / Z_eff**0.5)
       + ((0.13 * (1 - 0.38 * f_trap) * nu_e_star) / Z_eff**2)
       * (
-          jnp.sqrt(1 + 2 * jnp.sqrt(Z_eff - 1))
-          + f_trap**2 * jnp.sqrt((0.075 + 0.25 * (Z_eff - 1) ** 2) * nu_e_star)
+          jnp.sqrt(1 + 2 * _safe_sqrt(z_minus_1))
+          + f_trap**2 * jnp.sqrt((0.075 + 0.25 * z_minus_1**2) * nu_e_star)
       )
   )
 
   # Equation 13
   X32_e = f_eff_32_ee
   F32_ee = (
-      ((0.1 + 0.6 * Z_eff) / (Z_eff * (0.77 + 0.63 * (1 + (Z_eff - 1) ** 1.1))))
+      (
+          (0.1 + 0.6 * Z_eff)
+          / (Z_eff * (0.77 + 0.63 * (1 + _safe_pow(z_minus_1, 1.1))))
+      )
       * (X32_e - X32_e**4)
       + (0.7 / (1 + 0.2 * Z_eff))
       * (X32_e**2 - X32_e**4 - 1.2 * (X32_e**3 - X32_e**4))
@@ -90,9 +108,9 @@ def calculate_L32(
       1.0
       + (
           (0.87 * (1 + 0.39 * f_trap) * jnp.sqrt(nu_e_star))
-          / (1 + 2.95 * (Z_eff - 1) ** 2)
+          / (1 + 2.95 * z_minus_1**2)
       )
-      + (1.53 * (1 - 0.37 * f_trap) * nu_e_star) * (2 + 0.375 * (Z_eff - 1))
+      + (1.53 * (1 - 0.37 * f_trap) * nu_e_star) * (2 + 0.375 * z_minus_1)
   )
 
   # Equation 15
@@ -121,7 +139,7 @@ def calculate_L33(
       + 0.25
       * (1.0 - 0.7 * f_trap)
       * jnp.sqrt(nu_e_star)
-      * (1.0 + 0.45 * jnp.sqrt(Z_eff - 1.0))
+      * (1.0 + 0.45 * _safe_sqrt(Z_eff - 1.0))
       + 0.61 * (1.0 - 0.41 * f_trap) * nu_e_star / jnp.sqrt(Z_eff)
   )
 
@@ -151,7 +169,7 @@ def calculate_alpha(
 
   # Equation 21
   alpha = (
-      (alpha_0 + 0.7 * Z_eff * f_trap**0.5 * jnp.sqrt(nu_i_star))
+      (alpha_0 + 0.7 * Z_eff * _safe_sqrt(f_trap) * jnp.sqrt(nu_i_star))
       / (1 + 0.18 * jnp.sqrt(nu_i_star))
       - 0.002 * nu_i_star**2 * f_trap**6
   ) / (1 + 0.004 * nu_i_star**2 * f_trap**6)

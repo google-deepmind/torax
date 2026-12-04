@@ -14,6 +14,8 @@
 
 from absl.testing import absltest
 from absl.testing import parameterized
+import jax
+import jax.numpy as jnp
 import numpy as np
 from torax._src.neoclassical.formulas import formulas
 from torax._src.neoclassical.formulas import redl as redl_formulas
@@ -95,6 +97,32 @@ class RedlFormulasTest(parameterized.TestCase):
     self.assertEqual(L33.shape, self.f_trap.shape)
     self.assertAlmostEqual(float(L33[0]), 1.0, places=6)
     self.assertTrue(np.all((L33 > 0.0) & (L33 <= 1.0)))
+
+  def test_redl_ad_is_finite_at_axis_and_unit_zeff(self):
+    z_eff_pure = jnp.ones_like(self.f_trap)
+
+    def fn(s, z_offset):
+      ft = self.f_trap * s
+      nu = self.nu_e_star * s
+      ze = z_eff_pure * s + z_offset
+      return (
+          redl_formulas.calculate_L31(ft, nu, ze)
+          + redl_formulas.calculate_L32(ft, nu, ze)
+          + redl_formulas.calculate_L33(ft, nu, ze)
+          + redl_formulas.calculate_alpha(ft, nu, ze)
+      )
+
+    with self.subTest('jvp_at_axis_and_unit_zeff'):
+      _, tangent = jax.jvp(
+          fn, (jnp.array(1.0), jnp.array(0.0)), (jnp.array(1.0), jnp.array(0.0))
+      )
+      self.assertTrue(np.all(np.isfinite(tangent)))
+    with self.subTest('grad_at_slightly_sub_unit_zeff'):
+      grad_s, grad_z = jax.grad(lambda s, z: jnp.sum(fn(s, z)), argnums=(0, 1))(
+          jnp.array(1.0), jnp.array(-1e-16)
+      )
+      self.assertTrue(bool(jnp.isfinite(grad_s)))
+      self.assertTrue(bool(jnp.isfinite(grad_z)))
 
 
 _L31_EXPECTED = np.array([
