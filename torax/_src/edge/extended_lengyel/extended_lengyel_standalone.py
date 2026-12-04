@@ -33,7 +33,7 @@ from torax._src.edge.extended_lengyel import extended_lengyel_formulas
 from torax._src.edge.extended_lengyel import extended_lengyel_solvers
 from torax._src.output_tools import output_grid_context
 from torax._src.output_tools import output_keys
-from torax._src.physics.radiation import radiation
+from torax._src.physics.atomic import radiation
 from torax._src.solver import jax_root_finding
 import xarray as xr
 

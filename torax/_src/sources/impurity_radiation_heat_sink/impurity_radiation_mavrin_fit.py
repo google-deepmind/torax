@@ -23,7 +23,7 @@ from torax._src import array_typing
 from torax._src.config import runtime_params as runtime_params_lib
 from torax._src.core_profiles import solver_profiles as solver_profiles_lib
 from torax._src.geometry import geometry
-from torax._src.physics.radiation import radiation
+from torax._src.physics.atomic import radiation
 from torax._src.sources import base
 from torax._src.sources import core_sources
 from torax._src.sources import runtime_params as sources_runtime_params_lib
