@@ -28,7 +28,7 @@ from torax._src.core_profiles.plasma_composition import impurity_fractions as im
 from torax._src.core_profiles.plasma_composition import plasma_composition as plasma_composition_lib
 from torax._src.fvm import cell_variable
 from torax._src.geometry import geometry
-from torax._src.physics import charge_states
+from torax._src.physics.atomic import charge_states
 
 # pylint: disable=invalid-name
 

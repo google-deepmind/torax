@@ -24,6 +24,7 @@ import typeguard
 Array: TypeAlias = jax.Array | np.ndarray
 
 FloatScalar: TypeAlias = jt.Float[Array | float | np.floating, ""]
+ArrayOrFloatScalar: TypeAlias = Array | FloatScalar
 BoolScalar: TypeAlias = jt.Bool[Array | bool | np.bool_, ""]
 IntScalar: TypeAlias = jt.Int[Array | int | np.integer, ""]
 

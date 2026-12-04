@@ -24,7 +24,7 @@ from torax._src.core_profiles.plasma_composition import impurity_fractions
 from torax._src.core_profiles.plasma_composition import ion_mixture
 from torax._src.core_profiles.plasma_composition import plasma_composition
 from torax._src.geometry import circular_geometry
-from torax._src.physics import charge_states
+from torax._src.physics.atomic import charge_states
 from torax._src.torax_pydantic import config
 from torax._src.torax_pydantic import torax_pydantic
 
