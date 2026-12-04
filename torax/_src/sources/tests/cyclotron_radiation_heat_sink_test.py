@@ -181,6 +181,48 @@ class CyclotronRadiationHeatSinkTest(test_lib.SingleProfileSourceTestCase):
     self.assertTrue(np.all(np.isfinite(q_cycl)))
     self.assertTrue(np.all(q_cycl <= 0.0))
 
+  def test_alpha_closed_form_jvp_with_zero_beta_tangent_is_finite(self):
+    rho_norm = jnp.linspace(0.0, 1.0, 21)
+    te_peaked = 5.0 * (1.0 - rho_norm**1.5) ** 2.0 + 0.2
+
+    def alpha_fn(te_profile, beta):
+      return cyclotron_radiation_heat_sink._alpha_closed_form(
+          beta=beta,
+          rho_norm=rho_norm,
+          profile_data=te_profile,
+          profile_edge_value=te_profile[-1],
+      )
+
+    _, jvp_val = jax.jvp(
+        alpha_fn,
+        (te_peaked, jnp.asarray(0.5)),
+        (jnp.ones_like(te_peaked), jnp.asarray(0.0)),
+    )
+    self.assertTrue(bool(jnp.isfinite(jvp_val)))
+
+  @parameterized.named_parameters(
+      ("peaked", lambda r: 5.0 * (1.0 - r**1.5) ** 2.0 + 0.2),
+      ("hollow", lambda r: 1.0 + 0.5 * r - 0.8 * r**4),
+  )
+  def test_grid_search_ad_is_finite(self, profile_fn):
+    rho_norm = jnp.linspace(0.0, 1.0, 21)
+    profile = profile_fn(rho_norm)
+
+    def best_alpha(te_profile):
+      alpha_t, _ = (
+          cyclotron_radiation_heat_sink._solve_alpha_t_beta_t_grid_search(
+              rho_norm=rho_norm,
+              te_data=te_profile,
+              beta_scan_parameters=(0.5, 8.0, 32),
+          )
+      )
+      return alpha_t
+
+    _, jvp_val = jax.jvp(best_alpha, (profile,), (jnp.ones_like(profile),))
+    grad_val = jax.grad(best_alpha)(profile)
+    self.assertTrue(bool(jnp.isfinite(jvp_val)))
+    self.assertTrue(bool(jnp.all(jnp.isfinite(grad_val))))
+
 
 if __name__ == "__main__":
   absltest.main()
