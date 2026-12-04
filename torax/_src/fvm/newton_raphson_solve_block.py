@@ -231,12 +231,17 @@ def newton_raphson_solve_block(
       model_state=model_state,
   )
 
-  residual_scaling_vector = convertors.compute_residual_scaling_vector(
-      evolving_names, x_old
+  residual_scaling_vector = jax.lax.stop_gradient(
+      convertors.compute_residual_scaling_vector(evolving_names, x_old)
   )
+  def _scaled_residual_fun(x_hat: jax.Array) -> jax.Array:
+    return (
+        residual_fun(x_hat * residual_scaling_vector) / residual_scaling_vector
+    )
+
   root_finder = functools.partial(
       jax_root_finding.root_newton_raphson,
-      fun=residual_fun,
+      fun=_scaled_residual_fun,
       maxiter=maxiter,
       tol=tol,
       coarse_tol=coarse_tol,
@@ -245,15 +250,14 @@ def newton_raphson_solve_block(
       vmap_linesearch=vmap_linesearch,
       max_linesearch_steps=max_linesearch_steps,
       log_iterations=log_iterations,
-      convergence_norm=lambda x: jax_root_finding.max_abs_norm(
-          x, residual_scaling_vector
-      ),
-      linesearch_norm=lambda x: jax_root_finding.rms_norm(
-          x, residual_scaling_vector
-      ),
+      convergence_norm=jax_root_finding.max_abs_norm,
+      linesearch_norm=jax_root_finding.rms_norm,
   )
 
-  x_root, metadata = root_finder(x0=init_x_new_vec)
+  x_root_hat, metadata = root_finder(
+      x0=init_x_new_vec / residual_scaling_vector
+  )
+  x_root = x_root_hat * residual_scaling_vector
 
   # Create updated CellVariable instances based on solver_state_t_plus_dt which
   # has updated boundary conditions and prescribed profiles.
