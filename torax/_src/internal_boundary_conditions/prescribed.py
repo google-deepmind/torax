@@ -17,6 +17,7 @@
 import dataclasses
 
 import jax
+import jax.numpy as jnp
 from torax._src import array_typing
 from torax._src.config import runtime_params as runtime_params_lib
 from torax._src.core_profiles import core_profiles as core_profiles_lib
@@ -37,6 +38,7 @@ class RuntimeParams(ibc_runtime_params.RuntimeParams):
   T_i: array_typing.FloatVectorCell
   T_e: array_typing.FloatVectorCell
   n_e: array_typing.FloatVectorCell
+  active: array_typing.BoolScalar = True
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
@@ -55,8 +57,9 @@ class PrescribedIBCModel(base_model.InternalBoundaryConditionModel):
     assert isinstance(
         params, RuntimeParams
     ), f'Expected params to be prescribed.RuntimeParams, got {type(params)}.'
+    active = jnp.asarray(params.active, dtype=bool)
     return internal_boundary_conditions.InternalBoundaryConditions(
-        T_i=params.T_i,
-        T_e=params.T_e,
-        n_e=params.n_e,
+        T_i=jnp.where(active, params.T_i, jnp.zeros_like(params.T_i)),
+        T_e=jnp.where(active, params.T_e, jnp.zeros_like(params.T_e)),
+        n_e=jnp.where(active, params.n_e, jnp.zeros_like(params.n_e)),
     )

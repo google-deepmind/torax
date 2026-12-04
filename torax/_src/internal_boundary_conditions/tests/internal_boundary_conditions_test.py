@@ -29,6 +29,8 @@ from torax._src.internal_boundary_conditions import internal_boundary_conditions
 from torax._src.internal_boundary_conditions import no_ibc
 from torax._src.internal_boundary_conditions import prescribed
 from torax._src.internal_boundary_conditions import runtime_params as ibc_runtime_params
+from torax._src.orchestration import run_simulation
+from torax._src.orchestration import sim_error
 from torax._src.sources import core_sources as core_sources_lib
 from torax._src.test_utils import default_configs
 from torax._src.torax_pydantic import config
@@ -136,6 +138,97 @@ class PrescribedIBCTest(parameterized.TestCase):
     np.testing.assert_array_equal(res.T_i, ibc_params.T_i)
     np.testing.assert_array_equal(res.T_e, ibc_params.T_e)
     np.testing.assert_array_equal(res.n_e, ibc_params.n_e)
+
+  @parameterized.named_parameters(
+      ('before_step_off', 0.01, True, np.array([0.0, 0.0, 0.0, 1.5])),
+      ('at_step_off', 0.02, False, np.array([0.0, 0.0, 0.0, 1.0])),
+      ('after_step_off', 0.03, False, np.array([0.0, 0.0, 0.0, 1.0])),
+  )
+  def test_prescribed_ibc_active_step_with_linear_values(
+      self, t, expected_active, expected_T_i
+  ):
+    ibc_config = ibc_config_lib.PrescribedIBCConfig(
+        active={0.0: True, 0.02: False},
+        T_i={0.0: {0.9: 2.0}, 0.02: {0.9: 1.0}},
+    )
+    grid = interpolated_param_2d.Grid1D.uniform_from_n_rho(4)
+    interpolated_param_2d.set_grid(ibc_config, grid=grid)
+
+    runtime_params = ibc_config.build_runtime_params(t)
+    self.assertEqual(bool(runtime_params.active), expected_active)
+    np.testing.assert_allclose(runtime_params.T_i, expected_T_i)
+
+  def test_prescribed_ibc_model_inactive_returns_zeros(self):
+    geo = (
+        circular_geometry.CircularConfig(n_rho=5)
+        .build_runtime_params(0.0)
+        .geometry
+    )
+    ibc_params = prescribed.RuntimeParams(
+        T_i=jnp.array([0.0, 5.0, 0.0, 0.0, 0.0]),
+        T_e=jnp.array([0.0, 0.0, 0.0, 10.0, 0.0]),
+        n_e=jnp.array([0.0, 0.0, 0.0, 0.0, 1e20]),
+        active=jnp.asarray(False),
+    )
+    profile_conditions = mock.create_autospec(
+        core_profile_runtime_params.RuntimeParams,
+        instance=True,
+        internal_boundary_conditions=ibc_params,
+    )
+    runtime_params = mock.create_autospec(
+        runtime_params_lib.RuntimeParams,
+        instance=True,
+        profile_conditions=profile_conditions,
+    )
+
+    model = prescribed.PrescribedIBCModel()
+    res = model(
+        runtime_params=runtime_params,
+        geo=geo,
+        core_profiles=mock.create_autospec(
+            core_profiles_lib.CoreProfiles, instance=True
+        ),
+        source_profiles=mock.create_autospec(
+            core_sources_lib.CoreSources, instance=True
+        ),
+    )
+    np.testing.assert_array_equal(res.T_i, jnp.zeros(5))
+    np.testing.assert_array_equal(res.T_e, jnp.zeros(5))
+    np.testing.assert_array_equal(res.n_e, jnp.zeros(5))
+
+  def test_prescribed_ibc_linear_ramp_to_active_step_off_simulation(self):
+    config_dict = default_configs.get_default_config_dict()
+    config_dict['geometry'] = {'model_name': 'circular', 'n_rho': 10}
+    config_dict['time_step_calculator'] = {
+        'calculator_type': 'fixed',
+        't_final': 0.04,
+        'dt': 0.005,
+    }
+    config_dict['numerics'].update({
+        'evolve_ion_heat': True,
+        'evolve_electron_heat': True,
+        'evolve_density': True,
+    })
+    config_dict['solver'] = {'solver_type': 'newton_raphson'}
+    config_dict['profile_conditions'].update({
+        'T_i_right_bc': {0.0: 1.0, 0.02: 0.2},
+        'T_e_right_bc': {0.0: 1.0, 0.02: 0.2},
+        'n_e_right_bc': {0.0: 0.5e20, 0.02: 0.2e20},
+        'n_e_right_bc_is_f_GW': False,
+        'internal_boundary_conditions': {
+            'model_name': 'prescribed',
+            'active': {0.0: True, 0.02: False},
+            'T_i': {0.0: {(0.8, 1.0): 1.2}, 0.02: {(0.8, 1.0): 0.3}},
+            'T_e': {0.0: {(0.8, 1.0): 1.2}, 0.02: {(0.8, 1.0): 0.3}},
+            'n_e': {
+                0.0: {(0.8, 1.0): 0.6e20},
+                0.02: {(0.8, 1.0): 0.25e20},
+            },
+        },
+    })
+    torax_config = config.ToraxConfig.from_dict(config_dict)
+    state_history = run_simulation.run_simulation(torax_config)
+    self.assertEqual(state_history.sim_error, sim_error.SimError.NO_ERROR)
 
 
 class NoIBCTest(absltest.TestCase):
