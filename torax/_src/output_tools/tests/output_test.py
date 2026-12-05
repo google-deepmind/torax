@@ -199,12 +199,16 @@ class StateHistoryTest(parameterized.TestCase):
     """Tests that the core transport is saved correctly."""
     output_xr = self.history.simulation_output_to_xr()
     core_transport_dataset = output_xr.children[output_keys.PROFILES].dataset
-    self.assertIn(output_keys.CHI_TURB_I, core_transport_dataset.data_vars)
-    # Spot check one of the expected variables.
-    self.assertEqual(
-        core_transport_dataset[output_keys.CHI_TURB_I].values.shape,
-        (1, len(self.geo.rho_face_norm)),
-    )
+    expected_shape = (1, len(self.geo.rho_face_norm))
+    for key in (
+        output_keys.CHI_TURB_I,
+        output_keys.V_HEAT_TURB_I,
+        output_keys.V_HEAT_TURB_E,
+        output_keys.V_HEAT_NEO_I,
+        output_keys.V_HEAT_NEO_E,
+    ):
+      self.assertIn(key, core_transport_dataset.data_vars)
+      self.assertEqual(core_transport_dataset[key].values.shape, expected_shape)
 
   def test_turbulent_transport_is_saved(self):
     """Tests that the turbulent transport per-model child node is saved under auxiliary."""

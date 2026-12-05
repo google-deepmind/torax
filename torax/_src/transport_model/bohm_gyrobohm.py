@@ -34,7 +34,7 @@ from torax._src.transport_model import transport_state as transport_state_lib
 
 
 @jax.tree_util.register_dataclass
-@dataclasses.dataclass(frozen=True)
+@dataclasses.dataclass(kw_only=True, frozen=True)
 class BohmGyroBohmTransportOutput(transport_coeffs.TransportCoeffs):
   """Bohm-GyroBohm transport coefficients with required sub-mode decompositions.
 
