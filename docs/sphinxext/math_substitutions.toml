@@ -80,13 +80,16 @@
 'rho_norm_ref' = '\hat{\rho}_{\text{ref}}'
 't_initial' = 't_{\text{initial}}'
 't_trans' = 't_{\text{trans}}'
+'v_heat' = 'v_{\text{heat}}'
 
 # Ratios, products, derivatives, and function expressions
 '0.5 * alpha_MHD' = '0.5 \alpha_{\text{MHD}}'
 'Gamma_e / Gamma_GB' = '\Gamma_e / \Gamma_{\text{GB}}'
 'N + 1' = 'N + 1'
+'Q / Q_GB' = 'Q / Q_{\text{GB}}'
 'T_fi / T_e' = 'T_{\text{fi}} / T_e'
 'T_i / T_e' = 'T_i / T_e'
+'abs(R_over_L_T)' = '|R/L_T|'
 'abs(R_over_L_ne)' = '|R/L_{n_e}|'
 'c_div / c_core' = 'c_{\text{div}} / c_{\text{core}}'
 'lambda_int / lambda_q' = '\lambda_{\text{int}} / \lambda_q'

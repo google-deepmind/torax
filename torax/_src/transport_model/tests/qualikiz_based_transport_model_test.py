@@ -301,6 +301,62 @@ class QualikizTransportModelTest(parameterized.TestCase):
     self.assertIn(output_keys.V_ITG_E, out)
     self.assertIn(output_keys.V_TEM_E, out)
 
+  def test_make_transport_coeffs_divides_qi_by_physical_ati(self):
+    torax_config, (runtime_params, geo, core_profiles, _, ibc, _) = (
+        _get_config_and_model_inputs({
+            'core_transport_models': {
+                'qualikiz_based': {'model_name': 'qualikiz_based'},
+            },
+        })
+    )
+    model = (
+        torax_config.transport.build_transport_model().core_transport_models[
+            'qualikiz_based'
+        ]
+    )
+    self.assertIsInstance(
+        model, qualikiz_based_transport_model.QualikizBasedTransportModel
+    )
+    ql_params = runtime_params.transport.core_transport_model_params[
+        'qualikiz_based'
+    ]
+    self.assertIsInstance(
+        ql_params, qualikiz_based_transport_model.RuntimeParams
+    )
+    two_point_mask = ibc.get_two_point_face_mask(geo)
+    base_inputs = model._prepare_qualikiz_inputs(
+        transport=ql_params,
+        geo=geo,
+        core_profiles=core_profiles,
+        two_point_mask=two_point_mask,
+    )
+    qi = jnp.full_like(geo.rho_face_norm, 0.4)
+    common = dict(
+        qi=qi,
+        qe=jnp.full_like(geo.rho_face_norm, 0.5),
+        pfe=jnp.full_like(geo.rho_face_norm, 1.6),
+        transport=ql_params,
+        geo=geo,
+        core_profiles=core_profiles,
+        two_point_mask=two_point_mask,
+    )
+    base_out = model._make_transport_coeffs(
+        qualikiz_inputs=base_inputs, **common
+    )
+    stab_out = model._make_transport_coeffs(
+        qualikiz_inputs=dataclasses.replace(
+            base_inputs, lref_over_lti=base_inputs.lref_over_lti / 2.0
+        ),
+        **common,
+    )
+    expected_chi_i = (
+        ((geo.R_major / geo.a_minor) * qi) / base_inputs.lref_over_lti
+    ) * base_inputs.chiGB
+    np.testing.assert_allclose(stab_out.chi_face_ion, base_out.chi_face_ion)
+    np.testing.assert_allclose(
+        stab_out.chi_face_ion[1:], expected_chi_i[1:], rtol=1e-12
+    )
+
 
 @dataclasses.dataclass(frozen=True, eq=False)
 class FakeQualikizBasedTransportModel(
