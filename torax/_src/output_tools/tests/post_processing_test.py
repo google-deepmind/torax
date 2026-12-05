@@ -459,6 +459,71 @@ class PostProcessingTest(parameterized.TestCase):
     )
     np.testing.assert_allclose(outputs.I_nbi, outputs.I_external)
 
+  def test_q_fusion_non_negative_when_external_total_negative(self):
+    ones = np.ones_like(self.geo.rho)
+    source_profiles = core_sources_lib.CoreSources(
+        bootstrap_current=bootstrap_current_base.BootstrapCurrent.zeros(
+            self.geo
+        ),
+        qei=core_sources_lib.QeiInfo.zeros(self.geo),
+        sources={
+            'fusion': core_sources_lib.SourceOutput(
+                power_density_i=ones,
+                power_density_e=ones,
+            ),
+            'ohmic': core_sources_lib.SourceOutput(
+                power_density_e=-5.0 * ones,
+            ),
+        },
+    )
+    _, pedestal_state = self.models.pedestal_model.initialize(
+        self.runtime_params,
+        self.geo,
+        self.core_profiles,
+        source_profiles,
+    )
+    input_state = sim_state.SimState(
+        t=jnp.array(0.0),
+        dt=jnp.array(1e-3),
+        core_profiles=self.core_profiles,
+        core_transport=transport_coeffs.CoreTransport.zeros(self.geo),
+        core_sources=source_profiles,
+        geometry=self.geo,
+        solver_numeric_outputs=solver_numeric_outputs.SolverNumericOutputs(
+            solver_error_state=np.array(0, jax_utils.get_int_dtype()),
+            outer_solver_iterations=np.array(0, jax_utils.get_int_dtype()),
+            inner_solver_iterations=np.array(0, jax_utils.get_int_dtype()),
+            sawtooth_crash=False,
+        ),
+        edge_outputs=None,
+        time_step_calculator_state=(
+            self.models.time_step_calculator.initial_state(self.runtime_params)
+        ),
+        pedestal_output=(
+            pedestal_model_output_lib.IBCPedestalModelOutput.empty()
+        ),
+        model_state=model_state_lib.ModelState(
+            geometry=geometry_state.GeometryState.from_geometry(self.geo),
+            pedestal=pedestal_state,
+            transport=self.models.transport_model.initial_state(
+                self.runtime_params
+            ),
+            sources=self.models.source_models.initial_state(
+                self.runtime_params
+            ),
+        ),
+    )
+    outputs = post_processing.make_post_processed_outputs(
+        sim_state=input_state,
+        runtime_params=self.runtime_params,
+        previous_post_processed_outputs=post_processing.PostProcessedOutputs.zeros(
+            self.geo
+        ),
+    )
+    self.assertLess(float(outputs.P_external_total), 0.0)
+    self.assertGreater(float(outputs.Q_fusion), 0.0)
+    self.assertTrue(bool(np.isfinite(outputs.Q_fusion)))
+
   def test_to_output_dict(self):
     """Tests that to_output_dict produces the expected OutputVar mappings."""
     pp = post_processing.PostProcessedOutputs.zeros(self.geo)

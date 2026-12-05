@@ -278,10 +278,21 @@ def _calculate_angioni_sauter_transport(
   pi = core_profiles.pressure_thermal_i.face_value()
   Rpe = pe / (pe + pi)
   alpha = -Kmn_i[:, 0, 1]
-  # <E_parallel * B> / <B^2> (Angioni & Sauter, 2000, Section V).
+  # <E_parallel * B> / <B^2> (Angioni & Sauter, 2000, Section V), using the
+  # inductive loop voltage at fixed toroidal flux (`psidot` minus the
+  # `Phi_b_dot` grid-motion term).
+  psidot_face_fixed_phi = core_profiles.psidot.face_value()
+  if core_profiles.phi_b_dot is not None:
+    psidot_face_fixed_phi = (
+        psidot_face_fixed_phi
+        - geometry.rho_face_norm
+        * core_profiles.phi_b_dot
+        / (2.0 * geometry.Phi_b)
+        * core_profiles.poloidal_flux.psi.face_grad()
+    )
   E_parallel_B_over_B2 = (
       geometry.F_face
-      * core_profiles.psidot.face_value()
+      * psidot_face_fixed_phi
       * geometry.g3_face
       / (2 * jnp.pi * geometry.gm5_face)
   )

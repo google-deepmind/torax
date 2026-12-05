@@ -230,6 +230,64 @@ class PlotDataTest(absltest.TestCase):
     expected = np.array([[3.0, 3.0], [3.0, 3.0]])
     np.testing.assert_array_equal(self.plot_data.chi_total_i, expected)
 
+  def test_derived_properties_include_continuous_sawtooth_transport(self):
+    profiles_ds = self.profiles_ds.assign({
+        'chi_turb_e': (('time', 'rho'), [[1.0, 1.0], [1.0, 1.0]]),
+        'chi_neo_e': (('time', 'rho'), [[0.5, 0.5], [0.5, 0.5]]),
+        'D_turb_e': (('time', 'rho'), [[0.2, 0.2], [0.2, 0.2]]),
+        'D_neo_e': (('time', 'rho'), [[0.1, 0.1], [0.1, 0.1]]),
+    })
+    sawtooth_ds = xr.Dataset({
+        'chi_sawtooth_i': (('time', 'rho'), [[0.0, 0.0], [2.0, 0.0]]),
+        'chi_sawtooth_e': (('time', 'rho'), [[1.5, 0.0], [1.5, 0.0]]),
+        'D_sawtooth_e': (('time', 'rho'), [[0.4, 0.0], [0.4, 0.0]]),
+    })
+    data_tree = xr.DataTree(
+        dataset=self.top_level_ds,
+        children={
+            'profiles': xr.DataTree(dataset=profiles_ds),
+            'scalars': xr.DataTree(dataset=self.scalars_ds),
+            'numerics': xr.DataTree(dataset=self.numerics_ds),
+            'auxiliary': xr.DataTree(
+                children={'sawtooth': xr.DataTree(dataset=sawtooth_ds)}
+            ),
+        },
+    )
+    plot_data = plotruns_lib.PlotData(data_tree=data_tree)
+    np.testing.assert_allclose(
+        plot_data.chi_total_i, np.array([[3.0, 3.0], [5.0, 3.0]])
+    )
+    np.testing.assert_allclose(
+        plot_data.chi_total_e, np.array([[3.0, 1.5], [3.0, 1.5]])
+    )
+    np.testing.assert_allclose(
+        plot_data.D_total_e, np.array([[0.7, 0.3], [0.7, 0.3]])
+    )
+
+  def test_transform_data_scales_j_toroidal_anomalous_psi_diffusion(self):
+    sawtooth_ds = xr.Dataset({
+        'j_toroidal_anomalous_psi_diffusion': (
+            ('time', 'rho'),
+            [[0.0, 0.0], [-2.5e6, 1.5e6]],
+        ),
+    })
+    data_tree = xr.DataTree(
+        dataset=self.top_level_ds,
+        children={
+            'profiles': xr.DataTree(dataset=self.profiles_ds),
+            'scalars': xr.DataTree(dataset=self.scalars_ds),
+            'numerics': xr.DataTree(dataset=self.numerics_ds),
+            'auxiliary': xr.DataTree(
+                children={'sawtooth': xr.DataTree(dataset=sawtooth_ds)}
+            ),
+        },
+    )
+    plot_data = plotruns_lib._data_tree_to_plot_data(data_tree)
+    np.testing.assert_allclose(
+        plot_data.j_toroidal_anomalous_psi_diffusion,
+        np.array([[0.0, 0.0], [-2.5, 1.5]]),
+    )
+
   def test_p_sink_summation(self):
     expected = np.array([-17.0, -17.0])
     np.testing.assert_array_equal(self.plot_data.P_sink, expected)
