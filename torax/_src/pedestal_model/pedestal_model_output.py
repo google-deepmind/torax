@@ -383,6 +383,33 @@ class AdaptiveTransportPedestalModelOutput(PedestalModelOutput):
     core_coeffs = core_transport.turbulent.core
     pedestal_coeffs = core_transport.turbulent.pedestal
 
+    def _scale_v_heat(
+        coeff: array_typing.FloatVectorFace | None,
+        chi_coeff: array_typing.FloatVectorFace,
+        multiplier: array_typing.FloatScalar,
+        chi_clip_max: array_typing.FloatScalar,
+    ) -> array_typing.FloatVectorFace:
+      """Scales core `v_heat` with the pedestal heat multiplier."""
+      # When `chi_coeff > chi_clip_max`, apply the same `chi_clip_max /
+      # chi_coeff` attenuation ratio used on `chi` so total heat flux scales
+      # consistently in the diffusive-dominated regime. Note that `chi_clip_max`
+      # caps only the diffusive channel: where `chi_coeff <= chi_clip_max` (e.g.
+      # flat gradients with predominantly convective flux), `clip_ratio` is 1.0
+      # and `v_heat` is scaled only by `multiplier`.
+      assert coeff is not None
+      exceeds_max = chi_coeff > chi_clip_max
+      # Double-where avoids 0 * inf = NaN in JAX reverse-mode AD when
+      # chi_coeff == 0 or chi_clip_max == inf (the default when chi_max is
+      # unset).
+      safe_chi = jnp.where(exceeds_max, chi_coeff, 1.0)
+      clip_ratio = jnp.where(exceeds_max, chi_clip_max / safe_chi, 1.0)
+      modified = jnp.where(
+          jnp.isclose(multiplier, 1.0),
+          coeff,
+          coeff * clip_ratio * multiplier,
+      )
+      return jnp.where(pedestal_active_mask_face, modified, coeff)
+
     # Scale only core transport.
     scaled_core = dataclasses.replace(
         core_coeffs,
@@ -406,6 +433,18 @@ class AdaptiveTransportPedestalModelOutput(PedestalModelOutput):
             self.transport_multipliers.v_e_multiplier,
             clip_min=pedestal_runtime_params.V_e_min,
             clip_max=pedestal_runtime_params.V_e_max,
+        ),
+        v_heat_face_ion=_scale_v_heat(
+            core_coeffs.v_heat_face_ion,
+            core_coeffs.chi_face_ion,
+            self.transport_multipliers.chi_i_multiplier,
+            chi_clip_max=pedestal_runtime_params.chi_max,
+        ),
+        v_heat_face_el=_scale_v_heat(
+            core_coeffs.v_heat_face_el,
+            core_coeffs.chi_face_el,
+            self.transport_multipliers.chi_e_multiplier,
+            chi_clip_max=pedestal_runtime_params.chi_max,
         ),
     )
 
