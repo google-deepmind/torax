@@ -68,6 +68,46 @@ class TransportCoeffsTest(parameterized.TestCase):
     np.testing.assert_allclose(c_sum.d_face_el, np.ones(self.n_face) * 0.6)
     np.testing.assert_allclose(c_sum.v_face_el, np.ones(self.n_face) * -0.3)
 
+  def _make_coeffs(
+      self,
+      v_heat_ion: float | None = None,
+      v_heat_el: float | None = None,
+  ) -> transport_coeffs.TransportCoeffs:
+    ones = jnp.ones(self.n_face)
+    return transport_coeffs.TransportCoeffs(
+        chi_face_ion=ones,
+        chi_face_el=ones,
+        d_face_el=ones,
+        v_face_el=ones,
+        v_heat_face_ion=None if v_heat_ion is None else ones * v_heat_ion,
+        v_heat_face_el=None if v_heat_el is None else ones * v_heat_el,
+    )
+
+  def test_optional_v_heat_addition_preserves_none(self):
+    res = self._make_coeffs() + self._make_coeffs()
+    self.assertIsNone(res.v_heat_face_ion)
+    self.assertIsNone(res.v_heat_face_el)
+
+  def test_add_optional_v_heat(self):
+    c_none = self._make_coeffs(None, None)
+    c_arr = self._make_coeffs(2.0, -1.0)
+    res = c_none + c_arr
+    self.assertIsNotNone(res.v_heat_face_ion)
+    self.assertIsNotNone(res.v_heat_face_el)
+    np.testing.assert_allclose(res.v_heat_face_ion, jnp.full(self.n_face, 2.0))
+    np.testing.assert_allclose(res.v_heat_face_el, jnp.full(self.n_face, -1.0))
+
+  def test_sum_transport_coeffs_optional_v_heat(self):
+    res = transport_coeffs.sum_transport_coeffs(
+        self._make_coeffs(None, None),
+        self._make_coeffs(2.0, -1.0),
+        self._make_coeffs(3.0, 0.5),
+    )
+    self.assertIsNotNone(res.v_heat_face_ion)
+    self.assertIsNotNone(res.v_heat_face_el)
+    np.testing.assert_allclose(res.v_heat_face_ion, jnp.full(self.n_face, 5.0))
+    np.testing.assert_allclose(res.v_heat_face_el, jnp.full(self.n_face, -0.5))
+
   def test_sum_transport_coeffs(self):
     c1 = transport_coeffs.TransportCoeffs(
         chi_face_ion=jnp.ones(self.n_face) * 1.0,

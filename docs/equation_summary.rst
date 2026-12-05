@@ -25,7 +25,7 @@ Ion heat transport, governing the evolution of the ion temperature
   \hat{\rho}\right)\left[V'^{5/3} n_i T_i\right] &= \\
   \frac{1}{V'} \frac{\partial}{\partial \hat{\rho}} \left[
     \chi_i n_i \frac{g_1}{V'} \frac{\partial T_i}{\partial \hat{\rho}} -
-    g_0q_i^{\mathrm{conv}}T_i\right] &+ Q_i
+    g_0 n_i V_i^{\mathrm{heat}} T_i\right] &+ Q_i
   \end{split}
 
 If multiple main ion species are present (e.g., a D-T mix), then :math:`n_i`
@@ -43,7 +43,7 @@ Electron heat transport, governing the evolution of the electron temperature
   \hat{\rho}\right)\left[V'^{5/3} n_e T_e\right] &= \\
   \frac{1}{V'} \frac{\partial}{\partial \hat{\rho}} \left[
     \chi_e n_e \frac{g_1}{V'} \frac{\partial T_e}{\partial \hat{\rho}} -
-    g_0q_e^{\mathrm{conv}}T_e \right] &+ Q_e
+    g_0 n_e V_e^{\mathrm{heat}} T_e \right] &+ Q_e
   \end{split}
 
 Electron particle transport, governing the evolution of the electron density
@@ -74,8 +74,9 @@ Current diffusion, governing the evolution of the poloidal flux :math:`\psi`.
 
 where :math:`T_{i,e}` are ion and electron temperatures, :math:`n_{i,e}` are ion
 and electron densities, and :math:`\psi` is poloidal flux. :math:`\chi_{i,e}`
-are ion and electron heat conductivities, :math:`q_{i,e}^{\mathrm{conv}}` are
-ion and electron heat convection terms, :math:`D_e` is electron particle
+are ion and electron heat conductivities, :math:`V_{i,e}^{\mathrm{heat}}` are
+ion and electron heat convection velocities [m/s] (positive outward),
+:math:`D_e` is electron particle
 diffusivity, and :math:`V_e` is electron particle convection. :math:`Q_{i,e}`
 are the total ion and electron heat source densities, and :math:`S_n` is the
 total electron particle source density. :math:`V' \equiv dV/d\hat{\rho}`, i.e.
@@ -94,7 +95,7 @@ time-varying toroidal magnetic field and/or last closed flux surface shape.
 
 .. math::
 
-  g_0 = \left\langle \left( \nabla V \right) \right\rangle
+  g_0 = \left\langle \left| \nabla V \right| \right\rangle
 
 .. math::
 
