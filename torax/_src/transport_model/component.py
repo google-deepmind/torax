@@ -150,6 +150,16 @@ class ComponentTransportModel(static_dataclass.StaticDataclass, abc.ABC):
       coeffs: transport_coeffs.TransportCoeffs,
   ) -> transport_coeffs.TransportCoeffs:
     """Sets coefficients to zero for channels that are disabled."""
+    v_heat_face_ion = coeffs.v_heat_face_ion
+    if v_heat_face_ion is not None:
+      v_heat_face_ion = jnp.where(
+          transport_runtime_params.disable_chi_i, 0.0, v_heat_face_ion
+      )
+    v_heat_face_el = coeffs.v_heat_face_el
+    if v_heat_face_el is not None:
+      v_heat_face_el = jnp.where(
+          transport_runtime_params.disable_chi_e, 0.0, v_heat_face_el
+      )
     return dataclasses.replace(
         coeffs,
         chi_face_ion=jnp.where(
@@ -172,6 +182,8 @@ class ComponentTransportModel(static_dataclass.StaticDataclass, abc.ABC):
             0.0,
             coeffs.v_face_el,
         ),
+        v_heat_face_ion=v_heat_face_ion,
+        v_heat_face_el=v_heat_face_el,
     )
 
 

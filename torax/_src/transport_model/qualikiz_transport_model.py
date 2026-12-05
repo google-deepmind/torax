@@ -166,7 +166,20 @@ class QualikizTransportModel(
           core_profiles=core_profiles,
           two_point_mask=two_point_mask,
       )
-      return core_transport
+      zeros = np.zeros_like(core_transport.chi_face_ion)
+      return dataclasses.replace(
+          core_transport,
+          v_heat_face_ion=(
+              zeros
+              if core_transport.v_heat_face_ion is None
+              else core_transport.v_heat_face_ion
+          ),
+          v_heat_face_el=(
+              zeros
+              if core_transport.v_heat_face_el is None
+              else core_transport.v_heat_face_el
+          ),
+      )
 
     result_shape_dtypes = transport_coeffs.TransportCoeffs.zeros(geo)
     # Even though qualikiz has side-effects (writing and reading from disk) we
