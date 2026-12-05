@@ -301,15 +301,22 @@ def calculate_dv_effective(
   return d_face_el, v_face_el
 
 
-@functools.lru_cache(maxsize=2)
+@functools.lru_cache(maxsize=8)
+def _load_default_fi_model_for_species(model_species: str):
+  """Loads and caches a default FastIonStabilizationModel by canonical key."""
+  return (
+      fast_ion_model.FastIonStabilizationModel.load_default_model_for_species(
+          model_species
+      )
+  )
+
+
 def _get_default_fi_stabilization_model(species: str):
   """Loads the default fast ion stabilization model for a species.
 
   Maps hydrogenic ions (H, D, T) to 'H' and helium isotopes (He3, He4)
-  to 'He3' before looking up the default model.
-
-  maxsize is the total number of fast ion models supported. maxsize will need
-  to be increased if more distinct models are added.
+  to 'He3' before looking up the cached default model so multi-ion plasmas
+  do not evict cached models across species iterations.
 
   Args:
     species: Ion species name (e.g. 'He3', 'H', 'D').
@@ -326,14 +333,10 @@ def _get_default_fi_stabilization_model(species: str):
     model_species = "He3"
   else:
     model_species = species
-  return (
-      fast_ion_model.FastIonStabilizationModel.load_default_model_for_species(
-          model_species
-      )
-  )
+  return _load_default_fi_model_for_species(model_species)
 
 
-@functools.lru_cache(maxsize=2)
+@functools.lru_cache(maxsize=16)
 def _load_fi_stabilization_model(model: str):
   """Loads a fast ion stabilization model by name or path.
 
