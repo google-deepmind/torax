@@ -437,10 +437,10 @@ class TransportConfig(torax_pydantic.ConfigBase):
   """Top-level configuration model for core and pedestal turbulent transport.
 
   Attributes:
-    chi_min: Lower allowed bound for heat conductivities $chi$ across all
-      models [m^2/s].
-    chi_max: Upper allowed bound for heat conductivities $chi$ across all
-      models [m^2/s].
+    chi_min: Lower allowed bound for heat conductivities $chi$ across all models
+      [m^2/s].
+    chi_max: Upper allowed bound for heat conductivities $chi$ across all models
+      [m^2/s].
     D_e_min: Lower allowed bound for electron particle diffusivity $D_e$ across
       all models [m^2/s].
     D_e_max: Upper allowed bound for electron particle diffusivity $D_e$ across
@@ -449,6 +449,10 @@ class TransportConfig(torax_pydantic.ConfigBase):
       all models [m/s].
     V_e_max: Upper allowed bound for electron particle convection $V_e$ across
       all models [m/s].
+    V_heat_min: Lower allowed bound for convective heat transport velocity
+      $V_heat$ across all models [m/s].
+    V_heat_max: Upper allowed bound for convective heat transport velocity
+      $V_heat$ across all models [m/s].
     smoothing_width: Width of HWHM Gaussian smoothing kernel [$rho_norm$]
       operating on combined transport model outputs. If a QLKNN surrogate model
       (such as `qlknn` / `QLKNN_7_11`) is used and `smoothing_width` is set to
@@ -486,6 +490,8 @@ class TransportConfig(torax_pydantic.ConfigBase):
   D_e_max: torax_pydantic.MeterSquaredPerSecond = 100.0
   V_e_min: torax_pydantic.MeterPerSecond = -50.0
   V_e_max: torax_pydantic.MeterPerSecond = 50.0
+  V_heat_min: torax_pydantic.MeterPerSecond = -50.0
+  V_heat_max: torax_pydantic.MeterPerSecond = 50.0
   smoothing_width: pydantic.NonNegativeFloat = 0.0
   pedestal_smoothing_width: pydantic.NonNegativeFloat = 0.0
   core_transport_models: dict[str, ComponentTransportModelConfig] = (
@@ -541,6 +547,8 @@ class TransportConfig(torax_pydantic.ConfigBase):
         D_e_max=self.D_e_max,
         V_e_min=self.V_e_min,
         V_e_max=self.V_e_max,
+        V_heat_min=self.V_heat_min,
+        V_heat_max=self.V_heat_max,
         smoothing_width=self.smoothing_width,
         pedestal_smoothing_width=self.pedestal_smoothing_width,
         core_transport_model_params=core_transport_model_params,
@@ -576,6 +584,8 @@ class TransportConfig(torax_pydantic.ConfigBase):
       raise ValueError('D_e_min must be less than D_e_max.')
     if not self.V_e_min < self.V_e_max:
       raise ValueError('V_e_min must be less than V_e_max.')
+    if not self.V_heat_min < self.V_heat_max:
+      raise ValueError('V_heat_min must be less than V_heat_max.')
     if any(
         np.any(model.rho_min.value != 0.0) or np.any(model.rho_max.value != 1.0)
         for model in self.pedestal_transport_models.values()

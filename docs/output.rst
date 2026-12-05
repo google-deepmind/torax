@@ -513,6 +513,27 @@ toroidal (``j_toroidal_*``) current densities:
   Derivative of plasma volume enclosed by each flux surface with respect to the
   normalized toroidal flux coordinate rho_norm [:math:`m^3`].
 
+``V_heat_neo_e`` (time, rho_face_norm)
+  Neoclassical electron convective heat transport velocity [:math:`m/s`],
+  defined such that the convective heat flux is :math:`n_e V_{heat} T_e`
+  (positive outward). Set to zero if neoclassical heat convection is zero or
+  unconfigured.
+
+``V_heat_neo_i`` (time, rho_face_norm)
+  Neoclassical ion convective heat transport velocity [:math:`m/s`], defined
+  such that the convective heat flux is :math:`n_i V_{heat} T_i` (positive
+  outward). Set to zero if neoclassical heat convection is zero or
+  unconfigured.
+
+``V_heat_turb_e`` (time, rho_face_norm)
+  Turbulent electron convective heat transport velocity [:math:`m/s`], defined
+  such that the convective heat flux is :math:`n_e V_{heat} T_e` (positive
+  outward).
+
+``V_heat_turb_i`` (time, rho_face_norm)
+  Turbulent ion convective heat transport velocity [:math:`m/s`], defined such
+  that the convective heat flux is :math:`n_i V_{heat} T_i` (positive outward).
+
 ``V_neo_e`` (time, rho_face_norm)
   Neoclassical electron particle convection velocity [:math:`m/s`]. Contains
   all components apart from the Ware pinch, which is output separately. Set to

@@ -103,10 +103,16 @@ class QualikizTransportModelTest(parameterized.TestCase):
       self.assertEqual(coeffs.total.chi_face_el.shape, expected_shape)
       self.assertEqual(coeffs.total.d_face_el.shape, expected_shape)
       self.assertEqual(coeffs.total.v_face_el.shape, expected_shape)
+      self.assertIsNotNone(coeffs.total.v_heat_face_ion)
+      self.assertIsNotNone(coeffs.total.v_heat_face_el)
+      self.assertEqual(coeffs.total.v_heat_face_ion.shape, expected_shape)
+      self.assertEqual(coeffs.total.v_heat_face_el.shape, expected_shape)
       self.assertTrue(np.all(np.isfinite(coeffs.total.chi_face_ion)))
       self.assertTrue(np.all(np.isfinite(coeffs.total.chi_face_el)))
       self.assertTrue(np.all(np.isfinite(coeffs.total.d_face_el)))
       self.assertTrue(np.all(np.isfinite(coeffs.total.v_face_el)))
+      self.assertTrue(np.all(np.isfinite(coeffs.total.v_heat_face_ion)))
+      self.assertTrue(np.all(np.isfinite(coeffs.total.v_heat_face_el)))
 
     # rotation_multiplier is already applied in gamma_E_QLK, so gammaE passed
     # to QuaLiKiz must not be scaled again.

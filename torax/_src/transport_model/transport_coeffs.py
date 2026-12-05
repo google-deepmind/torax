@@ -14,8 +14,9 @@
 
 """Transport coefficient data structures."""
 
+from collections.abc import Mapping, Sequence
 import dataclasses
-from typing import Mapping, Self
+from typing import Self
 
 import jax
 from jax import numpy as jnp
@@ -26,23 +27,51 @@ from torax._src.output_tools import output_keys
 import xarray as xr
 
 
+def _sum_optional_channels(
+    channels: Sequence[array_typing.FloatVectorFace | None],
+) -> array_typing.FloatVectorFace | None:
+  """Sums optional transport channels, returning None if all are None."""
+  present = [c for c in channels if c is not None]
+  if not present:
+    return None
+  return sum(present[1:], present[0])
+
+
 # pylint: disable=invalid-name
 @jax.tree_util.register_dataclass
 @dataclasses.dataclass(frozen=True)
 class TransportCoeffs:
-  """Base 4-channel transport coefficients on the face grid.
+  """Base transport coefficients on the face grid.
+
+  Individual component transport models may leave `v_heat_face_ion` and
+  `v_heat_face_el` as `None` when they do not split heat flux into a convective
+  channel. `TransportCoeffs.zeros()`, `TransportModel._combine()`,
+  `NeoclassicalTransportModel`, and `QualikizTransportModel` (whose
+  `jax.pure_callback` wrapper requires a matching result PyTree shape) always
+  materialize zero arrays for absent `v_heat` channels so combined
+  `CoreTransport` maintains a uniform PyTree structure across time steps.
 
   Attributes:
     chi_face_ion: Ion heat conductivity, on the face grid [m^2/s].
     chi_face_el: Electron heat conductivity, on the face grid [m^2/s].
     d_face_el: Diffusivity of electron density, on the face grid [m^2/s].
     v_face_el: Convection strength of electron density, on the face grid [m/s].
+    v_heat_face_ion: Optional convective heat transport velocity for ions, on
+      the face grid [m/s], defined such that convective heat flux = n_i *
+      v_heat_face_ion * T_i.
+    v_heat_face_el: Optional convective heat transport velocity for electrons,
+      on the face grid [m/s], defined such that convective heat flux = n_e *
+      v_heat_face_el * T_e.
   """
 
   chi_face_ion: array_typing.FloatVectorFace
   chi_face_el: array_typing.FloatVectorFace
   d_face_el: array_typing.FloatVectorFace
   v_face_el: array_typing.FloatVectorFace
+  # TODO(b/590388748): In V3, make v_heat_face_ion and v_heat_face_el required
+  # non-None arrays and remove _sum_optional_channels and optional-None checks.
+  v_heat_face_ion: array_typing.FloatVectorFace | None = None
+  v_heat_face_el: array_typing.FloatVectorFace | None = None
 
   @classmethod
   def zeros(cls, geo: geometry.Geometry) -> Self:
@@ -53,6 +82,8 @@ class TransportCoeffs:
         chi_face_el=zeros,
         d_face_el=zeros,
         v_face_el=zeros,
+        v_heat_face_ion=zeros,
+        v_heat_face_el=zeros,
     )
 
   def __add__(self, other: Self) -> Self:
@@ -62,21 +93,36 @@ class TransportCoeffs:
         chi_face_el=self.chi_face_el + other.chi_face_el,
         d_face_el=self.d_face_el + other.d_face_el,
         v_face_el=self.v_face_el + other.v_face_el,
+        v_heat_face_ion=_sum_optional_channels(
+            (self.v_heat_face_ion, other.v_heat_face_ion)
+        ),
+        v_heat_face_el=_sum_optional_channels(
+            (self.v_heat_face_el, other.v_heat_face_el)
+        ),
     )
 
   def chi_max(self, geo: geometry.Geometry) -> jax.Array:
-    """Calculates the maximum value of chi across ion and electron channels.
+    """Calculates max effective heat diffusivity across ions and electrons.
+
+    In normalized radial coordinates, heat diffusion contributes
+    `chi * g1 / V'^2` [1/s] and physical heat convection contributes an upwind
+    CFL-equivalent diffusivity `0.5 * |v_heat * g0 / V'| * min(drho_norm)`
+    [1/s].
 
     Args:
       geo: Geometry of the torus.
 
     Returns:
-      chi_max: Maximum value of chi.
+      Maximum effective normalized-grid diffusivity [1/s].
     """
-    return jnp.maximum(
-        jnp.max(self.chi_face_ion * geo.g1_over_vpr2_face),
-        jnp.max(self.chi_face_el * geo.g1_over_vpr2_face),
-    )
+    conv_scale = 0.5 * jnp.min(geo.drho_norm) * jnp.abs(geo.g0_over_vpr_face)
+    chi_eff_ion = self.chi_face_ion * geo.g1_over_vpr2_face
+    chi_eff_el = self.chi_face_el * geo.g1_over_vpr2_face
+    if self.v_heat_face_ion is not None:
+      chi_eff_ion = chi_eff_ion + jnp.abs(self.v_heat_face_ion) * conv_scale
+    if self.v_heat_face_el is not None:
+      chi_eff_el = chi_eff_el + jnp.abs(self.v_heat_face_el) * conv_scale
+    return jnp.maximum(jnp.max(chi_eff_ion), jnp.max(chi_eff_el))
 
   def to_output_dict(
       self,
@@ -90,11 +136,11 @@ class TransportCoeffs:
 
     Returns:
       Mapping from turbulent transport channel names (`chi_turb_i`,
-      `chi_turb_e`, `d_turb_e`, `v_turb_e`) to `(dims, data, attrs)`
-      `OutputVar` tuples on `('time', 'rho_face_norm')` with shape
-      `(n_time, n_rho_face)`.
+      `chi_turb_e`, `D_turb_e`, `V_turb_e`, and optional `V_heat_turb_i`,
+      `V_heat_turb_e`) to `(dims, data, attrs)` `OutputVar` tuples on
+      `('time', 'rho_face_norm')` with shape `(n_time, n_rho_face)`.
     """
-    return {
+    out: dict[str, output_grid_context.OutputVar] = {
         output_keys.CHI_TURB_I: context.pack(
             output_keys.CHI_TURB_I, self.chi_face_ion
         ),
@@ -108,10 +154,19 @@ class TransportCoeffs:
             output_keys.V_TURB_E, self.v_face_el
         ),
     }
+    if self.v_heat_face_ion is not None:
+      out[output_keys.V_HEAT_TURB_I] = context.pack(
+          output_keys.V_HEAT_TURB_I, self.v_heat_face_ion
+      )
+    if self.v_heat_face_el is not None:
+      out[output_keys.V_HEAT_TURB_E] = context.pack(
+          output_keys.V_HEAT_TURB_E, self.v_heat_face_el
+      )
+    return out
 
 
 def sum_transport_coeffs(*coeffs: TransportCoeffs) -> TransportCoeffs:
-  """Sums the 4 standard channels across multiple transport objects."""
+  """Sums the standard channels across multiple transport objects."""
   if not coeffs:
     raise ValueError('At least one TransportCoeffs must be provided.')
   # Use the first TransportCoeffs channel array as the initial `start` value
@@ -126,6 +181,10 @@ def sum_transport_coeffs(*coeffs: TransportCoeffs) -> TransportCoeffs:
       ),
       d_face_el=sum((c.d_face_el for c in coeffs[1:]), coeffs[0].d_face_el),
       v_face_el=sum((c.v_face_el for c in coeffs[1:]), coeffs[0].v_face_el),
+      v_heat_face_ion=_sum_optional_channels(
+          [c.v_heat_face_ion for c in coeffs]
+      ),
+      v_heat_face_el=_sum_optional_channels([c.v_heat_face_el for c in coeffs]),
   )
 
 
@@ -134,14 +193,19 @@ def sum_transport_coeffs(*coeffs: TransportCoeffs) -> TransportCoeffs:
 class TurbulentTransport:
   """Combined turbulent transport output across all models.
 
+  Combined `core` and `pedestal` coefficients always carry materialized arrays
+  for `v_heat_face_ion` and `v_heat_face_el` (zeros when no constituent model
+  emits heat convection), whereas individual component outputs in
+  `core_components` and `pedestal_components` may leave them as `None`.
+
   Attributes:
-    core: Combined 4-channel core turbulent transport coefficients (after merge,
-      clipping, and smoothing).
-    pedestal: Combined 4-channel pedestal turbulent transport coefficients.
-    core_components: Mapping from model name to the TransportCoeffs produced
-      by each active core transport model.
-    pedestal_components: Mapping from model name to the TransportCoeffs
-      produced by each active pedestal transport model.
+    core: Combined core turbulent transport coefficients (after merge, clipping,
+      and smoothing).
+    pedestal: Combined pedestal turbulent transport coefficients.
+    core_components: Mapping from model name to the TransportCoeffs produced by
+      each active core transport model.
+    pedestal_components: Mapping from model name to the TransportCoeffs produced
+      by each active pedestal transport model.
   """
 
   core: TransportCoeffs
@@ -155,7 +219,7 @@ class TurbulentTransport:
 
   @property
   def total(self) -> TransportCoeffs:
-    """Combined 4-channel turbulent transport coefficients (core + pedestal)."""
+    """Combined turbulent transport coefficients (core + pedestal)."""
     return self.core + self.pedestal
 
   @classmethod
@@ -237,6 +301,8 @@ class NeoclassicalTransport(TransportCoeffs):
         d_face_el=zeros,
         v_face_el=zeros,
         v_face_el_ware=zeros,
+        v_heat_face_ion=zeros,
+        v_heat_face_el=zeros,
     )
 
   def to_output_dict(
@@ -251,20 +317,18 @@ class NeoclassicalTransport(TransportCoeffs):
 
     Returns:
       Mapping from neoclassical transport channel names (`chi_neo_i`,
-      `chi_neo_e`, `d_neo_e`, `v_neo_e`, `v_neo_ware_e`) to
-      `(dims, data, attrs)` `OutputVar` tuples on `('time', 'rho_face_norm')`
-      with shape `(n_time, n_rho_face)`.
+      `chi_neo_e`, `D_neo_e`, `V_neo_e`, `V_neo_ware_e`, and optional
+      `V_heat_neo_i`, `V_heat_neo_e`) to `(dims, data, attrs)` `OutputVar`
+      tuples on `('time', 'rho_face_norm')` with shape `(n_time, n_rho_face)`.
     """
-    return {
+    out: dict[str, output_grid_context.OutputVar] = {
         output_keys.CHI_NEO_I: context.pack(
             output_keys.CHI_NEO_I, self.chi_face_ion
         ),
         output_keys.CHI_NEO_E: context.pack(
             output_keys.CHI_NEO_E, self.chi_face_el
         ),
-        output_keys.D_NEO_E: context.pack(
-            output_keys.D_NEO_E, self.d_face_el
-        ),
+        output_keys.D_NEO_E: context.pack(output_keys.D_NEO_E, self.d_face_el),
         output_keys.V_NEO_E: context.pack(
             output_keys.V_NEO_E, self.v_face_el - self.v_face_el_ware
         ),
@@ -272,6 +336,15 @@ class NeoclassicalTransport(TransportCoeffs):
             output_keys.V_NEO_WARE_E, self.v_face_el_ware
         ),
     }
+    if self.v_heat_face_ion is not None:
+      out[output_keys.V_HEAT_NEO_I] = context.pack(
+          output_keys.V_HEAT_NEO_I, self.v_heat_face_ion
+      )
+    if self.v_heat_face_el is not None:
+      out[output_keys.V_HEAT_NEO_E] = context.pack(
+          output_keys.V_HEAT_NEO_E, self.v_heat_face_el
+      )
+    return out
 
 
 @jax.tree_util.register_dataclass
@@ -280,8 +353,10 @@ class PereverzevTransport(TransportCoeffs):
   """Outputs of the Pereverzev transport model on the face grid.
 
   Attributes:
-    full_v_heat_face_ion: Full ion heat convection velocity [m/s].
-    full_v_heat_face_el: Full electron heat convection velocity [m/s].
+    full_v_heat_face_ion: Full FVM ion heat convection coefficient (`n_i *
+      g0_face * v_heat_face_ion`) on the face grid.
+    full_v_heat_face_el: Full FVM electron heat convection coefficient (`n_e *
+      g0_face * v_heat_face_el`) on the face grid.
   """
 
   full_v_heat_face_ion: array_typing.FloatVectorFace
@@ -301,8 +376,8 @@ class CoreTransport:
   """Composite coefficients for plasma transport.
 
   Attributes:
-    total: Combined 4-channel net transport coefficients (turbulent +
-      neoclassical + pereverzev).
+    total: Combined net transport coefficients (turbulent + neoclassical +
+      pereverzev).
     turbulent: Turbulent transport output containing total and per-model
       outputs.
     neoclassical: Neoclassical transport output.

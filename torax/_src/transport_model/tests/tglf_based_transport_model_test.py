@@ -363,17 +363,29 @@ class TGLFTransportModelTest(parameterized.TestCase):
         two_point_mask=two_point_mask
     )
 
+    self.assertIsNotNone(coeffs.v_heat_face_el)
+    self.assertIsNotNone(coeffs.v_heat_face_ion)
     P_e_torax = (
         -coeffs.chi_face_el
         * core_profiles.kinetic.n_e.face_value()
         * dT_e_drhon
         * geo.g1_over_vpr_face
+        + coeffs.v_heat_face_el
+        * core_profiles.kinetic.n_e.face_value()
+        * core_profiles.kinetic.T_e.face_value()
+        * constants.CONSTANTS.keV_to_J
+        * geo.g0_face
     )
     P_i_torax = (
         -coeffs.chi_face_ion
         * core_profiles.kinetic.n_i.face_value()
         * dT_i_drhon
         * geo.g1_over_vpr_face
+        + coeffs.v_heat_face_ion
+        * core_profiles.kinetic.n_i.face_value()
+        * core_profiles.kinetic.T_i.face_value()
+        * constants.CONSTANTS.keV_to_J
+        * geo.g0_face
     )
     Phi_n_torax = (
         -coeffs.d_face_el * dn_e_drhon * geo.g1_over_vpr_face
@@ -385,6 +397,108 @@ class TGLFTransportModelTest(parameterized.TestCase):
     np.testing.assert_allclose(P_e_torax[1:], P_e_expected[1:], rtol=1e-6)
     np.testing.assert_allclose(P_i_torax[1:], P_i_expected[1:], rtol=1e-6)
     np.testing.assert_allclose(Phi_n_torax[1:], Phi_n_expected[1:], rtol=1e-6)
+
+  @parameterized.named_parameters(
+      ("inside_band", -0.05, False),
+      ("upgradient_hollow", 2.0, True),
+  )
+  def test_make_transport_coeffs_heat_split_conserves_power(
+      self, slope: float, pure_convective: bool
+  ):
+    torax_config, (runtime_params, geo, core_profiles, _, _, _) = (
+        _get_config_and_model_inputs({
+            "core_transport_models": {
+                "tglf_based": {"model_name": "tglf_based"},
+            },
+        })
+    )
+    two_point_mask = np.zeros_like(geo.rho_face_norm, dtype=bool)
+    model = (
+        torax_config.transport.build_transport_model().core_transport_models[
+            "tglf_based"
+        ]
+    )
+    self.assertIsInstance(
+        model, tglf_based_transport_model.TGLFBasedTransportModel
+    )
+    tglf_params = runtime_params.transport.core_transport_model_params[
+        "tglf_based"
+    ]
+    self.assertIsInstance(tglf_params, tglf_based_transport_model.RuntimeParams)
+    cp = dataclasses.replace(
+        core_profiles,
+        kinetic=dataclasses.replace(
+            core_profiles.kinetic,
+            T_i=dataclasses.replace(
+                core_profiles.kinetic.T_i,
+                value=5.0 + slope * geo.rho_norm,
+                right_face_constraint=5.0 + slope,
+            ),
+            T_e=dataclasses.replace(
+                core_profiles.kinetic.T_e,
+                value=7.5 + 1.2 * slope * geo.rho_norm,
+                right_face_constraint=7.5 + 1.2 * slope,
+            ),
+        ),
+    )
+    tglf_inputs = model._prepare_tglf_inputs(
+        transport=tglf_params,
+        geo=geo,
+        core_profiles=cp,
+        two_point_mask=two_point_mask,
+    )
+    q_i_gb, q_e_gb = 0.4, 0.5
+    coeffs = model._make_transport_coeffs(
+        electron_heat_flux_GB=jnp.full_like(geo.rho_face_norm, q_e_gb),
+        ion_heat_flux_GB=jnp.full_like(geo.rho_face_norm, q_i_gb),
+        electron_particle_flux_GB=jnp.full_like(geo.rho_face_norm, 1.6),
+        tglf_inputs=tglf_inputs,
+        transport=tglf_params,
+        geo=geo,
+        core_profiles=cp,
+        two_point_mask=two_point_mask,
+    )
+    self.assertIsNotNone(coeffs.v_heat_face_ion)
+    self.assertIsNotNone(coeffs.v_heat_face_el)
+    dV_dr = (geo.vpr_face / geo.rho_b) * jnp.gradient(
+        geo.rho_face, geo.r_mid_face
+    )
+    keV_to_J = constants.CONSTANTS.keV_to_J
+    for chi, v_heat, n_cv, t_cv, q_gb in (
+        (
+            coeffs.chi_face_ion,
+            coeffs.v_heat_face_ion,
+            cp.kinetic.n_i,
+            cp.kinetic.T_i,
+            q_i_gb,
+        ),
+        (
+            coeffs.chi_face_el,
+            coeffs.v_heat_face_el,
+            cp.kinetic.n_e,
+            cp.kinetic.T_e,
+            q_e_gb,
+        ),
+    ):
+      n_face = n_cv.face_value()
+      power = (
+          -chi
+          * n_face
+          * t_cv.face_grad(two_point_mask=two_point_mask)
+          * keV_to_J
+          * geo.g1_over_vpr_face
+          + v_heat * n_face * t_cv.face_value() * keV_to_J * geo.g0_face
+      )
+      self.assertTrue(np.all(np.isfinite(v_heat)))
+      np.testing.assert_allclose(
+          power[1:], (q_gb * tglf_inputs.Q_GB * dV_dr)[1:], rtol=1e-6
+      )
+      if pure_convective:
+        np.testing.assert_allclose(chi[1:], 0.0, atol=1e-15)
+        self.assertTrue(np.all(v_heat[1:] > 0.0))
+      else:
+        self.assertTrue(np.all(chi[1:] > 0.0))
+        self.assertTrue(np.all(v_heat[1:] > 0.0))
 
 
 @dataclasses.dataclass(frozen=True, eq=False)

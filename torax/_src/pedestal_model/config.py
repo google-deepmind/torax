@@ -558,6 +558,12 @@ class PedestalConfig(torax_pydantic.ConfigBase):
     V_e_min: Minimum effective particle pinch velocity from the core transport
       model allowed in the pedestal region (before applying
       `'adaptive_transport'`) [m/s].
+    V_heat_max: Maximum effective convective heat transport velocity $V_heat$
+      from the core transport model allowed in the pedestal region (before
+      applying `'adaptive_transport'`) [m/s]. Defaults to inf (no clipping).
+    V_heat_min: Minimum effective convective heat transport velocity $V_heat$
+      from the core transport model allowed in the pedestal region (before
+      applying `'adaptive_transport'`) [m/s]. Defaults to -inf (no clipping).
     pedestal_top_smoothing_width: Width of the smoothing region at the pedestal
       top boundary [$rho_norm$].
     initial_L_mode_bc_multiplier: Multiplier applied to the LCFS right-boundary
@@ -592,6 +598,8 @@ class PedestalConfig(torax_pydantic.ConfigBase):
   V_e_min: torax_pydantic.TimeVaryingScalar = torax_pydantic.ValidatedDefault(
       -1.0
   )
+  V_heat_max: torax_pydantic.TimeVaryingScalar | None = None
+  V_heat_min: torax_pydantic.TimeVaryingScalar | None = None
   pedestal_top_smoothing_width: torax_pydantic.PositiveTimeVaryingScalar = (
       torax_pydantic.ValidatedDefault(0.02)
   )
@@ -691,6 +699,16 @@ class PedestalConfig(torax_pydantic.ConfigBase):
         ),
         V_e_max=self.V_e_max.get_value(t),
         V_e_min=self.V_e_min.get_value(t),
+        V_heat_max=(
+            self.V_heat_max.get_value(t)
+            if self.V_heat_max is not None
+            else math.inf
+        ),
+        V_heat_min=(
+            self.V_heat_min.get_value(t)
+            if self.V_heat_min is not None
+            else -math.inf
+        ),
         pedestal_top_smoothing_width=self.pedestal_top_smoothing_width.get_value(
             t
         ),

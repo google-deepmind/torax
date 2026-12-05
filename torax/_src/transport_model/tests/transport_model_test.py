@@ -82,6 +82,12 @@ class FixedTransportModel(component.ComponentTransportModel):
     v_face_el = jnp.linspace(
         -0.2, -2, geo.rho_face_norm.shape[0], dtype=jax_utils.get_dtype()
     )
+    v_heat_face_ion = jnp.linspace(
+        0.5, 2, geo.rho_face_norm.shape[0], dtype=jax_utils.get_dtype()
+    )
+    v_heat_face_el = jnp.linspace(
+        -0.5, -2, geo.rho_face_norm.shape[0], dtype=jax_utils.get_dtype()
+    )
 
     return (
         transport_coeffs.TransportCoeffs(
@@ -89,6 +95,8 @@ class FixedTransportModel(component.ComponentTransportModel):
             chi_face_el=chi_face_el,
             d_face_el=d_face_el,
             v_face_el=v_face_el,
+            v_heat_face_ion=v_heat_face_ion,
+            v_heat_face_el=v_heat_face_el,
         ),
         component_state,
     )
@@ -193,8 +201,17 @@ class TransportMaskingTest(parameterized.TestCase):
         transport_state=model.initial_state(runtime_params),
     )
 
-    # Verify chi_i is zeroed out
+    # Verify chi_i and v_heat_face_ion are zeroed out, while v_heat_face_el is
+    # preserved.
     np.testing.assert_allclose(coeffs.total.chi_face_ion, 0.0)
+    self.assertIsNotNone(coeffs.core_components['fixed'].v_heat_face_ion)
+    self.assertIsNotNone(coeffs.total.v_heat_face_ion)
+    self.assertIsNotNone(coeffs.total.v_heat_face_el)
+    np.testing.assert_allclose(
+        coeffs.core_components['fixed'].v_heat_face_ion, 0.0
+    )
+    np.testing.assert_allclose(coeffs.total.v_heat_face_ion, 0.0)
+    self.assertFalse(np.allclose(coeffs.total.v_heat_face_el, 0.0))
 
     # Verify D_e is non-zero (FixedTransportModel returns non-zero values)
     self.assertFalse(np.allclose(coeffs.total.d_face_el, 0.0))
@@ -309,12 +326,18 @@ class TransportMaskingTest(parameterized.TestCase):
         chi_face_el=jnp.array([1.0]),
         d_face_el=jnp.array([1.0]),
         v_face_el=jnp.array([1.0]),
+        v_heat_face_ion=jnp.array([2.0]),
+        v_heat_face_el=jnp.array([-3.0]),
     )
     new_coeffs_disabled = model.zero_out_disabled_channels(
         runtime_params, coeffs
     )
     self.assertEqual(new_coeffs_disabled.chi_face_ion[0], 0.0)
     self.assertEqual(new_coeffs_disabled.d_face_el[0], 1.0)
+    self.assertIsNotNone(new_coeffs_disabled.v_heat_face_ion)
+    self.assertIsNotNone(new_coeffs_disabled.v_heat_face_el)
+    self.assertEqual(new_coeffs_disabled.v_heat_face_ion[0], 0.0)
+    self.assertEqual(new_coeffs_disabled.v_heat_face_el[0], -3.0)
 
   def test_domain_restriction(self):
     """Tests that channels are masked by domain restriction."""
@@ -972,6 +995,8 @@ class TransportModelTest(parameterized.TestCase):
     combined_params.D_e_max = 100.0
     combined_params.V_e_min = -100.0
     combined_params.V_e_max = 100.0
+    combined_params.V_heat_min = -100.0
+    combined_params.V_heat_max = 100.0
     combined_params.smoothing_width = 0.0
     combined_params.pedestal_smoothing_width = 0.0
     combined_params.smoothing_zones = ()
@@ -1245,6 +1270,8 @@ class TransportModelTest(parameterized.TestCase):
     combined_params.D_e_max = 100.0
     combined_params.V_e_min = -100.0
     combined_params.V_e_max = 100.0
+    combined_params.V_heat_min = -100.0
+    combined_params.V_heat_max = 100.0
     combined_params.smoothing_width = 0.0
     combined_params.pedestal_smoothing_width = 0.0
     combined_params.smoothing_zones = ()
@@ -1346,6 +1373,70 @@ class TransportModelTest(parameterized.TestCase):
       np.testing.assert_allclose(
           coeffs.core_components['edge'].chi_face_ion[edge_faces], 100.0
       )
+
+  def test_heat_convection_channels_clipped_to_bounds(self):
+    model, runtime_params, geo = self._build_model_and_params({
+        'smoothing_width': 0.0,
+        'V_heat_min': -1.0,
+        'V_heat_max': 1.5,
+        'core_transport_models': {
+            'prescribed': {'model_name': 'prescribed', 'chi_i': 1.0}
+        },
+    })
+    v_heat = jnp.linspace(0.0, 3.0, len(geo.rho_face_norm))
+    raw = dataclasses.replace(
+        transport_coeffs.TransportCoeffs.zeros(geo),
+        v_heat_face_ion=v_heat,
+        v_heat_face_el=-v_heat,
+    )
+    clipped = model._apply_clipping(runtime_params.transport, raw)
+    self.assertIsNotNone(clipped.v_heat_face_ion)
+    self.assertIsNotNone(clipped.v_heat_face_el)
+    np.testing.assert_allclose(
+        clipped.v_heat_face_ion, jnp.clip(v_heat, -1.0, 1.5)
+    )
+    np.testing.assert_allclose(
+        clipped.v_heat_face_el, jnp.clip(-v_heat, -1.0, 1.5)
+    )
+
+  def test_invalid_v_heat_bounds_raise(self):
+    with self.assertRaisesRegex(ValueError, 'V_heat_min'):
+      self._build_model_and_params({'V_heat_min': 5.0, 'V_heat_max': 5.0})
+
+  def test_overwrite_with_none_v_heat_zeros_prior_add_v_heat(self):
+    model, runtime_params, geo = self._build_model_and_params({
+        'smoothing_width': 0.0,
+        'core_transport_models': {
+            'add': {'model_name': 'fixed'},
+            'overwrite': {
+                'model_name': 'prescribed',
+                'merge_mode': 'overwrite',
+                'rho_min': 0.5,
+            },
+        },
+    })
+    coeffs, _ = model(
+        runtime_params,
+        geo,
+        mock.ANY,
+        _make_pedestal_output(rho_norm_top=1.0),
+        internal_boundary_conditions_lib.InternalBoundaryConditions.empty(geo),
+        transport_state=model.initial_state(runtime_params),
+    )
+    expected_mask = geo.rho_face_norm <= 0.5
+    add_coeffs = coeffs.core_components['add']
+    self.assertIsNotNone(coeffs.total.v_heat_face_ion)
+    self.assertIsNotNone(coeffs.total.v_heat_face_el)
+    self.assertIsNotNone(add_coeffs.v_heat_face_ion)
+    self.assertIsNotNone(add_coeffs.v_heat_face_el)
+    np.testing.assert_allclose(
+        coeffs.total.v_heat_face_ion,
+        jnp.where(expected_mask, add_coeffs.v_heat_face_ion, 0.0),
+    )
+    np.testing.assert_allclose(
+        coeffs.total.v_heat_face_el,
+        jnp.where(expected_mask, add_coeffs.v_heat_face_el, 0.0),
+    )
 
 
 if __name__ == '__main__':
