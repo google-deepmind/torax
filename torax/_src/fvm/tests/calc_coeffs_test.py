@@ -39,6 +39,7 @@ from torax._src.test_utils import core_profile_helpers
 from torax._src.test_utils import default_configs
 from torax._src.test_utils import default_sources
 from torax._src.torax_pydantic import config
+from torax._src.transport_model import transport_coeffs
 
 
 @dataclasses.dataclass(frozen=True)
@@ -603,6 +604,50 @@ class CalcCoeffsTest(parameterized.TestCase):
     passed_he3 = [fi for fi in passed_fast_ions if fi.species == 'He3']
     self.assertLen(passed_he3, 1)
     np.testing.assert_allclose(passed_he3[0].n.value, 1e19)
+
+  def test_physical_v_heat_enters_full_v_face_with_density_and_g0(self):
+    config_dict = default_configs.get_default_config_dict()
+    config_dict['geometry'] = {'model_name': 'circular', 'n_rho': 6}
+    config_dict['plasma_composition']['Z_eff'] = 2.0  # Ensures n_i != n_e.
+    inputs = _make_calc_coeffs_inputs(config.ToraxConfig.from_dict(config_dict))
+    v_heat_ion = jnp.linspace(0.5, 2.5, inputs.geo.rho_face_norm.size)
+    v_heat_el = -jnp.linspace(0.2, 1.4, inputs.geo.rho_face_norm.size)
+    turb = dataclasses.replace(
+        transport_coeffs.TurbulentTransport.zeros(inputs.geo),
+        core=dataclasses.replace(
+            transport_coeffs.TransportCoeffs.zeros(inputs.geo),
+            v_heat_face_ion=v_heat_ion,
+            v_heat_face_el=v_heat_el,
+        ),
+    )
+    with jax.disable_jit(), mock.patch.object(
+        type(inputs.models.transport_model),
+        '__call__',
+        autospec=True,
+        return_value=(turb, inputs.model_state.transport),
+    ):
+      coeffs = calc_coeffs.calc_coeffs(
+          runtime_params=inputs.runtime_params,
+          geo=inputs.geo,
+          solver_state=inputs.core_profiles.to_solver_state(),
+          explicit_model_outputs=inputs.explicit_model_outputs,
+          models=inputs.models,
+          evolving_names=('T_i', 'T_e'),
+          use_pereverzev=False,
+          model_state=inputs.model_state,
+      )
+
+    self.assertIsNotNone(coeffs.v_face)
+    kev_to_j = constants.CONSTANTS.keV_to_J
+    n_i_face = inputs.core_profiles.kinetic.n_i.face_value()
+    n_e_face = inputs.core_profiles.kinetic.n_e.face_value()
+    self.assertFalse(np.allclose(n_i_face, n_e_face))
+    np.testing.assert_allclose(
+        coeffs.v_face[0], inputs.geo.g0_face * v_heat_ion * n_i_face * kev_to_j
+    )
+    np.testing.assert_allclose(
+        coeffs.v_face[1], inputs.geo.g0_face * v_heat_el * n_e_face * kev_to_j
+    )
 
 
 if __name__ == '__main__':
