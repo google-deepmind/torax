@@ -30,6 +30,8 @@ class ComponentRuntimeParams:
 
   rho_min: array_typing.FloatScalar
   rho_max: array_typing.FloatScalar
+  # TODO(b/590388748): In V3, rename disable_chi_i/disable_chi_e since they
+  # disable both diffusive (chi) and convective (v_heat) heat transport.
   disable_chi_i: array_typing.BoolScalar
   disable_chi_e: array_typing.BoolScalar
   disable_D_e: array_typing.BoolScalar
@@ -61,6 +63,8 @@ class RuntimeParams:
   D_e_max: float
   V_e_min: float
   V_e_max: float
+  V_heat_min: float
+  V_heat_max: float
   smoothing_width: float
   pedestal_smoothing_width: float
   core_transport_model_params: Mapping[str, ComponentRuntimeParams]
