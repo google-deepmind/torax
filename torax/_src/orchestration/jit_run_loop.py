@@ -279,7 +279,9 @@ def _get_max_steps(
   if tsc_config.max_steps is not None:
     return tsc_config.max_steps
   return tsc_config.default_max_steps(
-      dynamic_sawteeth_enabled=runtime_params_provider.mhd.sawtooth is not None
+      dynamic_sawteeth_enabled=(
+          runtime_params_provider.mhd.discrete_sawtooth is not None
+      )
   )
 
 

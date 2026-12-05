@@ -52,6 +52,7 @@ def calculate_all_transport_coeffs(
         internal_boundary_conditions_lib.InternalBoundaryConditions
     ),
     use_pereverzev: bool = False,
+    mhd_transport: transport_coeffs.TransportCoeffs | None = None,
 ) -> tuple[transport_coeffs.CoreTransport, transport_state_lib.TransportState]:
   """Calculates the transport coefficients from all models and updated state.
 
@@ -66,6 +67,7 @@ def calculate_all_transport_coeffs(
     internal_boundary_conditions: Active internal boundary conditions on the
       cell grid.
     use_pereverzev: Whether to calculate Pereverzev transport.
+    mhd_transport: Optional additive MHD transport coefficients.
 
   Returns:
     A tuple of (core_transport, updated_transport_state).
@@ -110,6 +112,8 @@ def calculate_all_transport_coeffs(
       turbulent_transport_coeffs.total,
       neoclassical_transport,
   ]
+  if mhd_transport is not None:
+    coeffs_to_sum.append(mhd_transport)
   if pereverzev_transport_coeffs is not None:
     coeffs_to_sum.append(pereverzev_transport_coeffs)
   total = transport_coeffs.sum_transport_coeffs(*coeffs_to_sum)
@@ -119,6 +123,7 @@ def calculate_all_transport_coeffs(
       turbulent=turbulent_transport_coeffs,
       neoclassical=neoclassical_transport,
       pereverzev=pereverzev_transport_coeffs,
+      mhd=mhd_transport,
   )
 
   if isinstance(
