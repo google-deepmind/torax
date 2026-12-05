@@ -96,6 +96,74 @@ The simulation then always proceeds to the next regular PDE time step.
 Subsequent sawtooth crashes are not allowed, to prevent continuous consecutive
 crashes if the trigger condition is still met immediately after redistribution.
 
+Continuous Sawtooth Model
+-------------------------
+
+For workflows requiring end-to-end differentiability (``jax.grad``),
+stationary-state solves, or coarse-timestep pulse optimization without
+impulsive crash events, TORAX provides a smooth continuous sawtooth model
+configured with ``sawtooth_type: 'continuous'``. Instead of triggering discrete
+crashes, it adds smooth, :math:`q`-dependent terms directly to the poloidal
+flux and kinetic transport PDEs.
+
+1.  **Current-Diffusion Closure (``model.model_name``):** Controlled by a
+    smooth activation
+    :math:`M(q) = 1 + \alpha \, \Delta q \, \operatorname{softplus}\!\left((q_{\text{target}} - q)/\Delta q\right)`
+    with gain :math:`\alpha` (``q_clamping_gain``) and transition width
+    :math:`\Delta q` (``q_width``). When ``evolve_current=False``, both
+    sub-models reduce to the identity (:math:`M = 1`):
+
+    *   ``anomalous_psi_diffusion``: Multiplies the poloidal flux diffusivity
+        ``d_face_psi`` by :math:`M(q)` (pinned to :math:`1` at the LCFS),
+        redistributing core current radially while keeping neoclassical
+        conductivity :math:`\sigma_{\text{neo}}` unchanged. Because it acts on
+        total enclosed current, :math:`q_0` stays clamped even under strong
+        on-axis non-inductive current drive. Setting kinetic diffusivities to
+        zero provides a phenomenological proxy for sawtooth-free hybrid flux
+        pumping (without an explicit 3D MHD dynamo term or :math:`\beta_p`
+        onset threshold; cf. |jardin2015|, |krebs2017|). Ohmic heating and the
+        neoclassical Ware pinch use the collisional electric field
+        :math:`\eta_{\text{neo}}(j_{\text{tot}} - j_{\text{ni}})` rather than
+        the transient inductive :math:`\partial\psi/\partial t`.
+    *   ``anomalous_resistivity``: Scales neoclassical conductivity as
+        :math:`\sigma_{\text{eff}} = \sigma_{\text{neo}} / M(q)`
+        (|pereverzev2002|; |geelen2015|, Eq. 16), increasing core resistive
+        volt-second consumption.
+
+2.  **Smooth Kinetic Mixing Envelope:** Adds smooth MHD diffusivities
+    ``chi_e_sawtooth``, ``chi_i_sawtooth``, and ``D_e_sawtooth`` (zero particle
+    pinch) weighted by a smooth radial envelope :math:`E(\hat{\rho}) \in [0, 1]`:
+
+    .. math::
+
+       q_{\text{driven}}(\hat{\rho}) = \frac{q(\hat{\rho})}{M(q(\hat{\rho}))},
+       \qquad
+       \hat{\rho}_{q=1} = \int_0^1 \sigma\!\left(
+         \frac{4\,(q_{\text{target}} - q_{\text{driven}}(\hat{\rho}))}{\Delta q}
+       \right) d\hat{\rho},
+
+    .. math::
+
+       E(\hat{\rho}) =
+       \tanh\!\left(\frac{\hat{\rho}_{\text{mix}}}{w}\right)
+       \sigma\!\left(\frac{\hat{\rho}_{\text{mix}} - \hat{\rho}}{w}\right),
+       \qquad
+       \hat{\rho}_{\text{mix}} = \text{mixing\_radius\_multiplier} \cdot \hat{\rho}_{q=1},
+
+    where :math:`\sigma(x) = (1 + e^{-x})^{-1}` and :math:`w` is
+    ``mixing_width`` (default ``0.05``). Defining :math:`\hat{\rho}_{q=1}` from
+    the unregulated safety factor :math:`q_{\text{driven}}` keeps the mixing
+    radius nearly invariant to ``q_clamping_gain``, integrating a sharpened
+    sigmoid avoids root-finder discontinuities, and the
+    :math:`\tanh(\hat{\rho}_{\text{mix}} / w)` factor smoothly turns off mixing
+    as :math:`\hat{\rho}_{\text{mix}} \to 0`. All three diffusivities and
+    ``mixing_radius_multiplier`` are required fields (set diffusivities to
+    ``0.0`` to disable kinetic mixing).
+
+3.  **Solver Guidance:** ``newton_raphson`` is recommended for stiff clamping
+    (large ``q_clamping_gain`` or coarse timesteps), because undamped linear
+    Picard iterations can oscillate around :math:`q = q_{\text{target}}`.
+
 See the :ref:`sawtooth configuration details <sawtooth_config>` for a summary
 of the input parameters.
 

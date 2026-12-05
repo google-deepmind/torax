@@ -31,6 +31,8 @@ from torax._src.edge import base as edge_base
 from torax._src.edge.extended_lengyel import extended_lengyel_standalone
 from torax._src.fvm import cell_variable
 from torax._src.geometry import geometry_state
+from torax._src.mhd import base as mhd_base
+from torax._src.mhd.sawtooth import continuous_sawtooth
 from torax._src.neoclassical.bootstrap_current import (
     base as bootstrap_current_base,
 )
@@ -41,6 +43,7 @@ from torax._src.output_tools import impurity_radiation
 from torax._src.output_tools import output
 from torax._src.output_tools import output_keys
 from torax._src.output_tools import post_processing
+from torax._src.physics import psi_calculations
 from torax._src.solver import solver_numeric_outputs
 from torax._src.sources import core_sources as core_sources_lib
 from torax._src.test_utils import core_profile_helpers
@@ -223,6 +226,84 @@ class StateHistoryTest(parameterized.TestCase):
       self.assertIn(output_keys.CHI_TURB_E, prescribed_ds.data_vars)
       self.assertIn(output_keys.D_TURB_E, prescribed_ds.data_vars)
       self.assertIn(output_keys.V_TURB_E, prescribed_ds.data_vars)
+
+  def test_continuous_sawtooth_auxiliary_absent_when_disabled(self):
+    auxiliary_tree = self.history.simulation_output_to_xr().children[
+        output_keys.AUXILIARY
+    ]
+    self.assertNotIn(output_keys.SAWTOOTH, auxiliary_tree.children)
+
+  @parameterized.parameters('anomalous_resistivity', 'anomalous_psi_diffusion')
+  def test_continuous_sawtooth_auxiliary_saved_when_active(
+      self, model_name: str
+  ):
+    ones_face = jnp.ones_like(self.geo.rho_face_norm)
+    ones_cell = jnp.ones_like(self.geo.rho_norm)
+    transport = transport_coeffs.TransportCoeffs(
+        chi_face_ion=2.0 * ones_face,
+        chi_face_el=3.0 * ones_face,
+        d_face_el=0.5 * ones_face,
+        v_face_el=jnp.zeros_like(ones_face),
+    )
+    if model_name == 'anomalous_resistivity':
+      sawtooth_outputs = continuous_sawtooth.AnomalousResistivityOutputs(
+          transport=transport,
+          sigma_multiplier_cell=0.5 * ones_cell,
+          sigma_multiplier_face=0.5 * ones_face,
+      )
+      expected_keys = {
+          output_keys.CHI_SAWTOOTH_I,
+          output_keys.CHI_SAWTOOTH_E,
+          output_keys.D_SAWTOOTH_E,
+          output_keys.SIGMA_MULTIPLIER,
+      }
+    else:
+      sawtooth_outputs = continuous_sawtooth.AnomalousPsiDiffusionOutputs(
+          transport=transport,
+          psi_diffusivity_multiplier_face=4.0 * ones_face,
+      )
+      expected_keys = {
+          output_keys.CHI_SAWTOOTH_I,
+          output_keys.CHI_SAWTOOTH_E,
+          output_keys.D_SAWTOOTH_E,
+          output_keys.PSI_DIFFUSIVITY_MULTIPLIER,
+          output_keys.J_PARALLEL_ANOMALOUS_PSI_DIFFUSION,
+          output_keys.J_TOROIDAL_ANOMALOUS_PSI_DIFFUSION,
+      }
+
+    history = output.StateHistory(
+        sim_error=sim_error_lib.SimError.NO_ERROR,
+        state_history=_stack_pytrees(
+            dataclasses.replace(
+                self.sim_state,
+                mhd_outputs=mhd_base.MHDOutputs(sawtooth=sawtooth_outputs),
+            )
+        ),
+        post_processed_outputs_history=_stack_pytrees(self._output_state),
+        torax_config=self.torax_config,
+    )
+    sawtooth_ds = (
+        history.simulation_output_to_xr()
+        .children[output_keys.AUXILIARY]
+        .children[output_keys.SAWTOOTH]
+        .dataset
+    )
+    self.assertEqual(set(sawtooth_ds.data_vars), expected_keys)
+    np.testing.assert_allclose(
+        sawtooth_ds[output_keys.CHI_SAWTOOTH_I].values[0], 2.0
+    )
+    if model_name == 'anomalous_psi_diffusion':
+      expected_j_par = (
+          psi_calculations.calculate_j_parallel_anomalous_psi_diffusion(
+              psi=self.core_profiles.poloidal_flux.psi,
+              geo=self.geo,
+              psi_diffusivity_multiplier_face=4.0 * ones_face,
+          )
+      )
+      np.testing.assert_allclose(
+          sawtooth_ds[output_keys.J_PARALLEL_ANOMALOUS_PSI_DIFFUSION].values[0],
+          expected_j_par,
+      )
 
   def test_pedestal_model_state_is_saved(self):
     output_xr = self.history.simulation_output_to_xr()
