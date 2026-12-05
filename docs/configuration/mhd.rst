@@ -14,7 +14,7 @@ the sawtooth model will be disabled.
 sawtooth
 ========
 
-.. torax_config:: torax._src.mhd.sawtooth.config.SawtoothConfig
+.. torax_config:: torax._src.mhd.sawtooth.config.DiscreteSawtoothConfig
 
 trigger_model
 -------------

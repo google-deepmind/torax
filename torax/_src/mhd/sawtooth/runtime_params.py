@@ -13,6 +13,8 @@
 # limitations under the License.
 
 """Runtime params for sawtooth model."""
+# pylint: disable=invalid-name
+
 import dataclasses
 
 import jax
@@ -46,8 +48,8 @@ class RedistributionRuntimeParams:
 
 @jax.tree_util.register_dataclass
 @dataclasses.dataclass(frozen=True)
-class RuntimeParams:
-  """Runtime params for sawtooth model.
+class DiscreteSawtoothRuntimeParams:
+  """Runtime params for discrete sawtooth model.
 
   Attributes:
     trigger_params: Runtime params for trigger models.
@@ -58,3 +60,37 @@ class RuntimeParams:
   trigger_params: TriggerRuntimeParams
   redistribution_params: RedistributionRuntimeParams
   crash_step_duration: array_typing.FloatScalar
+
+
+@jax.tree_util.register_dataclass
+@dataclasses.dataclass(frozen=True)
+class ContinuousSawtoothRuntimeParams:
+  """Runtime params for continuous (differentiable) sawtooth models.
+
+  Attributes:
+    q_target: Target safety factor threshold below which regulation activates
+      [dimensionless].
+    q_width: Smooth transition width in safety factor for the softplus
+      activation [dimensionless].
+    q_clamping_gain: Stiffness gain multiplying the normalized softplus
+      activation in the poloidal-flux equation [dimensionless].
+    chi_e_sawtooth: Additive core electron heat diffusivity inside the mixing
+      zone [m^2/s].
+    chi_i_sawtooth: Additive core ion heat diffusivity inside the mixing zone
+      [m^2/s].
+    D_e_sawtooth: Additive core electron particle diffusivity inside the mixing
+      zone [m^2/s].
+    mixing_radius_multiplier: Ratio of rho_norm_mix to rho_norm_q1 defining the
+      smooth kinetic mixing zone [dimensionless].
+    mixing_width: Radial transition width of the smooth kinetic mixing envelope
+      [rho_norm].
+  """
+
+  q_target: array_typing.FloatScalar
+  q_width: array_typing.FloatScalar
+  q_clamping_gain: array_typing.FloatScalar
+  chi_e_sawtooth: array_typing.FloatScalar
+  chi_i_sawtooth: array_typing.FloatScalar
+  D_e_sawtooth: array_typing.FloatScalar
+  mixing_radius_multiplier: array_typing.FloatScalar
+  mixing_width: array_typing.FloatScalar

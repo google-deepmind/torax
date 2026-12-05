@@ -14,6 +14,9 @@
 
 """Pydantic config for MHD models."""
 
+from collections.abc import Mapping
+from typing import Any
+
 import chex
 import pydantic
 from torax._src.mhd import base
@@ -30,24 +33,53 @@ class MHDConfig(torax_pydantic.ConfigBase):
       sawtooth model is disabled.
   """
 
-  sawtooth: sawtooth_config.SawtoothConfig | None = pydantic.Field(
-      default=None
+  # TODO(b/590388748): In V3, remove the silent `'discrete'` default
+  # (`_default_sawtooth_type` and `default_discriminator_value`) and require
+  # callers to specify `sawtooth_type` explicitly.
+  # `json_schema_extra` supplies the default discriminator for `update_fields`
+  # (which validates via TypeAdapter), while `_default_sawtooth_type` covers
+  # `from_dict` (mirroring `SourcesConfig._set_default_model_names`).
+  sawtooth: sawtooth_config.DiscreteSawtoothConfig | None = pydantic.Field(
+      default=None,
+      json_schema_extra={'default_discriminator_value': 'discrete'},
   )
+
+  @pydantic.model_validator(mode='before')
+  @classmethod
+  def _default_sawtooth_type(cls, data: Any) -> Any:
+    """Defaults `sawtooth.sawtooth_type` to `'discrete'` for compatibility."""
+    if isinstance(data, Mapping):
+      sawtooth = data.get('sawtooth')
+      if isinstance(sawtooth, Mapping) and 'sawtooth_type' not in sawtooth:
+        return {
+            **data,
+            'sawtooth': {'sawtooth_type': 'discrete', **sawtooth},
+        }
+    return data
 
   def build_mhd_models(self) -> base.MHDModels:
     """Builds and returns a container with instantiated MHD model objects."""
-    sawtooth_model = (
-        None if self.sawtooth is None else self.sawtooth.build_models()
+    discrete = self.discrete_sawtooth
+    return base.MHDModels(
+        discrete_sawtooth_models=(
+            discrete.build_models() if discrete is not None else None
+        ),
     )
-    return base.MHDModels(sawtooth_models=sawtooth_model)
+
+  @property
+  def discrete_sawtooth(self) -> sawtooth_config.DiscreteSawtoothConfig | None:
+    """Returns the discrete sawtooth config if configured, else None."""
+    if isinstance(self.sawtooth, sawtooth_config.DiscreteSawtoothConfig):
+      return self.sawtooth
+    return None
 
   def build_runtime_params(
       self, t: chex.Numeric
   ) -> mhd_runtime_params.RuntimeParams:
     """Builds and returns a container with runtime params for MHD models."""
-
-    return mhd_runtime_params.RuntimeParams(**{
-        mhd_model_name: mhd_model_config.build_runtime_params(t)
-        for mhd_model_name, mhd_model_config in self.__dict__.items()
-        if mhd_model_config is not None
-    })
+    discrete = self.discrete_sawtooth
+    return mhd_runtime_params.RuntimeParams(
+        discrete_sawtooth=(
+            discrete.build_runtime_params(t) if discrete is not None else None
+        ),
+    )
