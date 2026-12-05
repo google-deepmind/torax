@@ -25,6 +25,7 @@ from torax._src import model_state as model_state_lib
 from torax._src.core_profiles import core_profiles as core_profiles_lib
 from torax._src.edge import base as edge_base
 from torax._src.geometry import geometry
+from torax._src.mhd import base as mhd_base
 from torax._src.orchestration import sim_error
 from torax._src.pedestal_model import (
     pedestal_model_output as pedestal_model_output_lib,
@@ -100,6 +101,7 @@ class SimState:
       optional transport multipliers).
     model_state: State of models across timesteps.
     time_step_calculator_state: State for the time step calculator.
+    mhd_outputs: Optional outputs from active MHD models.
   """
 
   t: array_typing.FloatScalar
@@ -113,6 +115,7 @@ class SimState:
   time_step_calculator_state: time_step_calculator_state.TimeStepCalculatorState
   pedestal_output: pedestal_model_output_lib.PedestalModelOutput
   model_state: model_state_lib.ModelState
+  mhd_outputs: mhd_base.MHDOutputs | None = None
 
   def check_for_errors(self) -> sim_error.SimError:
     """Checks for errors in the simulation state.

@@ -374,6 +374,7 @@ def calculate_psidot_from_psi_sources(
     psi: cell_variable.CellVariable,
     geo: geometry.Geometry,
     phi_b_dot: array_typing.FloatScalar,
+    psi_diffusivity_multiplier_face: array_typing.FloatVectorFace | None = None,
 ) -> jax.Array:
   """Calculates psidot (loop voltage) from the sum of the psi sources."""
 
@@ -390,6 +391,8 @@ def calculate_psidot_from_psi_sources(
   )
   # Calculate diffusion term coefficient
   d_face_psi = geo.g2g3_over_rhon_face
+  if psi_diffusivity_multiplier_face is not None:
+    d_face_psi = d_face_psi * psi_diffusivity_multiplier_face
   v_face_psi = jnp.zeros_like(d_face_psi)
 
   # Add effective phi_b_dot poloidal flux source term
@@ -429,6 +432,7 @@ def calculate_psidot(
     prescribed_psidot: array_typing.FloatVectorCell | None = None,
     right_face_constraint: array_typing.FloatScalar | None = None,
     right_face_grad_constraint: array_typing.FloatScalar | None = None,
+    psi_diffusivity_multiplier_face: array_typing.FloatVectorFace | None = None,
 ) -> cell_variable.CellVariable:
   """Calculates the loop voltage (psidot) CellVariable.
 
@@ -462,6 +466,9 @@ def calculate_psidot(
     right_face_grad_constraint: Optional right-face radial gradient constraint
       on psidot [Wb/s] under I_p boundary conditions. Mutually exclusive with
       `right_face_constraint`; exactly one must be provided.
+    psi_diffusivity_multiplier_face: Optional face-grid multiplier for poloidal
+      flux diffusion (`d_face_psi`) [dimensionless], e.g. from continuous
+      sawtooth `anomalous_psi_diffusion`.
 
   Returns:
     A `CellVariable` representing `psidot` on `geo.rho_face_norm`.
@@ -479,6 +486,7 @@ def calculate_psidot(
         psi=psi,
         geo=geo,
         phi_b_dot=phi_b_dot,
+        psi_diffusivity_multiplier_face=psi_diffusivity_multiplier_face,
     )
   return cell_variable.CellVariable(
       value=psidot_value,
@@ -486,6 +494,51 @@ def calculate_psidot(
       right_face_constraint=right_face_constraint,
       right_face_grad_constraint=right_face_grad_constraint,
   )
+
+
+def calculate_j_parallel_anomalous_psi_diffusion(
+    psi: cell_variable.CellVariable,
+    geo: geometry.Geometry,
+    psi_diffusivity_multiplier_face: array_typing.FloatVectorFace,
+) -> array_typing.FloatVectorCell:
+  """Calculates effective parallel current density from anomalous psi diffusion.
+
+  Computes the cell-grid effective parallel current density
+  `<j_anomalous_psi_diff.B>/B_0` [A/m^2] whose poloidal-flux PDE source term
+  matches the extra diffusion operator
+  `d/drho_norm((multiplier - 1) * d_face_psi * dpsi/drho_norm)`. Because the
+  LCFS multiplier is pinned to 1, this current integrates to zero over the
+  plasma cross-section (removing current inside q < 1 and depositing it around
+  q ~ 1) and closes `j_tot = j_ohmic + j_non_inductive + j_anomalous_psi_diff`.
+  Returns zeros when `psi_diffusivity_multiplier_face` is identically 1.
+
+  Args:
+    psi: Poloidal flux CellVariable.
+    geo: Tokamak geometry.
+    psi_diffusivity_multiplier_face: Face-grid multiplier applied to poloidal
+      flux diffusion (`d_face_psi`) [dimensionless].
+
+  Returns:
+    Effective parallel current density `<j_anomalous_psi_diff.B>/B_0` on the
+    cell grid [A/m^2].
+  """
+  delta_d_face_psi = (
+      psi_diffusivity_multiplier_face - 1.0
+  ) * geo.g2g3_over_rhon_face
+  diffusion_mat, diffusion_vec = diffusion_terms.make_diffusion_terms(
+      delta_d_face_psi, psi
+  )
+  delta_rhs_psi = diffusion_mat.matvec(psi.value) + diffusion_vec
+  prefactor = (
+      8.0
+      * geo.vpr
+      * jnp.pi**2
+      * constants.CONSTANTS.mu_0
+      * geo.Phi_b
+      * geo.B_0
+      / geo.F**2
+  )
+  return jnp.asarray(-delta_rhs_psi / prefactor)
 
 
 def j_toroidal_to_j_parallel(
