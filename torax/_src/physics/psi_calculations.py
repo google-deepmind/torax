@@ -374,6 +374,7 @@ def calculate_psidot_from_psi_sources(
     psi: cell_variable.CellVariable,
     geo: geometry.Geometry,
     phi_b_dot: array_typing.FloatScalar,
+    psi_diffusivity_multiplier_face: array_typing.FloatVectorFace | None = None,
 ) -> jax.Array:
   """Calculates psidot (loop voltage) from the sum of the psi sources."""
 
@@ -390,6 +391,8 @@ def calculate_psidot_from_psi_sources(
   )
   # Calculate diffusion term coefficient
   d_face_psi = geo.g2g3_over_rhon_face
+  if psi_diffusivity_multiplier_face is not None:
+    d_face_psi = d_face_psi * psi_diffusivity_multiplier_face
   v_face_psi = jnp.zeros_like(d_face_psi)
 
   # Add effective phi_b_dot poloidal flux source term
@@ -429,6 +432,7 @@ def calculate_psidot(
     prescribed_psidot: array_typing.FloatVectorCell | None = None,
     right_face_constraint: array_typing.FloatScalar | None = None,
     right_face_grad_constraint: array_typing.FloatScalar | None = None,
+    psi_diffusivity_multiplier_face: array_typing.FloatVectorFace | None = None,
 ) -> cell_variable.CellVariable:
   """Calculates the loop voltage (psidot) CellVariable.
 
@@ -462,6 +466,9 @@ def calculate_psidot(
     right_face_grad_constraint: Optional right-face radial gradient constraint
       on psidot [Wb/s] under I_p boundary conditions. Mutually exclusive with
       `right_face_constraint`; exactly one must be provided.
+    psi_diffusivity_multiplier_face: Optional face-grid multiplier for poloidal
+      flux diffusion (`d_face_psi`) [dimensionless], e.g. from continuous
+      sawtooth `anomalous_psi_diffusion`.
 
   Returns:
     A `CellVariable` representing `psidot` on `geo.rho_face_norm`.
@@ -479,6 +486,7 @@ def calculate_psidot(
         psi=psi,
         geo=geo,
         phi_b_dot=phi_b_dot,
+        psi_diffusivity_multiplier_face=psi_diffusivity_multiplier_face,
     )
   return cell_variable.CellVariable(
       value=psidot_value,
