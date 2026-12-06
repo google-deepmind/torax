@@ -95,6 +95,20 @@ def extract_psi_sources(
   }
 
 
+def sum_total_j_parallel_non_inductive(
+    basic_source_outputs: Mapping[str, SourceOutput],
+    source_models: Any,
+    bootstrap_current: bootstrap_current_base.BootstrapCurrent,
+    geo: geometry.Geometry,
+) -> array_typing.FloatVectorCell:
+  """Extracts and sums total non-inductive parallel current `<j_ni.B>/B_0`."""
+  psi_sources = extract_psi_sources(basic_source_outputs, source_models)
+  return jnp.asarray(
+      bootstrap_current.j_parallel_bootstrap
+      + sum(psi_sources.values(), start=jnp.zeros_like(geo.rho))
+  )
+
+
 def sum_total_psi_sources(
     basic_source_outputs: Mapping[str, SourceOutput],
     source_models: Any,
@@ -102,9 +116,11 @@ def sum_total_psi_sources(
     geo: geometry.Geometry,
 ) -> array_typing.Array:
   """Extracts and sums total psi PDE source term from basic sources and bootstrap."""
-  psi_sources = extract_psi_sources(basic_source_outputs, source_models)
-  total_j_parallel = bootstrap_current.j_parallel_bootstrap + sum(
-      psi_sources.values(), start=jnp.zeros_like(geo.rho)
+  total_j_parallel = sum_total_j_parallel_non_inductive(
+      basic_source_outputs=basic_source_outputs,
+      source_models=source_models,
+      bootstrap_current=bootstrap_current,
+      geo=geo,
   )
   return j_parallel_to_psi_source(total_j_parallel, geo)
 

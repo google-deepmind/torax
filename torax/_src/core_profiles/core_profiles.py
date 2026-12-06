@@ -71,13 +71,27 @@ class CoreProfiles(solver_profiles.SolverProfiles):
       population of fast ions.
     conductivity: Values returned by a conductivity model.
     poloidal_velocity: Neoclassical poloidal velocity [m/s].
-    psidot: Time derivative of poloidal flux (loop voltage) [V].
+    psidot: Time derivative of poloidal flux (inductive loop voltage) [V].
+    psidot_collisional: Optional collisional loop voltage [V] computed without
+      anomalous psi-diffusion (`sigma_neo * E_coll = j_tot - j_ni`). `None`
+      unless `anomalous_psi_diffusion` continuous sawteeth are active with
+      `evolve_current=True`, in which case `OhmicHeatSource` uses it to
+      reconstruct `<j_tot.B>` cleanly without anomalous psi-diffusion
+      cancellation while `psidot` retains the PDE inductive `dpsi/dt`.
+    j_parallel_non_inductive: Optional total non-inductive parallel current
+      density `<j_ni.B> / B_0` [A/m^2] on the cell grid (bootstrap plus external
+      current drive sources).
+    phi_b_dot: Optional time derivative of the toroidal magnetic flux at the
+      LCFS [Wb/s].
   """
 
   fast_ions: tuple[fast_ion_lib.FastIon, ...]
   conductivity: Conductivity
   poloidal_velocity: cell_variable.CellVariable
   psidot: cell_variable.CellVariable
+  psidot_collisional: cell_variable.CellVariable | None = None
+  j_parallel_non_inductive: array_typing.FloatVectorCell | None = None
+  phi_b_dot: array_typing.FloatScalar | None = None
 
   @functools.cached_property
   def v_loop_lcfs(self) -> array_typing.FloatScalar:

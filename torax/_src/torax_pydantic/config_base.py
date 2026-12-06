@@ -304,6 +304,19 @@ class ConfigBase(pydantic.BaseModel):
         elif (
             field_info.json_schema_extra
             and isinstance(field_info.json_schema_extra, dict)
+            and 'default_discriminator_value' in field_info.json_schema_extra
+            and isinstance(disc_key, str)
+            and disc_key not in value
+        ):
+          value = {
+              disc_key: field_info.json_schema_extra[
+                  'default_discriminator_value'
+              ],
+              **value,
+          }
+        elif (
+            field_info.json_schema_extra
+            and isinstance(field_info.json_schema_extra, dict)
             and 'default_model_name' in field_info.json_schema_extra
             and 'model_name' not in value
         ):

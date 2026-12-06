@@ -290,6 +290,19 @@ class SimTest(sim_test_case.SimTestCase):
           'test_iterhybrid_rampup_sawtooth',
           'test_iterhybrid_rampup_sawtooth.py',
       ),
+      # Cheap circular-geometry continuous sawtooth tests with prescribed
+      # transport covering both anomalous_psi_diffusion (with on-axis ECCD) and
+      # anomalous_resistivity models.
+      (
+          'test_continuous_sawtooth_anomalous_psi_diffusion',
+          'test_continuous_sawtooth_anomalous_psi_diffusion.py',
+          _ALL_PROFILES,
+      ),
+      (
+          'test_continuous_sawtooth_anomalous_resistivity',
+          'test_continuous_sawtooth_anomalous_resistivity.py',
+          _ALL_PROFILES,
+      ),
       # Similar to test_iterhybrid_rampup with multi-slice IMAS geometry and
       # prescribed psi from geometry (evolve_current=False,
       # psi_source='geometry').
@@ -504,10 +517,15 @@ class SimTest(sim_test_case.SimTestCase):
     # Allow for small numerical differences due to NetCDF round-trip / restart
     # floating point precision.
     def assert_allclose_fn(a: xr.Dataset, b: xr.Dataset) -> None:
-      # Exclude solver iteration diagnostic counts which may legitimately differ
-      # due to numerical round-trip precision across restart boundaries.
-      a_comp = a.drop_vars(['solver_iterations'], errors='ignore')
-      b_comp = b.drop_vars(['solver_iterations'], errors='ignore')
+      # Exclude solver iteration and residual diagnostics which may legitimately
+      # differ when an extra solver iteration is taken due to numerical
+      # round-trip precision across restart boundaries.
+      a_comp = a.drop_vars(
+          ['solver_iterations', 'solver_residual'], errors='ignore'
+      )
+      b_comp = b.drop_vars(
+          ['solver_iterations', 'solver_residual'], errors='ignore'
+      )
       xr.testing.assert_allclose(a_comp, b_comp, atol=1e-6)
 
     xr.map_over_datasets(assert_allclose_fn, output_xr, gt_output_xr)
