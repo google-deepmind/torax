@@ -45,6 +45,8 @@ from torax._src.internal_boundary_conditions import (
 from torax._src.internal_boundary_conditions import (
     internal_boundary_conditions as internal_boundary_conditions_lib,
 )
+from torax._src.mhd import base as mhd_base
+from torax._src.mhd.sawtooth import continuous_sawtooth
 from torax._src.neoclassical import (
     neoclassical_intermediates as neoclassical_intermediates_lib,
 )
@@ -79,6 +81,7 @@ class EvaluatedState:
     core_transport: Fully evaluated transport coefficients.
     pedestal_output: Pedestal model output.
     internal_boundary_conditions: Active internal boundary conditions.
+    mhd_outputs: Optional outputs from active MHD models.
   """
 
   core_profiles: core_profiles_lib.CoreProfiles
@@ -88,6 +91,7 @@ class EvaluatedState:
   internal_boundary_conditions: (
       internal_boundary_conditions_lib.InternalBoundaryConditions
   )
+  mhd_outputs: mhd_base.MHDOutputs | None = None
 
 
 def evaluate_state(
@@ -136,12 +140,14 @@ def evaluate_state(
       basic_source_states,
       bootstrap_current,
       neoclassical_intermediates,
+      continuous_sawtooth_outputs,
   ) = _build_core_profiles(
       runtime_params=runtime_params,
       geo=geo,
       solver_state=solver_state,
       source_models=models.source_models,
       neoclassical_model=models.neoclassical_model,
+      mhd_models=models.mhd_models,
       source_states=model_state.sources,
       explicit=explicit,
       explicit_source_outputs=explicit_source_outputs,
@@ -172,6 +178,11 @@ def evaluate_state(
       pedestal_state=model_state.pedestal,
       explicit_pedestal_structure=explicit_pedestal_structure,
   )
+  mhd_transport = (
+      continuous_sawtooth_outputs.transport
+      if continuous_sawtooth_outputs is not None
+      else None
+  )
   (
       internal_boundary_conditions,
       core_transport,
@@ -186,6 +197,7 @@ def evaluate_state(
       neoclassical_intermediates=neoclassical_intermediates,
       transport_state=model_state.transport,
       use_pereverzev=use_pereverzev,
+      mhd_transport=mhd_transport,
   )
 
   updated_model_state = model_state_lib.ModelState(
@@ -196,12 +208,18 @@ def evaluate_state(
       edge=model_state.edge,
   )
 
+  mhd_outputs = (
+      mhd_base.MHDOutputs(sawtooth=continuous_sawtooth_outputs)
+      if continuous_sawtooth_outputs is not None
+      else None
+  )
   evaluated_state = EvaluatedState(
       core_profiles=core_profiles,
       core_sources=total_source_profiles,
       core_transport=core_transport,
       pedestal_output=pedestal_output,
       internal_boundary_conditions=internal_boundary_conditions,
+      mhd_outputs=mhd_outputs,
   )
   return evaluated_state, updated_model_state
 
@@ -212,6 +230,7 @@ def _build_core_profiles(
     solver_state: solver_state_lib.SolverState,
     source_models: source_models_lib.SourceModels,
     neoclassical_model: neoclassical_model_lib.NeoclassicalModel,
+    mhd_models: mhd_base.MHDModels,
     source_states: Mapping[str, source_state_lib.SourceState],
     *,
     explicit: bool,
@@ -226,6 +245,7 @@ def _build_core_profiles(
     dict[str, source_state_lib.SourceState],
     bootstrap_current_base.BootstrapCurrent,
     neoclassical_intermediates_lib.NeoclassicalIntermediates,
+    continuous_sawtooth.ContinuousSawtoothOutputs | None,
 ]:
   """Builds core profiles, basic source outputs, and neoclassical outputs.
 
@@ -235,6 +255,7 @@ def _build_core_profiles(
     solver_state: The current set of primary profiles.
     source_models: Source models.
     neoclassical_model: Neoclassical model.
+    mhd_models: MHD models container.
     source_states: Source states mapping.
     explicit: Whether to evaluate explicit sources.
     explicit_source_outputs: Pre-evaluated explicit source outputs, if any.
@@ -295,6 +316,44 @@ def _build_core_profiles(
       runtime_params, geo, solver_profiles, fast_ions=fast_ions
   )
 
+  # Evaluate continuous sawtooth modifiers if configured.
+  # For `anomalous_resistivity` with `evolve_current=True`, scaling
+  # conductivity before `psidot` keeps `toc_psi`, `psidot`, and
+  # `OhmicHeatSource` (`P_ohm = sigma * <E.B>^2 / <B^2>`) mutually consistent.
+  # When `evolve_current=False` (interpretive runs), current-diffusion
+  # modifiers are disabled so `sigma` and `psidot` are left unmodified while
+  # kinetic transport remains active.
+  continuous_sawtooth_model = mhd_models.continuous_sawtooth_model
+  if continuous_sawtooth_model is not None:
+    continuous_sawtooth_params = runtime_params.mhd.continuous_sawtooth
+    assert continuous_sawtooth_params is not None
+    continuous_sawtooth_outputs = continuous_sawtooth_model(
+        continuous_sawtooth_params,
+        geo,
+        solver_profiles.poloidal_flux.q_face,
+        evolve_current=runtime_params.numerics.evolve_current,
+    )
+    if (
+        isinstance(
+            continuous_sawtooth_outputs,
+            continuous_sawtooth.AnomalousResistivityOutputs,
+        )
+        and runtime_params.numerics.evolve_current
+    ):
+      conductivity = dataclasses.replace(
+          conductivity,
+          sigma=(
+              conductivity.sigma
+              * continuous_sawtooth_outputs.sigma_multiplier_cell
+          ),
+          sigma_face=(
+              conductivity.sigma_face
+              * continuous_sawtooth_outputs.sigma_multiplier_face
+          ),
+      )
+  else:
+    continuous_sawtooth_outputs = None
+
   total_psi_sources = core_sources_lib.sum_total_psi_sources(
       basic_source_outputs=basic_source_outputs,
       source_models=source_models,
@@ -347,6 +406,7 @@ def _build_core_profiles(
       updated_source_states,
       bootstrap_current,
       neoclassical_intermediates,
+      continuous_sawtooth_outputs,
   )
 
 
@@ -363,6 +423,7 @@ def _evaluate_ibc_and_transport(
     transport_state: transport_state_lib.TransportState,
     *,
     use_pereverzev: bool,
+    mhd_transport: transport_coeffs.TransportCoeffs | None = None,
 ) -> tuple[
     internal_boundary_conditions_lib.InternalBoundaryConditions,
     transport_coeffs.CoreTransport,
@@ -400,6 +461,7 @@ def _evaluate_ibc_and_transport(
           neoclassical_transport=neoclassical_transport,
           internal_boundary_conditions=internal_boundary_conditions,
           use_pereverzev=use_pereverzev,
+          mhd_transport=mhd_transport,
       )
   )
   return internal_boundary_conditions, core_transport, updated_transport_state
@@ -430,12 +492,14 @@ def evaluate_initial_state(
       basic_source_states,
       bootstrap_current,
       neoclassical_intermediates,
+      continuous_sawtooth_outputs,
   ) = _build_core_profiles(
       runtime_params=runtime_params,
       geo=geo,
       solver_state=solver_state,
       source_models=models.source_models,
       neoclassical_model=models.neoclassical_model,
+      mhd_models=models.mhd_models,
       source_states=initial_source_states,
       explicit=True,
       calculate_anyway=True,
@@ -461,6 +525,11 @@ def evaluate_initial_state(
           source_profiles=total_source_profiles,
       )
   )
+  mhd_transport = (
+      continuous_sawtooth_outputs.transport
+      if continuous_sawtooth_outputs is not None
+      else None
+  )
   (
       internal_boundary_conditions,
       core_transport,
@@ -475,6 +544,12 @@ def evaluate_initial_state(
       neoclassical_intermediates=neoclassical_intermediates,
       transport_state=models.transport_model.initial_state(runtime_params),
       use_pereverzev=False,
+      mhd_transport=mhd_transport,
+  )
+  mhd_outputs = (
+      mhd_base.MHDOutputs(sawtooth=continuous_sawtooth_outputs)
+      if continuous_sawtooth_outputs is not None
+      else None
   )
   evaluated_state = EvaluatedState(
       core_profiles=core_profiles,
@@ -482,6 +557,7 @@ def evaluate_initial_state(
       core_transport=core_transport,
       pedestal_output=initial_pedestal_output,
       internal_boundary_conditions=internal_boundary_conditions,
+      mhd_outputs=mhd_outputs,
   )
   initial_model_state = model_state_lib.ModelState(
       geometry=initial_geometry_state,
