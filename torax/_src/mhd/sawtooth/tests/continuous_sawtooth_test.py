@@ -1,0 +1,297 @@
+# Copyright 2026 DeepMind Technologies Limited
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# pylint: disable=invalid-name
+
+import dataclasses
+
+from absl.testing import absltest
+from absl.testing import parameterized
+import jax
+from jax import numpy as jnp
+import numpy as np
+import pydantic
+from torax._src.geometry import circular_geometry
+from torax._src.mhd.sawtooth import continuous_sawtooth
+from torax._src.mhd.sawtooth import runtime_params as sawtooth_runtime_params
+
+
+def _make_runtime_params(
+    *,
+    q_target: float = 1.0,
+    q_width: float = 0.02,
+    q_clamping_gain: float = 15.0,
+    chi_e_sawtooth: float = 2.0,
+    chi_i_sawtooth: float = 2.0,
+    D_e_sawtooth: float = 0.5,
+    mixing_radius_multiplier: float = 1.3,
+    mixing_width: float = 0.05,
+) -> sawtooth_runtime_params.ContinuousSawtoothRuntimeParams:
+  return sawtooth_runtime_params.ContinuousSawtoothRuntimeParams(
+      q_target=jnp.asarray(q_target),
+      q_width=jnp.asarray(q_width),
+      q_clamping_gain=jnp.asarray(q_clamping_gain),
+      chi_e_sawtooth=jnp.asarray(chi_e_sawtooth),
+      chi_i_sawtooth=jnp.asarray(chi_i_sawtooth),
+      D_e_sawtooth=jnp.asarray(D_e_sawtooth),
+      mixing_radius_multiplier=jnp.asarray(mixing_radius_multiplier),
+      mixing_width=jnp.asarray(mixing_width),
+  )
+
+
+def _make_continuous_config(
+    model_name: str = 'anomalous_resistivity',
+    **model_kwargs: float,
+) -> continuous_sawtooth.ContinuousSawtoothConfig:
+  model_dict: dict[str, object] = {
+      'model_name': model_name,
+      'chi_e_sawtooth': 2.0,
+      'chi_i_sawtooth': 2.0,
+      'D_e_sawtooth': 0.5,
+      'mixing_radius_multiplier': 1.3,
+      **model_kwargs,
+  }
+  return continuous_sawtooth.ContinuousSawtoothConfig.from_dict(
+      {'sawtooth_type': 'continuous', 'model': model_dict}
+  )
+
+
+class ContinuousSawtoothTest(parameterized.TestCase):
+
+  def setUp(self):
+    super().setUp()
+    self.geo = (
+        circular_geometry.CircularConfig(n_rho=25)
+        .build_runtime_params(0.0)
+        .geometry
+    )
+
+  def test_softplus_q_multiplier_activates_below_target_without_saturation(
+      self,
+  ):
+    q_target = jnp.asarray(1.0)
+    q_width = jnp.asarray(0.02)
+    gain = jnp.asarray(15.0)
+    q = jnp.array([0.4, 0.9, 1.0, 1.8])
+    mult = continuous_sawtooth.softplus_q_multiplier(q, q_target, q_width, gain)
+    # Far above q_target: relaxes to 1.0.
+    np.testing.assert_allclose(float(mult[3]), 1.0, atol=1e-6)
+    # Exactly at q_target: M = 1 + g * q_width * ln(2).
+    np.testing.assert_allclose(
+        float(mult[2]), 1.0 + 15.0 * 0.02 * np.log(2.0), rtol=1e-6
+    )
+    # Well below q_target: matches linear ramp 1 + g * (q_target - q) with slope
+    # dM/dq = -g (and -g / 2 at q_target).
+    np.testing.assert_allclose(float(mult[0]), 1.0 + 15.0 * 0.6, rtol=1e-5)
+    self.assertGreater(float(mult[1]), 2.0)
+    dm_dq = jax.grad(
+        lambda q_val: continuous_sawtooth.softplus_q_multiplier(
+            q_val, q_target, q_width, gain
+        )
+    )
+    np.testing.assert_allclose(float(dm_dq(jnp.asarray(0.4))), -15.0, rtol=1e-5)
+    np.testing.assert_allclose(float(dm_dq(jnp.asarray(1.0))), -7.5, rtol=1e-5)
+
+  def test_smooth_kinetic_transport_all_below_target_saturates_envelope(self):
+    params = _make_runtime_params(mixing_radius_multiplier=1.0)
+    ones = jnp.ones_like(self.geo.rho_face_norm)
+    q_flat = jnp.full_like(self.geo.rho_face_norm, 0.7)
+    transport = continuous_sawtooth.compute_smooth_kinetic_transport(
+        params, self.geo, q_flat, ones
+    )
+    self.assertGreater(float(transport.chi_face_el[0]), 1.99)
+
+  def test_smooth_kinetic_transport_continuous_across_flat_axis_crossing(self):
+    params = _make_runtime_params()
+    ones = jnp.ones_like(self.geo.rho_face_norm)
+
+    def _chi_axis(q0: jax.Array) -> jax.Array:
+      # Match psi_calculations.calc_q_face where q_face[0] == q_face[1].
+      q_face = q0 + 3.0 * self.geo.rho_face_norm**2
+      q_face = q_face.at[0].set(q_face[1])
+      out = continuous_sawtooth.compute_smooth_kinetic_transport(
+          params, self.geo, q_face, ones
+      )
+      return out.chi_face_el[0]
+
+    # Crossing q_face[0] == q_face[1] = q_target must not jump discontinuously.
+    chi_above = float(_chi_axis(jnp.asarray(1.0005)))
+    chi_below = float(_chi_axis(jnp.asarray(0.9995)))
+    self.assertLess(abs(chi_below - chi_above), 0.1)
+    grad_at_crossing = float(jax.grad(_chi_axis)(jnp.asarray(1.0)))
+    self.assertTrue(np.isfinite(grad_at_crossing))
+    self.assertLess(grad_at_crossing, 0.0)
+
+  @parameterized.named_parameters(
+      dict(testcase_name='high_q', q0=1.8, edge_delta=2.0, atol=1e-12),
+      dict(
+          # q_face=1.05 yields q_driven = 1.05 / M(1.05) ~ 1.026, keeping the
+          # sharpened sigmoid tail below 0.5% of chi_e_sawtooth = 2.0.
+          testcase_name='marginal_q_above_target',
+          q0=1.05,
+          edge_delta=1.5,
+          atol=1e-2,
+      ),
+  )
+  def test_smooth_kinetic_transport_inactive_above_target(
+      self, q0: float, edge_delta: float, atol: float
+  ):
+    params = _make_runtime_params()
+    q_face = q0 + edge_delta * self.geo.rho_face_norm**2
+    mult = continuous_sawtooth.softplus_q_multiplier(
+        q_face, params.q_target, params.q_width, params.q_clamping_gain
+    )
+    transport = continuous_sawtooth.compute_smooth_kinetic_transport(
+        params, self.geo, q_face, mult
+    )
+    np.testing.assert_allclose(transport.chi_face_el, 0.0, atol=atol)
+    np.testing.assert_allclose(transport.chi_face_ion, 0.0, atol=atol)
+    np.testing.assert_allclose(transport.d_face_el, 0.0, atol=atol)
+    np.testing.assert_allclose(transport.v_face_el, 0.0, atol=1e-12)
+
+  def test_smooth_kinetic_transport_grad_smoothness_over_q0_sweep(self):
+    params = _make_runtime_params()
+    ones = jnp.ones_like(self.geo.rho_face_norm)
+
+    def _chi_integral(q0: jax.Array) -> jax.Array:
+      q_face = q0 + 3.0 * self.geo.rho_face_norm**2
+      transport = continuous_sawtooth.compute_smooth_kinetic_transport(
+          params, self.geo, q_face, ones
+      )
+      chi_cell = 0.5 * (transport.chi_face_el[:-1] + transport.chi_face_el[1:])
+      return jnp.sum(chi_cell * self.geo.drho_norm)
+
+    grad_fn = jax.jit(jax.grad(_chi_integral))
+    q0_vals = np.linspace(0.55, 0.75, 41)
+    grads = np.array([float(grad_fn(jnp.asarray(q0))) for q0 in q0_vals])
+    self.assertTrue(bool(np.all(np.isfinite(grads))))
+    self.assertTrue(bool(np.all(grads < 0.0)))
+    # Normalize by analytical d(rho_norm_q1)/dq0 ~ -1 / sqrt(1 - q0) to measure
+    # grid-crossing staircasing ripple directly.
+    normalized = grads * np.sqrt(1.0 - q0_vals)
+    ripple = float(np.max(np.abs(normalized)) / np.min(np.abs(normalized)))
+    self.assertLess(ripple, 1.25)
+
+  def test_smooth_kinetic_transport_invariant_to_q_clamping_gain(self):
+    q_driven = 0.5 + 3.5 * self.geo.rho_face_norm**2
+    q_width = 0.02
+
+    def _solve_clamped_q(gain: float) -> jax.Array:
+      lo = jnp.full_like(q_driven, 0.01)
+      hi = jnp.full_like(q_driven, 5.0)
+      for _ in range(50):
+        mid = 0.5 * (lo + hi)
+        m_val = continuous_sawtooth.softplus_q_multiplier(
+            mid, jnp.asarray(1.0), jnp.asarray(q_width), jnp.asarray(gain)
+        )
+        hi = jnp.where(mid > q_driven * m_val, mid, hi)
+        lo = jnp.where(mid <= q_driven * m_val, mid, lo)
+      return 0.5 * (lo + hi)
+
+    chi_profiles = []
+    for gain in (5.0, 15.0, 50.0, 100.0):
+      params = _make_runtime_params(q_width=q_width, q_clamping_gain=gain)
+      q_clamped = _solve_clamped_q(gain)
+      mult = continuous_sawtooth.softplus_q_multiplier(
+          q_clamped, params.q_target, params.q_width, params.q_clamping_gain
+      )
+      transport = continuous_sawtooth.compute_smooth_kinetic_transport(
+          params, self.geo, q_clamped, mult
+      )
+      chi_profiles.append(np.asarray(transport.chi_face_el))
+
+    for chi_e in chi_profiles:
+      self.assertGreater(float(chi_e[0]), 1.9)
+    np.testing.assert_allclose(chi_profiles[0], chi_profiles[-1], atol=0.15)
+
+  @parameterized.named_parameters(
+      dict(testcase_name='missing_chi_e', drop_field='chi_e_sawtooth'),
+      dict(testcase_name='missing_chi_i', drop_field='chi_i_sawtooth'),
+      dict(testcase_name='missing_d_e', drop_field='D_e_sawtooth'),
+      dict(
+          testcase_name='missing_mixing_radius_multiplier',
+          drop_field='mixing_radius_multiplier',
+      ),
+  )
+  def test_missing_required_field_raises(self, drop_field: str):
+    kwargs = {
+        'chi_e_sawtooth': 2.0,
+        'chi_i_sawtooth': 2.0,
+        'D_e_sawtooth': 0.5,
+        'mixing_radius_multiplier': 1.3,
+    }
+    del kwargs[drop_field]
+    with self.assertRaises(pydantic.ValidationError):
+      continuous_sawtooth.AnomalousResistivityConfig(**kwargs)
+
+  def test_anomalous_resistivity_reduces_core_sigma_and_activates_transport(
+      self,
+  ):
+    cfg = _make_continuous_config(chi_i_sawtooth=3.0)
+    q_face = 0.7 + (0.3 / 0.35**2) * self.geo.rho_face_norm**2
+    out = cfg.build_models()(cfg.build_runtime_params(0.0), self.geo, q_face)
+
+    self.assertIsInstance(out, continuous_sawtooth.AnomalousResistivityOutputs)
+    assert isinstance(out, continuous_sawtooth.AnomalousResistivityOutputs)
+    self.assertLess(float(out.sigma_multiplier_cell[0]), 0.25)
+    np.testing.assert_allclose(
+        float(out.sigma_multiplier_cell[-1]), 1.0, atol=1e-6
+    )
+    self.assertGreater(float(out.transport.chi_face_el[0]), 1.8)
+    self.assertGreater(float(out.transport.chi_face_ion[0]), 2.7)
+    self.assertGreater(float(out.transport.d_face_el[0]), 0.45)
+    np.testing.assert_allclose(
+        float(out.transport.chi_face_el[-1]), 0.0, atol=1e-3
+    )
+
+  def test_anomalous_resistivity_evolve_current_false_preserves_sigma(self):
+    cfg = _make_continuous_config(chi_i_sawtooth=3.0)
+    q_face = 0.7 + (0.3 / 0.35**2) * self.geo.rho_face_norm**2
+    out = cfg.build_models()(
+        cfg.build_runtime_params(0.0), self.geo, q_face, evolve_current=False
+    )
+    self.assertIsInstance(out, continuous_sawtooth.AnomalousResistivityOutputs)
+    assert isinstance(out, continuous_sawtooth.AnomalousResistivityOutputs)
+    np.testing.assert_allclose(out.sigma_multiplier_cell, 1.0, atol=1e-12)
+    np.testing.assert_allclose(out.sigma_multiplier_face, 1.0, atol=1e-12)
+    self.assertGreater(float(out.transport.chi_face_el[0]), 1.8)
+
+  def test_anomalous_resistivity_differentiable_wrt_q_and_runtime_params(self):
+    cfg = _make_continuous_config()
+    model = cfg.build_models()
+    base_params = cfg.build_runtime_params(0.0)
+
+    def _loss(q0: jax.Array, q_target: jax.Array, chi_e: jax.Array):
+      q_face = q0 + 2.5 * self.geo.rho_face_norm**2
+      params = dataclasses.replace(
+          base_params, q_target=q_target, chi_e_sawtooth=chi_e
+      )
+      out = model(params, self.geo, q_face)
+      assert isinstance(out, continuous_sawtooth.AnomalousResistivityOutputs)
+      return jnp.sum(out.sigma_multiplier_cell) + jnp.sum(
+          out.transport.chi_face_el
+      )
+
+    args = (jnp.array(0.85), jnp.array(1.0), jnp.array(2.0))
+    grads = jax.grad(_loss, argnums=(0, 1, 2))(*args)
+    eps = 1e-5
+    for idx, grad_ad in enumerate(grads):
+      plus = tuple(a + (eps if i == idx else 0.0) for i, a in enumerate(args))
+      minus = tuple(a - (eps if i == idx else 0.0) for i, a in enumerate(args))
+      grad_fd = (_loss(*plus) - _loss(*minus)) / (2.0 * eps)
+      self.assertTrue(bool(jnp.isfinite(grad_ad)))
+      np.testing.assert_allclose(float(grad_ad), float(grad_fd), rtol=1e-4)
+
+
+if __name__ == '__main__':
+  absltest.main()
