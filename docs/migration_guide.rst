@@ -1215,10 +1215,11 @@ improvements:
   stationary cancellation for Pereverzev–Corrigan stabilization terms across
   uniform and stretched grids.
 * **Flux-surface-averaged Ohmic heating**: Ohmic power deposition now evaluates
-  exact flux-surface-averaged Joule heating :math:`\langle \mathbf{j}_\Omega
-  \cdot \mathbf{E} \rangle = \sigma_\parallel \langle \mathbf{E} \cdot
-  \mathbf{B} \rangle^2 / \langle B^2 \rangle` (at fixed toroidal flux) rather
-  than v1's approximation
+  exact flux-surface-averaged Ohmic power :math:`\langle \mathbf{E} \cdot
+  \mathbf{j}_\parallel \rangle = \langle \mathbf{E} \cdot \mathbf{B} \rangle
+  \langle \mathbf{j} \cdot \mathbf{B} \rangle / \langle B^2 \rangle` (at fixed
+  toroidal flux, without taking an absolute value) rather than v1's
+  approximation
   :math:`|j_{\mathrm{tor,total}} (\partial \psi / \partial t) / (2\pi R)|`.
 * **Isolated current-diffusion scaling**:
   ``numerics['current_diffusion_time_reduction_factor']`` scales only the

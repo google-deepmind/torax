@@ -101,13 +101,15 @@ the slowing down time itself.
 
 Ohmic power
 ===========
-The Ohmic power density, :math:`P_\mathrm{ohm}`, arising from collisional Joule
-dissipation of the Ohmic current, is calculated as:
+The Ohmic power density, :math:`P_\mathrm{ohm}`, arising from the work done by
+the inductive electric field on the total parallel plasma current, is
+calculated as:
 
 .. math::
 
   P_\mathrm{ohm} =
-   \frac{\sigma_{\parallel} \langle \mathbf{E} \cdot \mathbf{B} \rangle^2}
+   \frac{\langle \mathbf{E} \cdot \mathbf{B} \rangle
+         \langle \mathbf{j} \cdot \mathbf{B} \rangle}
    {\langle B^2 \rangle}, \qquad
   \langle \mathbf{E} \cdot \mathbf{B} \rangle =
    \frac{F g_3}{2\pi} \left(
@@ -115,9 +117,10 @@ dissipation of the Ohmic current, is calculated as:
    - \frac{\hat{\rho}\dot{\Phi}_b}{2\Phi_b}\frac{\partial \psi}{\partial \hat{\rho}}
    \right)
 
-where :math:`\sigma_{\parallel}` is the neoclassical parallel conductivity,
-:math:`\langle B^2 \rangle` is the flux-surface-averaged magnetic field squared
-(``gm5``), and
+where :math:`\langle \mathbf{j} \cdot \mathbf{B} \rangle = B_0
+j_{\parallel,\mathrm{total}}` is the total flux-surface-averaged parallel
+current density, :math:`\langle B^2 \rangle` is the flux-surface-averaged
+magnetic field squared (``gm5``), and
 :math:`\frac{\partial \psi}{\partial t}` is calculated according to the
 :math:`\psi` equation in the :ref:`equations`. :math:`P_\mathrm{ohm}` is then
 included as a source term in the electron heat transport equation.
@@ -132,22 +135,30 @@ two time derivatives differ by the grid-motion term
 \hat{\rho}}` subtracted above (see e.g. Pereverzev & Yushmanov, ASTRA Report
 IPP 5/98, 2002, Eqs. 27 and 44).
 
-This is the Joule dissipation of the Ohmic (inductive) current
-:math:`\mathbf{j}_\mathrm{ohm}`, defined by the flux-surface-averaged parallel
-Ohm's law :math:`\langle \mathbf{j}_\mathrm{ohm} \cdot \mathbf{B} \rangle =
-\sigma_{\parallel} \langle \mathbf{E} \cdot \mathbf{B} \rangle`
-(|hinton1976|). :math:`\mathbf{j}_\mathrm{ohm}` is field-aligned
-and divergence-free, :math:`\mathbf{j}_\mathrm{ohm} = K \mathbf{B}` with
-:math:`0 = \nabla \cdot (K \mathbf{B}) = \mathbf{B} \cdot \nabla K`, so
-:math:`K` is constant on a flux surface. Then
-:math:`P_\mathrm{ohm} = \langle \mathbf{E} \cdot \mathbf{j}_\mathrm{ohm}
-\rangle = K \langle \mathbf{E} \cdot \mathbf{B} \rangle` with
-:math:`K = \langle \mathbf{j}_\mathrm{ohm} \cdot \mathbf{B} \rangle /
-\langle B^2 \rangle`, which gives the expression above and
-:math:`P_\mathrm{ohm} \geq 0`. It excludes the power
-:math:`\langle \mathbf{E} \cdot \mathbf{j}_\mathrm{ni} \rangle`
-exchanged between the non-inductive current and the poloidal field, which is
-not collisional heating of the thermal electrons.
+By the flux-surface-averaged parallel Ohm's law (|hinton1976|),
+:math:`\langle \mathbf{j} \cdot \mathbf{B} \rangle = \sigma_{\parallel}
+\langle \mathbf{E} \cdot \mathbf{B} \rangle +
+\langle \mathbf{j}_\mathrm{ni} \cdot \mathbf{B} \rangle`, where
+:math:`\mathbf{j}_\mathrm{ni}` is the non-inductive current (bootstrap plus
+external current drive). For a field-aligned divergence-free parallel current
+:math:`\mathbf{j}_\parallel = K \mathbf{B}` with :math:`K = \langle \mathbf{j}
+\cdot \mathbf{B} \rangle / \langle B^2 \rangle` constant on a flux surface,
+
+.. math::
+
+  P_\mathrm{ohm} = \langle \mathbf{E} \cdot \mathbf{j}_\parallel \rangle =
+   \frac{\sigma_{\parallel} \langle \mathbf{E} \cdot \mathbf{B} \rangle^2}
+   {\langle B^2 \rangle}
+   + \frac{\langle \mathbf{E} \cdot \mathbf{B} \rangle
+           \langle \mathbf{j}_\mathrm{ni} \cdot \mathbf{B} \rangle}
+   {\langle B^2 \rangle}.
+
+The first term is the non-negative collisional Joule dissipation
+:math:`\langle \mathbf{E} \cdot \mathbf{j}_\mathrm{ohm} \rangle \geq 0`, while
+the cross term :math:`\langle \mathbf{E} \cdot \mathbf{j}_\mathrm{ni} \rangle`
+represents reversible power exchange between thermal and poloidal magnetic
+energy and can either heat or cool the plasma (for example, when non-inductive
+current drive opposes the inductive electric field).
 
 Auxiliary Heating and Current Drive
 ===================================
