@@ -1206,6 +1206,25 @@ def make_post_processed_outputs(
   j_parallel_ohmic = (
       j_parallel_total - j_parallel_external - j_parallel_bootstrap
   )
+  sawtooth_outputs = (
+      sim_state.mhd_outputs.sawtooth
+      if sim_state.mhd_outputs is not None
+      else None
+  )
+  psi_diffusion_multiplier = (
+      sawtooth_outputs.psi_diffusivity_multiplier_face
+      if sawtooth_outputs is not None
+      else None
+  )
+  if psi_diffusion_multiplier is not None:
+    j_parallel_ohmic = (
+        j_parallel_ohmic
+        - psi_calculations.calculate_j_parallel_anomalous_psi_diffusion(
+            psi=sim_state.core_profiles.poloidal_flux.psi,
+            geo=sim_state.geometry,
+            psi_diffusivity_multiplier_face=psi_diffusion_multiplier,
+        )
+    )
 
   # Toroidal current densities
   # j_toroidal_total is toroidal by default (see

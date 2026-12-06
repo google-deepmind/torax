@@ -71,13 +71,29 @@ class CoreProfiles(solver_profiles.SolverProfiles):
       population of fast ions.
     conductivity: Values returned by a conductivity model.
     poloidal_velocity: Neoclassical poloidal velocity [m/s].
-    psidot: Time derivative of poloidal flux (loop voltage) [V].
+    psidot: Time derivative of poloidal flux (inductive loop voltage) [V].
+    psidot_collisional: Optional collisional loop voltage [V] computed without
+      anomalous psi-diffusion (`sigma_neo * E_coll = j_tot - j_ni`). `None`
+      unless `anomalous_psi_diffusion` continuous sawteeth are active with
+      `evolve_current=True`, in which case `effective_psidot_collisional`
+      returns `psidot_collisional` while `psidot` retains the PDE inductive
+      `dpsi/dt`.
   """
 
   fast_ions: tuple[fast_ion_lib.FastIon, ...]
   conductivity: Conductivity
   poloidal_velocity: cell_variable.CellVariable
   psidot: cell_variable.CellVariable
+  psidot_collisional: cell_variable.CellVariable | None = None
+
+  @property
+  def effective_psidot_collisional(self) -> cell_variable.CellVariable:
+    """Loop voltage corresponding to the collisional parallel electric field."""
+    return (
+        self.psidot
+        if self.psidot_collisional is None
+        else self.psidot_collisional
+    )
 
   @functools.cached_property
   def v_loop_lcfs(self) -> array_typing.FloatScalar:

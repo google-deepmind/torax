@@ -51,8 +51,8 @@ class SimpleTrigger(trigger_base.TriggerModel):
         radius of q=1 surface (set to 0.0 if no surface exists))
     """
     # Extract necessary parameters
-    sawtooth_params = runtime_params.mhd.sawtooth
-    assert isinstance(sawtooth_params, sawtooth_runtime_params.RuntimeParams)
+    sawtooth_params = runtime_params.mhd.discrete_sawtooth
+    assert sawtooth_params is not None
     assert isinstance(sawtooth_params.trigger_params, RuntimeParams)
     minimum_radius = sawtooth_params.trigger_params.minimum_radius
     s_critical = sawtooth_params.trigger_params.s_critical

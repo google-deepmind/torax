@@ -98,7 +98,7 @@ class SimulationStepFn:
         which may change from time step to time step or simulation run to run.
     """
     self._solver = solver
-    if self._solver.models.mhd_models.sawtooth_models is not None:
+    if self._solver.models.mhd_models.discrete_sawtooth_models is not None:
       self._sawtooth_solver = sawtooth_solver_lib.SawtoothSolver(
           models=self._solver.models,
       )
@@ -436,10 +436,10 @@ class SimulationStepFn:
       post_processing.PostProcessedOutputs,
   ]:
     """Performs a simulation step if a sawtooth crash is triggered."""
-    sawtooth_params = runtime_params_t.mhd.sawtooth
-    # Sawtooth params should always be provided if a sawtooth model is
-    # provided.
-    assert sawtooth_params is not None, 'Sawtooth params are None'
+    sawtooth_params = runtime_params_t.mhd.discrete_sawtooth
+    # Discrete sawtooth params are always provided if a discrete sawtooth
+    # solver is active.
+    assert sawtooth_params is not None
 
     def _sawtooth_step_fn():
       assert self._sawtooth_solver is not None

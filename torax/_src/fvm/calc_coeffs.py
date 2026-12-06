@@ -238,14 +238,31 @@ def _calc_coeffs_full(
   toc_dens_el = jnp.ones_like(geo.vpr)
   tic_dens_el = geo.vpr
 
-  # Transport coefficients for the psi equation don't come from models
+  # Poloidal flux diffusion coefficient (scaled by anomalous psi diffusion).
   d_face_psi = geo.g2g3_over_rhon_face
+  sawtooth_outputs = (
+      evaluated_state.mhd_outputs.sawtooth
+      if evaluated_state.mhd_outputs is not None
+      else None
+  )
+  psi_diffusivity_multiplier_face = (
+      sawtooth_outputs.psi_diffusivity_multiplier_face
+      if sawtooth_outputs is not None
+      else None
+  )
+  if psi_diffusivity_multiplier_face is not None:
+    d_face_psi = d_face_psi * psi_diffusivity_multiplier_face
   v_face_psi = jnp.zeros_like(d_face_psi)
 
   # Physical transport excludes Pereverzev-Corrigan stabilization terms.
-  physical_transport = transport_coeffs_lib.sum_transport_coeffs(
+  physical_coeffs = [
       transport_coefficients.turbulent.total,
       transport_coefficients.neoclassical,
+  ]
+  if transport_coefficients.mhd is not None:
+    physical_coeffs.append(transport_coefficients.mhd)
+  physical_transport = transport_coeffs_lib.sum_transport_coeffs(
+      *physical_coeffs
   )
 
   # Convert to "full" coefficients, i.e. the entire coefficient preceding the
