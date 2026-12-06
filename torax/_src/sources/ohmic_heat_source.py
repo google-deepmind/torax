@@ -18,11 +18,13 @@
 
 import dataclasses
 from typing import Annotated, ClassVar, Literal
+
 import jax.numpy as jnp
 from torax._src import array_typing
 from torax._src.config import runtime_params as runtime_params_lib
 from torax._src.core_profiles import core_profiles as core_profiles_lib
 from torax._src.geometry import geometry
+from torax._src.physics import psi_calculations
 from torax._src.sources import base
 from torax._src.sources import core_sources
 from torax._src.sources import source as source_lib
@@ -34,12 +36,13 @@ from torax._src.torax_pydantic import torax_pydantic
 class OhmicHeatSource(source_lib.SourceUsingCoreProfiles):
   """Ohmic heat source for electron heat equation.
 
-  P_ohm = sigma * <E . B>^2 / <B^2>, the flux-surface-averaged collisional
-  Joule dissipation of the Ohmic (inductive) current. sigma and <E . B> are
-  those of the flux-surface-averaged parallel Ohm's law
-  <j . B> = sigma * <E . B> + <j_ni . B> solved in the psi equation; see e.g.
-  Hinton & Hazeltine, Rev. Mod. Phys. 48, 239 (1976) and Pereverzev &
-  Yushmanov, ASTRA Report IPP 5/98 (2002), Eq. (44).
+  P_ohm = <E . B> <j . B> / <B^2>, the flux-surface-averaged Ohmic power
+  density <E . j_parallel> using the total parallel current
+  <j . B> = sigma * <E . B> + <j_ni . B> from the parallel Ohm's law solved in
+  the psi equation. This includes both the collisional Joule dissipation
+  sigma * <E . B>^2 / <B^2> and the non-inductive cross term
+  <E . B> <j_ni . B> / <B^2>; see e.g. Hinton & Hazeltine, Rev. Mod. Phys. 48,
+  239 (1976) and Pereverzev & Yushmanov, ASTRA Report IPP 5/98 (2002), Eq. (44).
   """
 
   SOURCE_ID: ClassVar[str] = 'ohmic'
@@ -61,7 +64,7 @@ class OhmicHeatSource(source_lib.SourceUsingCoreProfiles):
     Does not modify source_state; returns it unchanged.
 
     Args:
-      runtime_params: Runtime parameters (unused).
+      runtime_params: Runtime parameters.
       geo: Geometry of the torus.
       core_profiles: Core plasma profiles.
       source_state: Source state carried over from the previous timestep. Unused
@@ -74,10 +77,10 @@ class OhmicHeatSource(source_lib.SourceUsingCoreProfiles):
         - SourceOutput, with the power_density_e profile populated.
         - SourceState for this source.
     """
-    del runtime_params
-    # Joule dissipation of the Ohmic current, P_ohm = sigma <E.B>^2 / <B^2>,
-    # with <E.B> from dpsi/dt at fixed toroidal flux (psidot is at fixed
-    # rho_norm). See the "Ohmic power" section of docs/physics_models.rst.
+    # Flux-surface-averaged Ohmic power P_ohm = <E.B> <j.B> / <B^2>, with
+    # <E.B> from dpsi/dt at fixed toroidal flux (psidot is at fixed rho_norm)
+    # and <j.B> = B_0 * j_parallel_total including non-inductive current.
+    # See the "Ohmic power" section of docs/physics_models/sources.rst.
     psidot_fixed_phi = (
         core_profiles.psidot.value
         - geo.rho_norm
@@ -86,7 +89,13 @@ class OhmicHeatSource(source_lib.SourceUsingCoreProfiles):
         * core_profiles.poloidal_flux.psi.grad()
     )
     E_dot_B = geo.F * geo.g3 / (2.0 * jnp.pi) * psidot_fixed_phi
-    P_ohm = core_profiles.conductivity.sigma * E_dot_B**2 / geo.gm5
+    j_parallel_total = psi_calculations.j_toroidal_to_j_parallel(
+        core_profiles.poloidal_flux.j_toroidal_total,
+        geo,
+        runtime_params.numerics.min_rho_norm,
+    )
+    j_dot_B = j_parallel_total * geo.B_0
+    P_ohm = E_dot_B * j_dot_B / geo.gm5
     return core_sources.SourceOutput(power_density_e=P_ohm), source_state
 
 
