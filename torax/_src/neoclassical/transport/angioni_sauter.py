@@ -278,10 +278,13 @@ def _calculate_angioni_sauter_transport(
   pi = core_profiles.pressure_thermal_i.face_value()
   Rpe = pe / (pe + pi)
   alpha = -Kmn_i[:, 0, 1]
-  # <E_parallel * B> / <B^2> (Angioni & Sauter, 2000, Section V).
+  # <E_parallel * B> / <B^2> (Angioni & Sauter, 2000, Section V). Uses the
+  # collisional parallel electric field (`effective_psidot_collisional`) so the
+  # Ware pinch uses `E_coll = eta_neo * (j - j_ni)` without transient reversals
+  # during `anomalous_psi_diffusion` continuous sawteeth.
   E_parallel_B_over_B2 = (
       geometry.F_face
-      * core_profiles.psidot.face_value()
+      * core_profiles.effective_psidot_collisional.face_value()
       * geometry.g3_face
       / (2 * jnp.pi * geometry.gm5_face)
   )

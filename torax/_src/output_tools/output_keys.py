@@ -174,6 +174,11 @@ TURBULENT_TRANSPORT: Final[OutputKey] = OutputKey(
     units=Units.NOT_APPLICABLE,
     grid_type=GridType.NOT_APPLICABLE,
 )
+SAWTOOTH: Final[OutputKey] = OutputKey(
+    "sawtooth",
+    units=Units.NOT_APPLICABLE,
+    grid_type=GridType.NOT_APPLICABLE,
+)
 CORE: Final[OutputKey] = OutputKey(
     "core", units=Units.NOT_APPLICABLE, grid_type=GridType.NOT_APPLICABLE
 )
@@ -533,6 +538,41 @@ CHI_GYROBOHM_I: Final[OutputKey] = OutputKey(
     "chi_gyrobohm_i",
     units=Units.SQUARE_METER_PER_SECOND,
     grid_type=GridType.FACE,
+)
+CHI_SAWTOOTH_I: Final[OutputKey] = OutputKey(
+    "chi_sawtooth_i",
+    units=Units.SQUARE_METER_PER_SECOND,
+    grid_type=GridType.FACE,
+)
+CHI_SAWTOOTH_E: Final[OutputKey] = OutputKey(
+    "chi_sawtooth_e",
+    units=Units.SQUARE_METER_PER_SECOND,
+    grid_type=GridType.FACE,
+)
+D_SAWTOOTH_E: Final[OutputKey] = OutputKey(
+    "D_sawtooth_e",
+    units=Units.SQUARE_METER_PER_SECOND,
+    grid_type=GridType.FACE,
+)
+SIGMA_MULTIPLIER: Final[OutputKey] = OutputKey(
+    "sigma_multiplier",
+    units=Units.DIMENSIONLESS,
+    grid_type=GridType.CELL_PLUS_BOUNDARIES,
+)
+PSI_DIFFUSIVITY_MULTIPLIER: Final[OutputKey] = OutputKey(
+    "psi_diffusivity_multiplier",
+    units=Units.DIMENSIONLESS,
+    grid_type=GridType.FACE,
+)
+J_PARALLEL_ANOMALOUS_PSI_DIFFUSION: Final[OutputKey] = OutputKey(
+    "j_parallel_anomalous_psi_diffusion",
+    units=Units.AMPERE_PER_SQUARE_METER,
+    grid_type=GridType.CELL,
+)
+J_TOROIDAL_ANOMALOUS_PSI_DIFFUSION: Final[OutputKey] = OutputKey(
+    "j_toroidal_anomalous_psi_diffusion",
+    units=Units.AMPERE_PER_SQUARE_METER,
+    grid_type=GridType.CELL,
 )
 
 # ---------------------------------------------------------------------------

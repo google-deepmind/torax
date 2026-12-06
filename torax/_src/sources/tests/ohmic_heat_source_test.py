@@ -48,7 +48,7 @@ class OhmicHeatSourceTest(test_lib.SingleProfileSourceTestCase):
 
     core_profiles = mock.Mock()
     core_profiles.poloidal_flux.psi.grad.return_value = jnp.ones(n_rho)
-    core_profiles.psidot = mock.Mock(value=psidot)
+    core_profiles.effective_psidot_collisional = mock.Mock(value=psidot)
     conductivity = mock.Mock()
     conductivity.sigma = jnp.full((n_rho,), 1e6)
     core_profiles.conductivity = conductivity
@@ -86,7 +86,7 @@ class OhmicHeatSourceTest(test_lib.SingleProfileSourceTestCase):
 
     core_profiles = mock.Mock()
     core_profiles.poloidal_flux.psi.grad.return_value = psi_grad
-    core_profiles.psidot = mock.Mock(value=psidot)
+    core_profiles.effective_psidot_collisional = mock.Mock(value=psidot)
     conductivity = mock.Mock()
     conductivity.sigma = jnp.full((n_rho,), 1e6)
     core_profiles.conductivity = conductivity
@@ -148,7 +148,7 @@ class OhmicHeatSourceTest(test_lib.SingleProfileSourceTestCase):
 
     core_profiles = mock.Mock()
     core_profiles.poloidal_flux.psi = psi
-    core_profiles.psidot = psidot
+    core_profiles.effective_psidot_collisional = psidot
     conductivity = mock.Mock()
     conductivity.sigma = sigma
     core_profiles.conductivity = conductivity
