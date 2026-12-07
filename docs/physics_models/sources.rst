@@ -101,14 +101,26 @@ the slowing down time itself.
 
 Ohmic power
 ===========
-The Ohmic power density, :math:`P_\mathrm{ohm}`, arising from collisional Joule
-dissipation of the Ohmic current, is calculated as:
+The Ohmic power density, :math:`P_\mathrm{ohm}`, representing the total
+electromagnetic work :math:`\langle \mathbf{E} \cdot \mathbf{j}_\mathrm{tot}
+\rangle` done on the parallel plasma current by the inductive electric field,
+is calculated as:
 
 .. math::
 
   P_\mathrm{ohm} =
-   \frac{\sigma_{\parallel} \langle \mathbf{E} \cdot \mathbf{B} \rangle^2}
-   {\langle B^2 \rangle}, \qquad
+   \frac{\langle \mathbf{E} \cdot \mathbf{B} \rangle
+         \langle \mathbf{j}_\mathrm{tot} \cdot \mathbf{B} \rangle}
+        {\langle B^2 \rangle}
+   = \frac{\sigma_{\parallel} \langle \mathbf{E} \cdot \mathbf{B} \rangle^2
+           + \langle \mathbf{E} \cdot \mathbf{B} \rangle
+             \langle \mathbf{j}_\mathrm{ni} \cdot \mathbf{B} \rangle}
+          {\langle B^2 \rangle},
+
+with the inductive parallel electric field
+
+.. math::
+
   \langle \mathbf{E} \cdot \mathbf{B} \rangle =
    \frac{F g_3}{2\pi} \left(
    \frac{\partial \psi}{\partial t}
@@ -116,6 +128,9 @@ dissipation of the Ohmic current, is calculated as:
    \right)
 
 where :math:`\sigma_{\parallel}` is the neoclassical parallel conductivity,
+:math:`\langle \mathbf{j}_\mathrm{ni} \cdot \mathbf{B} \rangle = B_0
+j_{\parallel,\mathrm{ni}}` is the total non-inductive parallel current
+(bootstrap plus external current drive),
 :math:`\langle B^2 \rangle` is the flux-surface-averaged magnetic field squared
 (``gm5``), and
 :math:`\frac{\partial \psi}{\partial t}` is calculated according to the
@@ -129,25 +144,37 @@ fixed toroidal flux :math:`\Phi`, whereas the :math:`\psi` equation evolves
 moves to a different :math:`\Phi` when :math:`\Phi_b` changes in time, and the
 two time derivatives differ by the grid-motion term
 :math:`\frac{\hat{\rho}\dot{\Phi}_b}{2\Phi_b}\frac{\partial \psi}{\partial
-\hat{\rho}}` subtracted above (see e.g. Pereverzev & Yushmanov, ASTRA Report
-IPP 5/98, 2002, Eqs. 27 and 44).
+\hat{\rho}}` subtracted above (see e.g. |pereverzev2002|, Eqs. 27 and 44).
 
-This is the Joule dissipation of the Ohmic (inductive) current
-:math:`\mathbf{j}_\mathrm{ohm}`, defined by the flux-surface-averaged parallel
-Ohm's law :math:`\langle \mathbf{j}_\mathrm{ohm} \cdot \mathbf{B} \rangle =
-\sigma_{\parallel} \langle \mathbf{E} \cdot \mathbf{B} \rangle`
-(|hinton1976|). :math:`\mathbf{j}_\mathrm{ohm}` is field-aligned
-and divergence-free, :math:`\mathbf{j}_\mathrm{ohm} = K \mathbf{B}` with
-:math:`0 = \nabla \cdot (K \mathbf{B}) = \mathbf{B} \cdot \nabla K`, so
-:math:`K` is constant on a flux surface. Then
-:math:`P_\mathrm{ohm} = \langle \mathbf{E} \cdot \mathbf{j}_\mathrm{ohm}
-\rangle = K \langle \mathbf{E} \cdot \mathbf{B} \rangle` with
-:math:`K = \langle \mathbf{j}_\mathrm{ohm} \cdot \mathbf{B} \rangle /
-\langle B^2 \rangle`, which gives the expression above and
-:math:`P_\mathrm{ohm} \geq 0`. It excludes the power
-:math:`\langle \mathbf{E} \cdot \mathbf{j}_\mathrm{ni} \rangle`
-exchanged between the non-inductive current and the poloidal field, which is
-not collisional heating of the thermal electrons.
+From Poynting's theorem and the flux-surface-averaged parallel Ohm's law
+:math:`\langle \mathbf{j}_\mathrm{tot} \cdot \mathbf{B} \rangle =
+\sigma_{\parallel} \langle \mathbf{E} \cdot \mathbf{B} \rangle +
+\langle \mathbf{j}_\mathrm{ni} \cdot \mathbf{B} \rangle` (|hinton1976|),
+the total electromagnetic work decomposes into the non-negative collisional
+Joule dissipation
+:math:`\sigma_{\parallel} \langle \mathbf{E} \cdot \mathbf{B} \rangle^2 /
+\langle B^2 \rangle` plus the signed non-inductive cross term
+:math:`\langle \mathbf{E} \cdot \mathbf{B} \rangle
+\langle \mathbf{j}_\mathrm{ni} \cdot \mathbf{B} \rangle / \langle B^2 \rangle`.
+When external or bootstrap current is co-aligned with a positive inductive
+electric field, the cross term adds extra heating; during non-inductive current
+overdrive (:math:`\langle \mathbf{E} \cdot \mathbf{B} \rangle` opposing
+:math:`\langle \mathbf{j}_\mathrm{ni} \cdot \mathbf{B} \rangle`),
+:math:`P_\mathrm{ohm}` can be locally or globally negative, representing
+wave/beam power converted into poloidal magnetic field energy rather than
+thermal electron heating (|fisch1985|). Under the standard parallel Ohm's law,
+:math:`P_\mathrm{ohm}` is bounded below by
+:math:`-\langle \mathbf{j}_\mathrm{ni} \cdot \mathbf{B} \rangle^2 /
+(4 \sigma_{\parallel} \langle B^2 \rangle)` (strictly :math:`\geq 0` when
+:math:`j_{\parallel,\mathrm{ni}} = 0`).
+
+When the continuous sawtooth ``anomalous_psi_diffusion`` closure is active,
+:math:`\langle \mathbf{j}_\mathrm{tot} \cdot \mathbf{B} \rangle` is
+reconstructed from the unscaled (:math:`M = 1`) poloidal-flux diffusion
+operator and the exact :math:`M = 1` lower bound above is enforced so
+transient negative inductive electric fields from anomalous core poloidal-flux
+diffusion cannot drive unphysical cooling collapse in cold :math:`q < 1`
+layers.
 
 Auxiliary Heating and Current Drive
 ===================================

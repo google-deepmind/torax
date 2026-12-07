@@ -83,6 +83,7 @@ PLOT_CONFIG = plotruns_lib.FigureProperties(
             attrs=(
                 'j_toroidal_total',
                 'j_toroidal_ohmic',
+                'j_toroidal_anomalous_psi_diffusion',
                 'j_toroidal_bootstrap',
                 'j_toroidal_generic_current',
                 'j_toroidal_ecrh',
@@ -91,6 +92,7 @@ PLOT_CONFIG = plotruns_lib.FigureProperties(
             labels=(
                 r'$j_\mathrm{tot}$',
                 r'$j_\mathrm{ohm}$',
+                r'$j_\mathrm{\psi-diff}$',
                 r'$j_\mathrm{bs}$',
                 r'$j_\mathrm{generic}$',
                 r'$j_\mathrm{ecrh}$',

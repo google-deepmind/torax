@@ -49,6 +49,8 @@ class OhmicHeatSourceTest(test_lib.SingleProfileSourceTestCase):
     core_profiles = mock.Mock()
     core_profiles.poloidal_flux.psi.grad.return_value = jnp.ones(n_rho)
     core_profiles.psidot = mock.Mock(value=psidot)
+    core_profiles.psidot_from_ampere_law = None
+    core_profiles.j_parallel_non_inductive = None
     conductivity = mock.Mock()
     conductivity.sigma = jnp.full((n_rho,), 1e6)
     core_profiles.conductivity = conductivity
@@ -87,6 +89,8 @@ class OhmicHeatSourceTest(test_lib.SingleProfileSourceTestCase):
     core_profiles = mock.Mock()
     core_profiles.poloidal_flux.psi.grad.return_value = psi_grad
     core_profiles.psidot = mock.Mock(value=psidot)
+    core_profiles.psidot_from_ampere_law = None
+    core_profiles.j_parallel_non_inductive = None
     conductivity = mock.Mock()
     conductivity.sigma = jnp.full((n_rho,), 1e6)
     core_profiles.conductivity = conductivity
@@ -149,6 +153,8 @@ class OhmicHeatSourceTest(test_lib.SingleProfileSourceTestCase):
     core_profiles = mock.Mock()
     core_profiles.poloidal_flux.psi = psi
     core_profiles.psidot = psidot
+    core_profiles.psidot_from_ampere_law = None
+    core_profiles.j_parallel_non_inductive = None
     conductivity = mock.Mock()
     conductivity.sigma = sigma
     core_profiles.conductivity = conductivity
@@ -166,6 +172,161 @@ class OhmicHeatSourceTest(test_lib.SingleProfileSourceTestCase):
     )
     np.testing.assert_allclose(
         np.asarray(output.power_density_e), large_aspect_ratio_pohm, rtol=3e-4
+    )
+
+  def _make_mock_geo_and_cp(
+      self,
+      *,
+      psidot_val: float,
+      j_ni_val: float,
+      psidot_ampere_val: float | None = None,
+      ip_sign: float = 1.0,
+      b0_sign: float = 1.0,
+      n_rho: int = 6,
+  ):
+    geo = mock.Mock(
+        rho_norm=jnp.linspace(0.1, 0.9, n_rho),
+        Phi_b=jnp.asarray(4.0 * b0_sign),
+        F=jnp.full((n_rho,), 15.0 * b0_sign),
+        g3=jnp.full((n_rho,), 0.04),
+        gm5=jnp.full((n_rho,), 9.0),
+        B_0=jnp.asarray(3.0 * b0_sign),
+    )
+    core_profiles = mock.Mock()
+    core_profiles.poloidal_flux.psi.grad.return_value = jnp.full(
+        (n_rho,), 2.0 * ip_sign
+    )
+    core_profiles.psidot = mock.Mock(
+        value=jnp.full((n_rho,), psidot_val * ip_sign)
+    )
+    if psidot_ampere_val is None:
+      core_profiles.psidot_from_ampere_law = None
+    else:
+      core_profiles.psidot_from_ampere_law = mock.Mock(
+          value=jnp.full((n_rho,), psidot_ampere_val * ip_sign)
+      )
+    core_profiles.j_parallel_non_inductive = jnp.full(
+        (n_rho,), j_ni_val * ip_sign
+    )
+    core_profiles.conductivity = mock.Mock(sigma=jnp.full((n_rho,), 1e6))
+    return geo, core_profiles
+
+  def _eval_ohmic(
+      self,
+      geo: mock.Mock,
+      core_profiles: mock.Mock,
+      *,
+      phi_b_dot: float = 0.0,
+  ) -> np.ndarray:
+    output, _ = ohmic_heat_source.OhmicHeatSource()._get_model_value(
+        runtime_params=mock.ANY,
+        geo=geo,
+        core_profiles=core_profiles,
+        source_state=source_state_lib.SourceState(),
+        phi_b_dot=jnp.asarray(phi_b_dot),
+    )
+    assert output.power_density_e is not None
+    return np.asarray(output.power_density_e)
+
+  @parameterized.named_parameters(
+      dict(
+          testcase_name='co_assisted',
+          psidot_val=1.0,
+          j_ni_val=2e5,
+          expected_sign=1.0,
+      ),
+      dict(
+          testcase_name='overdrive_negative',
+          psidot_val=-0.2,
+          j_ni_val=2e6,
+          expected_sign=-1.0,
+      ),
+      dict(
+          testcase_name='zero_loop_voltage',
+          psidot_val=0.0,
+          j_ni_val=2e6,
+          expected_sign=0.0,
+      ),
+  )
+  def test_ohmic_power_includes_non_inductive_cross_term(
+      self, psidot_val: float, j_ni_val: float, expected_sign: float
+  ):
+    geo, cp = self._make_mock_geo_and_cp(
+        psidot_val=psidot_val, j_ni_val=j_ni_val
+    )
+    p_ohm = self._eval_ohmic(geo, cp)
+    e_dot_b = geo.F * geo.g3 / (2.0 * jnp.pi) * cp.psidot.value
+    expected = (
+        e_dot_b
+        * (
+            cp.conductivity.sigma * e_dot_b
+            + cp.j_parallel_non_inductive * geo.B_0
+        )
+        / geo.gm5
+    )
+    np.testing.assert_allclose(p_ohm, expected, rtol=1e-6, atol=1e-12)
+    np.testing.assert_array_equal(np.sign(p_ohm), expected_sign)
+
+  @parameterized.product(
+      signs=[(-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)],
+      psidot_ampere_val=[None, 1.5],
+  )
+  def test_ohmic_power_invariant_under_ip_and_b0_sign_flips(
+      self,
+      signs: tuple[float, float],
+      psidot_ampere_val: float | None,
+  ):
+    ip_sign, b0_sign = signs
+    ref_geo, ref_cp = self._make_mock_geo_and_cp(
+        psidot_val=0.8, j_ni_val=5e5, psidot_ampere_val=psidot_ampere_val
+    )
+    geo, cp = self._make_mock_geo_and_cp(
+        psidot_val=0.8,
+        j_ni_val=5e5,
+        psidot_ampere_val=psidot_ampere_val,
+        ip_sign=ip_sign,
+        b0_sign=b0_sign,
+    )
+    np.testing.assert_allclose(
+        self._eval_ohmic(geo, cp, phi_b_dot=0.5 * b0_sign),
+        self._eval_ohmic(ref_geo, ref_cp, phi_b_dot=0.5),
+        rtol=1e-6,
+        atol=1e-12,
+    )
+
+  def test_ohmic_power_uses_ampere_psidot_for_j_tot(self):
+    geo, cp = self._make_mock_geo_and_cp(
+        psidot_val=0.5, j_ni_val=4e5, psidot_ampere_val=2.0
+    )
+    e_dot_b = geo.F * geo.g3 / (2.0 * jnp.pi) * 0.5
+    e_ampere_dot_b = geo.F * geo.g3 / (2.0 * jnp.pi) * 2.0
+    expected = (
+        e_dot_b
+        * (
+            cp.conductivity.sigma * e_ampere_dot_b
+            + cp.j_parallel_non_inductive * geo.B_0
+        )
+        / geo.gm5
+    )
+    np.testing.assert_allclose(
+        self._eval_ohmic(geo, cp), expected, rtol=1e-6, atol=1e-12
+    )
+
+  @parameterized.named_parameters(
+      dict(testcase_name='pure_ohmic_zero_floor', j_ni_val=0.0),
+      dict(testcase_name='non_inductive_negative_floor', j_ni_val=4e5),
+  )
+  def test_ohmic_power_clamps_anomalous_psi_diffusion_to_m1_floor(
+      self, j_ni_val: float
+  ):
+    geo, cp = self._make_mock_geo_and_cp(
+        psidot_val=-5.0, j_ni_val=j_ni_val, psidot_ampere_val=2.0
+    )
+    expected = -((cp.j_parallel_non_inductive * geo.B_0) ** 2) / (
+        4.0 * cp.conductivity.sigma * geo.gm5
+    )
+    np.testing.assert_allclose(
+        self._eval_ohmic(geo, cp), expected, rtol=1e-6, atol=1e-12
     )
 
 

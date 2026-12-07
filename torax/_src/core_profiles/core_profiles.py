@@ -71,13 +71,28 @@ class CoreProfiles(solver_profiles.SolverProfiles):
       population of fast ions.
     conductivity: Values returned by a conductivity model.
     poloidal_velocity: Neoclassical poloidal velocity [m/s].
-    psidot: Time derivative of poloidal flux (loop voltage) [V].
+    psidot: Time derivative of poloidal flux (inductive loop voltage) [V].
+    psidot_from_ampere_law: Optional loop voltage [V] evaluated with the
+      unscaled (`M = 1`) poloidal-flux diffusion operator so that `sigma * <E.B>
+      + <j_ni.B>` recovers the true total current `<j_tot.B>` according to
+      Ampère's law (`curl B = mu_0 j_tot`) in the exact same discrete metric as
+      `psidot`. Left `None` when `d_face_psi` is unscaled (`M = 1`), where
+      `psidot` itself gives both the inductive electric field and Ampère-law
+      `<j_tot.B>`; populated when `M != 1` (e.g., under
+      `anomalous_psi_diffusion` continuous sawteeth with `evolve_current=True`)
+      to disambiguate the `psidot` used to compute `<j_tot.B>` from the `psidot`
+      used for the inductive electric field.
+    j_parallel_non_inductive: Optional total non-inductive parallel current
+      density `<j_ni.B> / B_0` [A/m^2] on the cell grid (bootstrap plus external
+      current drive sources).
   """
 
   fast_ions: tuple[fast_ion_lib.FastIon, ...]
   conductivity: Conductivity
   poloidal_velocity: cell_variable.CellVariable
   psidot: cell_variable.CellVariable
+  psidot_from_ampere_law: cell_variable.CellVariable | None = None
+  j_parallel_non_inductive: array_typing.FloatVectorCell | None = None
 
   @functools.cached_property
   def v_loop_lcfs(self) -> array_typing.FloatScalar:

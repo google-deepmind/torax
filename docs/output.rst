@@ -292,7 +292,11 @@ toroidal (``j_toroidal_*``) current densities:
   [:math:`A/m^2`].
 
 ``j_parallel_ohmic`` (time, rho_cell_norm)
-  Parallel Ohmic current density [:math:`A/m^2`].
+  Parallel Ohmic current density [:math:`A/m^2`]. When continuous sawteeth are
+  active in ``anomalous_psi_diffusion`` mode, the effective current density
+  ``auxiliary/sawtooth/j_parallel_anomalous_psi_diffusion`` is excluded so
+  :math:`j_{\parallel,\text{ohmic}} + j_{\parallel,\text{non\_inductive}} + j_{\parallel,\text{anomalous\_psi\_diffusion}} = j_{\parallel,\text{total}}`
+  (IMAS ``profiles_1d.j_ohmic`` exports ``-j_parallel_ohmic``).
 
 ``j_parallel_total`` (time, rho_cell_norm)
   Total parallel current density
@@ -322,7 +326,10 @@ toroidal (``j_toroidal_*``) current densities:
   [:math:`A/m^2`].
 
 ``j_toroidal_ohmic`` (time, rho_cell_norm)
-  Toroidal ohmic current density [:math:`A/m^2`].
+  Toroidal ohmic current density [:math:`A/m^2`]. When continuous sawteeth are
+  active in ``anomalous_psi_diffusion`` mode,
+  ``auxiliary/sawtooth/j_toroidal_anomalous_psi_diffusion`` is excluded
+  (consistent with ``j_parallel_ohmic``).
 
 ``j_toroidal_total`` (time, rho_norm)
   Total toroidal current density
@@ -408,7 +415,11 @@ toroidal (``j_toroidal_*``) current densities:
   output if ``nbi`` source is active.
 
 ``p_ohmic_e`` (time, rho_cell_norm)
-  Ohmic heating power density [:math:`W/m^3`] (only relevant for electrons).
+  Ohmic heating power density to electrons [:math:`W/m^3`], evaluating the
+  total inductive electromagnetic work
+  :math:`\langle \mathbf{E} \cdot \mathbf{j}_\mathrm{tot} \rangle` (including
+  the non-inductive cross term, so it can be negative during current
+  overdrive, whereas ``j_parallel_ohmic`` isolates the collisional current).
   Only output if ``ohmic`` source is active.
 
 ``Phi`` (time, rho_norm)
@@ -486,8 +497,11 @@ toroidal (``j_toroidal_*``) current densities:
   Pellet particle source density [:math:`s^{-1} m^{-3}`]. Only output if
   ``pellet`` source is active.
 
-``sigma_parallel`` (time, rho_cell_norm)
-  Plasma conductivity parallel to the magnetic field [:math:`S/m`].
+``sigma_parallel`` (time, rho_norm)
+  Plasma conductivity parallel to the magnetic field [:math:`S/m`]. When
+  continuous sawteeth are active in ``anomalous_resistivity`` mode, this
+  reflects the effective conductivity
+  :math:`\sigma_{\text{eff}} = \sigma_{\text{neo}} \cdot \text{sigma\_multiplier}`.
 
 ``spr`` (time, rho_norm)
   Derivative of plasma surface area enclosed by each flux surface, with respect
@@ -820,7 +834,8 @@ properties and characteristics, as well as scalar edge geometry quantities.
   Total neutral beam injection heating power [:math:`W`].
 
 ``P_ohmic_e`` (time)
-  Total Ohmic heating power (only relevant for electrons) [:math:`W`].
+  Total Ohmic heating power to electrons (volume integral of ``p_ohmic_e``,
+  which can be negative during current overdrive) [:math:`W`].
 
 ``P_SOL_e`` (time)
   Total electron heating power exiting the plasma across the LCFS [:math:`W`].
@@ -1005,6 +1020,50 @@ if one is active (e.g., :ref:`extended_lengyel <extended_lengyel>`).
 ``valid_for_core_update`` (time)
   Boolean flag indicating whether the edge model outputs are valid to update
   core boundary conditions [dimensionless].
+
+.. _output_auxiliary_sawtooth_continuous:
+
+auxiliary/sawtooth (continuous sawtooth)
+----------------------------------------
+
+Present when ``mhd.sawtooth`` is configured with ``sawtooth_type: 'continuous'``.
+Contains per-timestep continuous sawtooth diagnostics:
+
+``chi_sawtooth_i`` (time, rho_face_norm)
+  Additive continuous sawtooth ion heat diffusivity [:math:`m^2/s`].
+
+``chi_sawtooth_e`` (time, rho_face_norm)
+  Additive continuous sawtooth electron heat diffusivity [:math:`m^2/s`].
+
+``D_sawtooth_e`` (time, rho_face_norm)
+  Additive continuous sawtooth electron particle diffusivity [:math:`m^2/s`].
+
+``sigma_multiplier`` (time, rho_norm)
+  Multiplier applied to neoclassical parallel conductivity
+  (:math:`\sigma_{\text{eff}} / \sigma_{\text{neo}}`) [dimensionless]. Present
+  only for models that scale conductivity (e.g., ``anomalous_resistivity``);
+  equal to 1 when ``evolve_current=False``.
+
+``psi_diffusivity_multiplier`` (time, rho_face_norm)
+  Multiplier applied to poloidal flux diffusivity ``d_face_psi``
+  [dimensionless]. Present only for models that scale ``d_face_psi`` (e.g.,
+  ``anomalous_psi_diffusion``); equal to 1 when ``evolve_current=False``.
+
+``j_parallel_anomalous_psi_diffusion`` (time, rho_cell_norm)
+  Effective parallel current density from anomalous poloidal-flux diffusion,
+  :math:`\langle \mathbf{j}_{\psi\text{-diff}} \cdot \mathbf{B} \rangle / B_0`
+  [:math:`A/m^2`]. Integrates to zero over the cross-section (redistributing
+  current from inside :math:`q < 1` to around :math:`q \approx 1`). Present
+  only for ``anomalous_psi_diffusion``; equal to 0 when
+  ``evolve_current=False``.
+
+``j_toroidal_anomalous_psi_diffusion`` (time, rho_cell_norm)
+  Effective toroidal current density from anomalous poloidal-flux diffusion
+  [:math:`A/m^2`] corresponding to ``j_parallel_anomalous_psi_diffusion``,
+  satisfying
+  :math:`j_{\text{toroidal,ohmic}} + j_{\text{toroidal,non\_inductive}} + j_{\text{toroidal,anomalous\_psi\_diffusion}} = j_{\text{toroidal,total}}`
+  on interior cells ``rho_cell_norm`` (``j_toroidal_total`` is stored on
+  ``rho_norm``). Present only for ``anomalous_psi_diffusion``.
 
 .. _output_examples:
 

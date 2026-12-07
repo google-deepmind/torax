@@ -132,8 +132,8 @@ class SimpleTriggerTest(parameterized.TestCase):
         runtime_params_lib.RuntimeParams,
         instance=True,
         mhd=mhd_runtime_params.RuntimeParams(
-            sawtooth=mock.create_autospec(
-                sawtooth_runtime_params.RuntimeParams,
+            discrete_sawtooth=mock.create_autospec(
+                sawtooth_runtime_params.DiscreteSawtoothRuntimeParams,
                 instance=True,
                 trigger_params=simple_trigger.RuntimeParams(
                     s_critical=s_critical,
