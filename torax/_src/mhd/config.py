@@ -14,6 +14,9 @@
 
 """Pydantic config for MHD models."""
 
+from collections.abc import Mapping
+from typing import Any
+
 import chex
 import pydantic
 from torax._src.mhd import base
@@ -30,9 +33,29 @@ class MHDConfig(torax_pydantic.ConfigBase):
       sawtooth model is disabled.
   """
 
+  # TODO(b/590388748): In V3, remove the silent `'discrete'` default
+  # (`_default_sawtooth_type` and `default_discriminator_value`) and require
+  # callers to specify `sawtooth_type` explicitly.
   sawtooth: discrete_sawtooth_config.DiscreteSawtoothConfig | None = (
-      pydantic.Field(default=None)
+      pydantic.Field(
+          default=None,
+          discriminator='sawtooth_type',
+          json_schema_extra={'default_discriminator_value': 'discrete'},
+      )
   )
+
+  @pydantic.model_validator(mode='before')
+  @classmethod
+  def _default_sawtooth_type(cls, data: Any) -> Any:
+    """Defaults `sawtooth.sawtooth_type` to `'discrete'` for compatibility."""
+    if isinstance(data, Mapping):
+      sawtooth = data.get('sawtooth')
+      if isinstance(sawtooth, Mapping) and 'sawtooth_type' not in sawtooth:
+        return {
+            **data,
+            'sawtooth': {'sawtooth_type': 'discrete', **sawtooth},
+        }
+    return data
 
   def build_mhd_models(self) -> base.MHDModels:
     """Builds and returns a container with instantiated MHD model objects."""

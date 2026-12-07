@@ -302,22 +302,23 @@ class ConfigBase(pydantic.BaseModel):
       )
 
       current_val = model.__dict__[value_name]
-      if isinstance(value, dict):
-        if (
-            isinstance(disc_key, str)
-            and disc_key not in value
-            and isinstance(current_val, ConfigBase)
-            and hasattr(current_val, disc_key)
+      if (
+          isinstance(value, dict)
+          and isinstance(disc_key, str)
+          and disc_key not in value
+      ):
+        if isinstance(current_val, ConfigBase) and hasattr(
+            current_val, disc_key
         ):
           value = {disc_key: getattr(current_val, disc_key), **value}
         elif (
-            field_info.json_schema_extra
-            and isinstance(field_info.json_schema_extra, dict)
-            and 'default_model_name' in field_info.json_schema_extra
-            and 'model_name' not in value
+            isinstance(field_info.json_schema_extra, dict)
+            and 'default_discriminator_value' in field_info.json_schema_extra
         ):
           value = {
-              'model_name': field_info.json_schema_extra['default_model_name'],
+              disc_key: field_info.json_schema_extra[
+                  'default_discriminator_value'
+              ],
               **value,
           }
 

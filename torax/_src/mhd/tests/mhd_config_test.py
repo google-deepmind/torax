@@ -73,25 +73,53 @@ class MHDConfigTest(parameterized.TestCase):
     self.assertIsInstance(runtime_params.mhd, mhd_runtime_params.RuntimeParams)
     self.assertIs(runtime_params.mhd.discrete_sawtooth, None)
 
-  def test_mhd_config_with_sawtooth(self):
-    """Tests the case with a valid discrete sawtooth configuration."""
-    config_dict = default_configs.get_default_config_dict()
-    config_dict['mhd'] = {
-        'sawtooth': {
+  def test_mhd_config_update_fields_defaults_sawtooth_type(self):
+    torax_config = config.ToraxConfig.from_dict(
+        default_configs.get_default_config_dict()
+    )
+    torax_config.update_fields({
+        'mhd.sawtooth': {
             'trigger_model': {
                 'model_name': 'simple',
-                'minimum_radius': 0.06,
+                'minimum_radius': 0.08,
             },
             'redistribution_model': {'model_name': 'simple'},
         }
-    }
-    torax_config = config.ToraxConfig.from_dict(config_dict)
-
-    self.assertIsInstance(torax_config.mhd, mhd_config.MHDConfig)
-    self.assertIsInstance(
+    })
+    assert isinstance(
         torax_config.mhd.sawtooth,
         discrete_sawtooth_config.DiscreteSawtoothConfig,
     )
+    self.assertEqual(torax_config.mhd.sawtooth.sawtooth_type, 'discrete')
+
+  @parameterized.named_parameters(
+      dict(
+          testcase_name='implicit_discrete_default',
+          include_sawtooth_type=False,
+      ),
+      dict(testcase_name='explicit_discrete', include_sawtooth_type=True),
+  )
+  def test_mhd_config_with_sawtooth(self, include_sawtooth_type: bool):
+    """Tests the case with a valid discrete sawtooth configuration."""
+    config_dict = default_configs.get_default_config_dict()
+    sawtooth_dict = {
+        'trigger_model': {
+            'model_name': 'simple',
+            'minimum_radius': 0.06,
+        },
+        'redistribution_model': {'model_name': 'simple'},
+    }
+    if include_sawtooth_type:
+      sawtooth_dict['sawtooth_type'] = 'discrete'
+    config_dict['mhd'] = {'sawtooth': sawtooth_dict}
+    torax_config = config.ToraxConfig.from_dict(config_dict)
+
+    self.assertIsInstance(torax_config.mhd, mhd_config.MHDConfig)
+    assert isinstance(
+        torax_config.mhd.sawtooth,
+        discrete_sawtooth_config.DiscreteSawtoothConfig,
+    )
+    self.assertEqual(torax_config.mhd.sawtooth.sawtooth_type, 'discrete')
     self.assertIs(torax_config.mhd.discrete_sawtooth, torax_config.mhd.sawtooth)
     mhd_models = torax_config.mhd.build_mhd_models()
     self.assertIsNotNone(mhd_models.discrete_sawtooth)

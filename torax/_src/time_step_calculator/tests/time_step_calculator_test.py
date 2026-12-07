@@ -21,6 +21,7 @@ from torax._src.test_utils import default_configs
 from torax._src.time_step_calculator import chi_time_step_calculator
 from torax._src.time_step_calculator import fixed_time_step_calculator
 from torax._src.time_step_calculator import from_previous_time_step_calculator
+from torax._src.time_step_calculator import time_step_constraint as time_step_constraint_lib
 from torax._src.torax_pydantic import config
 
 
@@ -210,6 +211,43 @@ class TimeStepCalculatorTest(parameterized.TestCase):
     )
     self.assertAlmostEqual(float(dt_after_later_crash), 0.75)
 
+  @parameterized.parameters(
+      fixed_time_step_calculator.FixedTimeStepCalculator,
+      chi_time_step_calculator.ChiTimeStepCalculator,
+      from_previous_time_step_calculator.FromPreviousTimeStepCalculator,
+  )
+  def test_equality_and_hashing_same_type(self, calculator_cls):
+    calc_a = calculator_cls()
+    calc_b = calculator_cls()
+    self.assertEqual(calc_a, calc_b)
+    self.assertEqual(hash(calc_a), hash(calc_b))
+
+  def test_inequality_across_types(self):
+    self.assertNotEqual(
+        fixed_time_step_calculator.FixedTimeStepCalculator(),
+        chi_time_step_calculator.ChiTimeStepCalculator(),
+    )
+
+  def test_parameterized_subclass_hashes_by_field_value(self):
+    @dataclasses.dataclass(frozen=True, eq=False)
+    class ParameterizedCalculator(
+        fixed_time_step_calculator.FixedTimeStepCalculator
+    ):
+      scale: float = 1.0
+
+    self.assertEqual(
+        ParameterizedCalculator(scale=1.0),
+        ParameterizedCalculator(scale=1.0),
+    )
+    self.assertEqual(
+        hash(ParameterizedCalculator(scale=1.0)),
+        hash(ParameterizedCalculator(scale=1.0)),
+    )
+    self.assertNotEqual(
+        ParameterizedCalculator(scale=1.0),
+        ParameterizedCalculator(scale=2.0),
+    )
+
   def test_backtrack_dt(self):
     calculator = fixed_time_step_calculator.FixedTimeStepCalculator()
     config_dict = default_configs.get_default_config_dict()
@@ -226,6 +264,95 @@ class TimeStepCalculatorTest(parameterized.TestCase):
         runtime_params=runtime_params_t,
     )
     self.assertAlmostEqual(float(dt), 0.1)
+
+
+class TimeStepConstraintTest(parameterized.TestCase):
+
+  @classmethod
+  def setUpClass(cls):
+    super().setUpClass()
+    cls.calculator = fixed_time_step_calculator.FixedTimeStepCalculator()
+    config_dict = default_configs.get_default_config_dict()
+    config_dict['time_step_calculator'] = {
+        'calculator_type': 'fixed',
+        't_initial': 0.0,
+        't_final': 1.0,
+        'dt': 0.1,
+        'exact_t_final': False,
+    }
+    torax_config = config.ToraxConfig.from_dict(config_dict)
+    cls.sim_state, _, step_fn = run_simulation.prepare_simulation(torax_config)
+    cls.runtime_params = step_fn.runtime_params_provider(
+        t=0.0
+    ).time_step_calculator
+
+  @parameterized.named_parameters(
+      dict(
+          testcase_name='direct_cap_within_base_dt',
+          dt_constraint=time_step_constraint_lib.TimeStepConstraint(
+              next_event_dt=0.07
+          ),
+          expected_dt=0.07,
+      ),
+      dict(
+          testcase_name='lookahead_split_between_1x_and_1p5x',
+          dt_constraint=time_step_constraint_lib.TimeStepConstraint(
+              next_event_dt=0.12
+          ),
+          expected_dt=0.06,
+      ),
+      dict(
+          testcase_name='no_split_beyond_1p5x',
+          dt_constraint=time_step_constraint_lib.TimeStepConstraint(
+              next_event_dt=0.16
+          ),
+          expected_dt=0.1,
+      ),
+      dict(
+          testcase_name='ignores_event_at_or_past_t_final',
+          dt_constraint=time_step_constraint_lib.TimeStepConstraint(
+              next_event_dt=0.12
+          ),
+          t=0.9,
+          expected_dt=0.1,
+      ),
+      dict(
+          testcase_name='transient_dt_cap_caps_base_dt',
+          dt_constraint=time_step_constraint_lib.TimeStepConstraint(
+              transient_dt_cap=0.02
+          ),
+          expected_dt=0.02,
+      ),
+      dict(
+          testcase_name='transient_dt_cap_applied_before_lookahead_split',
+          # Base dt=0.1 capped to transient_dt_cap=0.01; event at 0.012 lies in
+          # (0.01, 0.015] so it splits to 0.006 rather than taking 0.012.
+          dt_constraint=time_step_constraint_lib.TimeStepConstraint(
+              next_event_dt=0.012,
+              transient_dt_cap=0.01,
+          ),
+          expected_dt=0.006,
+      ),
+  )
+  def test_next_dt_with_constraint(
+      self,
+      dt_constraint: time_step_constraint_lib.TimeStepConstraint,
+      expected_dt: float,
+      t: float = 0.0,
+  ):
+    sim_state = dataclasses.replace(
+        self.sim_state,
+        t=jnp.asarray(t, dtype=jnp.asarray(self.sim_state.t).dtype),
+    )
+    dt = float(
+        self.calculator.next_dt(
+            runtime_params=self.runtime_params,
+            sim_state=sim_state,
+            dt_constraint=dt_constraint,
+        )
+    )
+    self.assertAlmostEqual(dt, expected_dt, places=6)
+
 
 if __name__ == '__main__':
   absltest.main()

@@ -17,6 +17,7 @@
 Steps through time using a constant time step.
 """
 
+import dataclasses
 import jax
 from jax import numpy as jnp
 from torax._src.orchestration import sim_state as sim_state_lib
@@ -24,6 +25,7 @@ from torax._src.time_step_calculator import runtime_params as time_step_calculat
 from torax._src.time_step_calculator import time_step_calculator
 
 
+@dataclasses.dataclass(frozen=True, eq=False)
 class FixedTimeStepCalculator(time_step_calculator.TimeStepCalculator):
   """TimeStepCalculator based on constant time steps."""
 
@@ -39,9 +41,3 @@ class FixedTimeStepCalculator(time_step_calculator.TimeStepCalculator):
         time_step_calculator_params.FixedRuntimeParams,
     )
     return jnp.array(runtime_params.dt)
-
-  def __eq__(self, other) -> bool:
-    return isinstance(other, type(self))
-
-  def __hash__(self) -> int:
-    return hash(type(self))
