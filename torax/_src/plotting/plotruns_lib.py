@@ -85,6 +85,10 @@ class _GridType(enum.Enum):
 
 _OPTIONAL_PROFILE_ATTRS: Final[Mapping[str, _GridType]] = (
     immutabledict.immutabledict({
+        output_keys.CHI_SAWTOOTH_I: _GridType.FACE,
+        output_keys.CHI_SAWTOOTH_E: _GridType.FACE,
+        output_keys.D_SAWTOOTH_E: _GridType.FACE,
+        output_keys.J_TOROIDAL_ANOMALOUS_PSI_DIFFUSION: _GridType.CELL,
         'j_toroidal_ecrh': _GridType.CELL,
         'j_toroidal_generic_current': _GridType.CELL,
         'j_toroidal_nbi': _GridType.CELL,
@@ -215,18 +219,44 @@ class PlotData:
     self._scalars_dataset = data_tree.children[output_keys.SCALARS].dataset
     self._profiles_dataset = data_tree.children[output_keys.PROFILES].dataset
     self._numerics_dataset = data_tree.children[output_keys.NUMERICS].dataset
+    auxiliary_tree = data_tree.children.get(output_keys.AUXILIARY)
+    sawtooth_tree = (
+        auxiliary_tree.children.get(output_keys.SAWTOOTH)
+        if auxiliary_tree is not None
+        else None
+    )
+    self._sawtooth_dataset = (
+        sawtooth_tree.dataset if sawtooth_tree is not None else None
+    )
+
+  def _sawtooth_transport(self, key: str) -> np.ndarray | float:
+    if self._sawtooth_dataset is not None and key in self._sawtooth_dataset:
+      return self._sawtooth_dataset[key].to_numpy()
+    return 0.0
 
   @property
   def chi_total_i(self) -> np.ndarray:
-    return self.chi_turb_i + self.chi_neo_i
+    return (
+        self.chi_turb_i
+        + self.chi_neo_i
+        + self._sawtooth_transport(output_keys.CHI_SAWTOOTH_I)
+    )
 
   @property
   def chi_total_e(self) -> np.ndarray:
-    return self.chi_turb_e + self.chi_neo_e
+    return (
+        self.chi_turb_e
+        + self.chi_neo_e
+        + self._sawtooth_transport(output_keys.CHI_SAWTOOTH_E)
+    )
 
   @property
   def D_total_e(self) -> np.ndarray:
-    return self.D_turb_e + self.D_neo_e
+    return (
+        self.D_turb_e
+        + self.D_neo_e
+        + self._sawtooth_transport(output_keys.D_SAWTOOTH_E)
+    )
 
   @property
   def line_average_Z_eff(self) -> np.ndarray:
@@ -288,7 +318,11 @@ class PlotData:
     if self._numerics_dataset is not None and name in self._numerics_dataset:
       return self._numerics_dataset[name].to_numpy()
 
-    # 5. Check if it is a known optional variable that defaults to zero
+    # 5. Search in auxiliary/sawtooth dataset
+    if self._sawtooth_dataset is not None and name in self._sawtooth_dataset:
+      return self._sawtooth_dataset[name].to_numpy()
+
+    # 6. Check if it is a known optional variable that defaults to zero
     if name in _OPTIONAL_PROFILE_ATTRS:
       return self._get_zero_profile(name, _OPTIONAL_PROFILE_ATTRS[name])
 
@@ -324,6 +358,7 @@ class PlotData:
         self._scalars_dataset,
         self._top_level_dataset,
         self._numerics_dataset,
+        self._sawtooth_dataset,
     ]
 
     for ds in datasets:
@@ -345,6 +380,7 @@ def _transform_data(ds: xr.Dataset) -> xr.Dataset:
   transformations = {
       output_keys.J_TOROIDAL_TOTAL: 1e6,  # A/m^2 to MA/m^2
       output_keys.J_TOROIDAL_OHMIC: 1e6,  # A/m^2 to MA/m^2
+      output_keys.J_TOROIDAL_ANOMALOUS_PSI_DIFFUSION: 1e6,  # A/m^2 to MA/m^2
       output_keys.J_TOROIDAL_BOOTSTRAP: 1e6,  # A/m^2 to MA/m^2
       output_keys.J_TOROIDAL_EXTERNAL: 1e6,  # A/m^2 to MA/m^2
       output_keys.J_TOROIDAL_GENERIC_CURRENT: 1e6,  # A/m^2 to MA/m^2

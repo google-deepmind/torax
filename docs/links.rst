@@ -27,6 +27,7 @@
 .. _mavrin2017_link: https://doi.org/10.1007/s10894-017-0136-z
 .. _kim1991_link: https://doi.org/10.1063/1.859671
 .. _hinton1976_link: https://doi.org/10.1103/RevModPhys.48.239
+.. _fisch1985_link: https://doi.org/10.1103/PhysRevLett.54.897
 .. _waltz1998_link: https://doi.org/10.1063/1.872847
 .. _stix1972_link: https://doi.org/10.1088/0032-1028/14/4/002
 .. _stix1975_link: https://doi.org/10.1088/0029-5515/15/5/003
@@ -39,6 +40,10 @@
 .. _snyder2004_link: https://doi.org/10.1088/0029-5515/44/2/014
 .. _zanisi2025_link: https://conferences.iaea.org/event/392/contributions/36059/
 .. _luce1999_link: https://doi.org/10.1103/PhysRevLett.83.4550
+.. _jardin2015_link: https://doi.org/10.1103/PhysRevLett.115.215001
+.. _krebs2017_link: https://doi.org/10.1063/1.4990704
+.. _pereverzev2002_link: https://hdl.handle.net/11858/00-001M-0000-0027-4510-D
+.. _geelen2015_link: https://doi.org/10.1088/0741-3335/57/12/125008
 .. _torax2024_link: https://arxiv.org/abs/2406.06718
 .. _fusion_surrogates_link: https://github.com/google-deepmind/fusion_surrogates
 .. _epednn_mit_link: https://github.com/aaronkho/epednn_mit
@@ -112,6 +117,7 @@
 .. |mavrin2017| replace:: `[Mavrin, J Fusion Energ 2017] <mavrin2017_link_>`__
 .. |kim1991| replace:: `[Kim et al, Phys. Fluids B 1991] <kim1991_link_>`__
 .. |hinton1976| replace:: `[Hinton & Hazeltine, Rev. Mod. Phys. 1976] <hinton1976_link_>`__
+.. |fisch1985| replace:: `[Fisch & Karney, Phys. Rev. Lett. 1985] <fisch1985_link_>`__
 .. |waltz1998| replace:: `[Waltz et al, Phys. Plasmas 1998] <waltz1998_link_>`__
 .. |stix1972| replace:: `[Stix, Plasma Phys. 1972] <stix1972_link_>`__
 .. |stix1975| replace:: `[Stix, Nucl. Fusion 1975] <stix1975_link_>`__
@@ -124,6 +130,10 @@
 .. |snyder2004| replace:: `[Snyder et al, Nucl. Fusion 2004] <snyder2004_link_>`__
 .. |zanisi2025| replace:: `[Zanisi et al, IAEA FEC 2025] <zanisi2025_link_>`__
 .. |luce1999| replace:: `[Luce et al, PRL 1999] <luce1999_link_>`__
+.. |jardin2015| replace:: `[Jardin et al, PRL 2015] <jardin2015_link_>`__
+.. |krebs2017| replace:: `[Krebs et al, Phys. Plasmas 2017] <krebs2017_link_>`__
+.. |pereverzev2002| replace:: `[Pereverzev & Yushmanov, IPP 5/98 2002] <pereverzev2002_link_>`__
+.. |geelen2015| replace:: `[Geelen et al, PPCF 2015] <geelen2015_link_>`__
 .. |torax2024_arxiv| replace:: `available on arXiv <torax2024_link_>`__
 .. |fusion_surrogates| replace:: `fusion_surrogates <fusion_surrogates_link_>`__
 .. |epednn_mit| replace:: `epednn-mit <epednn_mit_link_>`__
