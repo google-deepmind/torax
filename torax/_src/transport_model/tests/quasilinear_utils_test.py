@@ -463,7 +463,7 @@ class QuasilinearUtilsTest(parameterized.TestCase):
     mock_get_default.assert_called_once_with('He4')
 
   def test_unsupported_species_raises(self):
-    quasilinear_utils._get_default_fi_stabilization_model.cache_clear()
+    quasilinear_utils._load_default_fi_model_for_species.cache_clear()
     with self.assertRaises(ValueError):
       quasilinear_utils._get_default_fi_stabilization_model('Ar')
 
@@ -507,6 +507,25 @@ class QuasilinearUtilsTest(parameterized.TestCase):
     )
     np.testing.assert_allclose(gradients.lref_over_lni1, expected_lni1)
     self.assertFalse(np.allclose(gradients.lref_over_lni1, unscaled_lni1))
+
+  def test_default_fi_model_cache_deduplicates_isotopes(self):
+    loader = quasilinear_utils._load_default_fi_model_for_species
+    self.addCleanup(loader.cache_clear)
+    loader.cache_clear()
+    with mock.patch.object(
+        quasilinear_utils.fast_ion_model.FastIonStabilizationModel,
+        'load_default_model_for_species',
+        autospec=True,
+        side_effect=lambda species: object(),
+    ) as mock_load:
+      model_d = quasilinear_utils._get_default_fi_stabilization_model('D')
+      model_t = quasilinear_utils._get_default_fi_stabilization_model('T')
+      model_he3 = quasilinear_utils._get_default_fi_stabilization_model('He3')
+      model_he4 = quasilinear_utils._get_default_fi_stabilization_model('He4')
+      self.assertIs(model_d, model_t)
+      self.assertIs(model_he3, model_he4)
+      self.assertIsNot(model_d, model_he3)
+      self.assertEqual(mock_load.call_count, 2)
 
 
 if __name__ == '__main__':
