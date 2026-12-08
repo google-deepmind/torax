@@ -17,6 +17,7 @@
 
 import abc
 import dataclasses
+from torax._src import array_typing
 from torax._src import static_dataclass
 from torax._src.config import runtime_params as runtime_params_lib
 from torax._src.core_profiles import core_profiles as core_profiles_lib
@@ -78,6 +79,8 @@ class NeoclassicalModel(static_dataclass.StaticDataclass, abc.ABC):
       geo: geometry_lib.Geometry,
       core_profiles: core_profiles_lib.CoreProfiles,
       intermediates: neoclassical_intermediates_lib.NeoclassicalIntermediates,
+      *,
+      Phi_b_dot: array_typing.FloatScalar,
   ) -> transport_coeffs_lib.NeoclassicalTransport:
     """Calculates neoclassical transport coefficients.
 
@@ -86,6 +89,7 @@ class NeoclassicalModel(static_dataclass.StaticDataclass, abc.ABC):
       geo: The magnetic geometry of the tokamak.
       core_profiles: Core plasma profiles.
       intermediates: Precomputed neoclassical intermediate quantities.
+      Phi_b_dot: Time derivative of the boundary toroidal flux [Wb/s].
 
     Returns:
       Computed `NeoclassicalTransport` coefficients.
@@ -159,6 +163,8 @@ class AnalyticalNeoclassicalModel(NeoclassicalModel):
       geo: geometry_lib.Geometry,
       core_profiles: core_profiles_lib.CoreProfiles,
       intermediates: neoclassical_intermediates_lib.NeoclassicalIntermediates,
+      *,
+      Phi_b_dot: array_typing.FloatScalar,
   ) -> transport_coeffs_lib.NeoclassicalTransport:
     """Calculates neoclassical transport coefficients."""
     assert isinstance(
@@ -173,4 +179,5 @@ class AnalyticalNeoclassicalModel(NeoclassicalModel):
         geo,
         core_profiles,
         neoclassical_intermediates=intermediates,
+        Phi_b_dot=Phi_b_dot,
     )

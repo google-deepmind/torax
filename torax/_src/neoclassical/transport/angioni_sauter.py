@@ -114,6 +114,8 @@ class AngioniSauterModel(base.NeoclassicalTransportModel):
       geometry: geometry_lib.Geometry,
       core_profiles: core_profiles_lib.CoreProfiles,
       neoclassical_intermediates: formulas.AnalyticalNeoclassicalIntermediates,
+      *,
+      Phi_b_dot: array_typing.FloatScalar,
   ) -> transport_coeffs.NeoclassicalTransport:
     """Calculates neoclassical transport coefficients.
 
@@ -126,6 +128,7 @@ class AngioniSauterModel(base.NeoclassicalTransportModel):
       geometry: Geometry object.
       core_profiles: Core profiles object.
       neoclassical_intermediates: Precomputed intermediate quantities.
+      Phi_b_dot: Time derivative of the boundary toroidal flux [Wb/s].
 
     Returns:
       Neoclassical transport coefficients.
@@ -135,6 +138,7 @@ class AngioniSauterModel(base.NeoclassicalTransportModel):
         geometry=geometry,
         core_profiles=core_profiles,
         neoclassical_intermediates=neoclassical_intermediates,
+        Phi_b_dot=Phi_b_dot,
     )
     shaing = _calculate_shaing_transport(
         runtime_params=runtime_params,
@@ -178,6 +182,8 @@ def _calculate_angioni_sauter_transport(
     geometry: geometry_lib.Geometry,
     core_profiles: core_profiles_lib.CoreProfiles,
     neoclassical_intermediates: formulas.AnalyticalNeoclassicalIntermediates,
+    *,
+    Phi_b_dot: array_typing.FloatScalar,
 ) -> transport_coeffs.NeoclassicalTransport:
   """JIT-compatible implementation of the Angioni-Sauter transport model.
 
@@ -185,6 +191,7 @@ def _calculate_angioni_sauter_transport(
     geometry: Geometry object.
     core_profiles: Core profiles object.
     neoclassical_intermediates: Precomputed intermediate quantities.
+    Phi_b_dot: Time derivative of the boundary toroidal flux [Wb/s].
 
   Returns:
     Neoclassical transport coefficients.
@@ -278,10 +285,20 @@ def _calculate_angioni_sauter_transport(
   pi = core_profiles.pressure_thermal_i.face_value()
   Rpe = pe / (pe + pi)
   alpha = -Kmn_i[:, 0, 1]
-  # <E_parallel * B> / <B^2> (Angioni & Sauter, 2000, Section V).
+  # <E_parallel * B> / <B^2> (Angioni & Sauter, 2000, Section V). From Faraday's
+  # law on moving flux surfaces (Pereverzev & Yushmanov, ASTRA IPP 5/98, Eq.
+  # 27), <E.B> uses (dpsi/dt)|_Phi = psidot - (rho * Phi_b_dot / (2 * Phi_b)) *
+  # dpsi/drho.
+  psidot_face_fixed_phi = (
+      core_profiles.psidot.face_value()
+      - geometry.rho_face_norm
+      * Phi_b_dot
+      / (2.0 * geometry.Phi_b)
+      * core_profiles.poloidal_flux.psi.face_grad()
+  )
   E_parallel_B_over_B2 = (
       geometry.F_face
-      * core_profiles.psidot.face_value()
+      * psidot_face_fixed_phi
       * geometry.g3_face
       / (2 * jnp.pi * geometry.gm5_face)
   )

@@ -21,6 +21,7 @@ from typing import Self
 
 import jax.numpy as jnp
 import pydantic
+from torax._src import array_typing
 from torax._src import jax_utils
 from torax._src.core_profiles import core_profiles as core_profiles_lib
 from torax._src.geometry import geometry as geometry_lib
@@ -41,6 +42,8 @@ class NeoclassicalTransportModel(abc.ABC):
       geometry: geometry_lib.Geometry,
       core_profiles: core_profiles_lib.CoreProfiles,
       neoclassical_intermediates: formulas.AnalyticalNeoclassicalIntermediates,
+      *,
+      Phi_b_dot: array_typing.FloatScalar,
   ) -> transport_coeffs_lib.NeoclassicalTransport:
     """Calculates neoclassical transport and applies clipping."""
     neoclassical_transport = self._call_implementation(
@@ -48,6 +51,7 @@ class NeoclassicalTransportModel(abc.ABC):
         geometry,
         core_profiles,
         neoclassical_intermediates=neoclassical_intermediates,
+        Phi_b_dot=Phi_b_dot,
     )
     neoclassical_transport = self._apply_clipping(
         runtime_params,
@@ -109,6 +113,8 @@ class NeoclassicalTransportModel(abc.ABC):
       geometry: geometry_lib.Geometry,
       core_profiles: core_profiles_lib.CoreProfiles,
       neoclassical_intermediates: formulas.AnalyticalNeoclassicalIntermediates,
+      *,
+      Phi_b_dot: array_typing.FloatScalar,
   ) -> transport_coeffs_lib.NeoclassicalTransport:
     """Computes raw neoclassical transport coefficients.
 

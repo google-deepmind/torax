@@ -777,8 +777,10 @@ Create a ``NeoclassicalModel`` subclass implementing
           geo: torax.Geometry,
           core_profiles: torax.CoreProfiles,
           intermediates: neoclassical.NeoclassicalIntermediates,
+          *,
+          Phi_b_dot: jax.Array,
       ) -> neoclassical.NeoclassicalTransport:
-        del runtime_params, core_profiles, intermediates
+        del runtime_params, core_profiles, intermediates, Phi_b_dot
         return neoclassical.NeoclassicalTransport.zeros(geo)
 
     class MyNeoclassicalConfig(neoclassical.NeoclassicalConfigBase):

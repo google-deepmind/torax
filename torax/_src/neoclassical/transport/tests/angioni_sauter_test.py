@@ -15,9 +15,11 @@
 import dataclasses
 
 from absl.testing import absltest
+from jax import numpy as jnp
 import numpy as np
 from torax._src.config import runtime_params as runtime_params_lib
 from torax._src.core_profiles import core_profiles as core_profiles_lib
+from torax._src.fvm import cell_variable
 from torax._src.geometry import geometry
 from torax._src.neoclassical.formulas import formulas
 from torax._src.neoclassical.transport import angioni_sauter
@@ -104,6 +106,7 @@ class AngioniSauterTest(absltest.TestCase):
         geometry=geo,
         core_profiles=core_profiles,
         neoclassical_intermediates=neoclassical_intermediates,
+        Phi_b_dot=0.0,
     )
     for field in dataclasses.fields(raw):
       arr = getattr(raw, field.name)
@@ -116,7 +119,11 @@ class AngioniSauterTest(absltest.TestCase):
         use_shaing_ion_correction=False
     ).build_runtime_params()
     res_no_shaing = angioni_sauter.AngioniSauterModel()._call_implementation(
-        params_no_shaing, geo, core_profiles, neoclassical_intermediates
+        params_no_shaing,
+        geo,
+        core_profiles,
+        neoclassical_intermediates,
+        Phi_b_dot=0.0,
     )
     for field in dataclasses.fields(raw):
       raw_val = getattr(raw, field.name)
@@ -134,7 +141,11 @@ class AngioniSauterTest(absltest.TestCase):
         use_shaing_ion_correction=True
     ).build_runtime_params()
     res_shaing = angioni_sauter.AngioniSauterModel()._call_implementation(
-        params_shaing, geo, core_profiles, neoclassical_intermediates
+        params_shaing,
+        geo,
+        core_profiles,
+        neoclassical_intermediates,
+        Phi_b_dot=0.0,
     )
     shaing = angioni_sauter._calculate_shaing_transport(
         runtime_params=params_shaing,
@@ -233,6 +244,49 @@ class AngioniSauterTest(absltest.TestCase):
         Kmn_e[:, 1, 1], expected_K22e_0, atol=_A_TOL, rtol=_R_TOL
     )
     self.assertTrue(np.all(Kmn_e[1:, 1, 1] < 0.0))
+
+  def test_ware_pinch_subtracts_phi_b_dot_grid_motion(self):
+    _, geo, core_profiles = (
+        self._get_reference_runtime_params_geo_and_core_profiles()
+    )
+    intermediates = formulas.compute_neoclassical_intermediates(
+        geo, core_profiles, fast_ions=()
+    )
+    Phi_b_dot = jnp.asarray(2.0)
+    psi_slope = 3.0
+    linear_psi = cell_variable.CellVariable(
+        value=psi_slope * geo.rho_norm,
+        face_centers=geo.rho_face_norm,
+        left_face_constraint=jnp.array(0.0),
+        left_face_grad_constraint=None,
+        right_face_constraint=jnp.array(psi_slope),
+        right_face_grad_constraint=None,
+    )
+    grid_motion_coeff = Phi_b_dot / (2.0 * geo.Phi_b) * psi_slope
+    grid_motion_psidot = cell_variable.CellVariable(
+        value=grid_motion_coeff * geo.rho_norm,
+        face_centers=geo.rho_face_norm,
+        left_face_constraint=jnp.array(0.0),
+        left_face_grad_constraint=None,
+        right_face_constraint=grid_motion_coeff,
+        right_face_grad_constraint=None,
+    )
+    cp_grid_motion = dataclasses.replace(
+        core_profiles,
+        poloidal_flux=dataclasses.replace(
+            core_profiles.poloidal_flux, psi=linear_psi
+        ),
+        psidot=grid_motion_psidot,
+    )
+    params = angioni_sauter.AngioniSauterModelConfig().build_runtime_params()
+    res = angioni_sauter.AngioniSauterModel()(
+        params,
+        geo,
+        cp_grid_motion,
+        intermediates,
+        Phi_b_dot=Phi_b_dot,
+    )
+    np.testing.assert_allclose(res.v_face_el_ware, 0.0, atol=1e-12)
 
 
 if __name__ == '__main__':

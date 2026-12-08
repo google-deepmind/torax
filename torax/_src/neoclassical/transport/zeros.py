@@ -15,6 +15,7 @@
 
 from typing import Annotated, Literal, override
 
+from torax._src import array_typing
 from torax._src.core_profiles import core_profiles as core_profiles_lib
 from torax._src.geometry import geometry as geometry_lib
 from torax._src.neoclassical.formulas import formulas
@@ -34,9 +35,11 @@ class ZerosModel(base.NeoclassicalTransportModel):
       geometry: geometry_lib.Geometry,
       core_profiles: core_profiles_lib.CoreProfiles,
       neoclassical_intermediates: formulas.AnalyticalNeoclassicalIntermediates,
+      *,
+      Phi_b_dot: array_typing.FloatScalar,
   ) -> transport_coeffs.NeoclassicalTransport:
     """Calculates neoclassical transport."""
-    del runtime_params, core_profiles, neoclassical_intermediates
+    del runtime_params, core_profiles, neoclassical_intermediates, Phi_b_dot
     return transport_coeffs.NeoclassicalTransport.zeros(geometry)
 
   def __eq__(self, other) -> bool:

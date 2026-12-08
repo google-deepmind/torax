@@ -16,6 +16,7 @@ from typing import Annotated, Literal
 
 from absl.testing import absltest
 import numpy as np
+from torax._src import array_typing
 from torax._src.core_profiles import core_profiles as core_profiles_lib
 from torax._src.geometry import geometry as geometry_lib
 from torax._src.neoclassical import register_model
@@ -66,7 +67,11 @@ class NeoclassicalTransportTest(absltest.TestCase):
         geo, core_profiles, fast_ions=()
     )
     neoclassical_transport_coeffs = neoclassical_transport_model(
-        transport_params, geo, core_profiles, neoclassical_intermediates
+        transport_params,
+        geo,
+        core_profiles,
+        neoclassical_intermediates,
+        Phi_b_dot=0.0,
     )
 
     assert np.all(
@@ -107,7 +112,11 @@ class NeoclassicalTransportTest(absltest.TestCase):
 
     # v_face_el_ware should remain unclipped.
     raw_coeffs = neoclassical_transport_model._call_implementation(
-        transport_params, geo, core_profiles, neoclassical_intermediates
+        transport_params,
+        geo,
+        core_profiles,
+        neoclassical_intermediates,
+        Phi_b_dot=0.0,
     )
     np.testing.assert_allclose(
         neoclassical_transport_coeffs.v_face_el_ware,
@@ -126,8 +135,10 @@ class FakeNeoclassicalTransportModel(
       geometry: geometry_lib.Geometry,
       core_profiles: core_profiles_lib.CoreProfiles,
       neoclassical_intermediates: formulas.AnalyticalNeoclassicalIntermediates,
+      *,
+      Phi_b_dot: array_typing.FloatScalar,
   ) -> transport_coeffs.NeoclassicalTransport:
-    del runtime_params, neoclassical_intermediates
+    del runtime_params, neoclassical_intermediates, Phi_b_dot
     chi_face_ion = np.linspace(0.5, 2, geometry.rho_face_norm.shape[0])
     chi_face_el = np.linspace(0.25, 1, geometry.rho_face_norm.shape[0])
     d_face_el = np.linspace(2, 3, geometry.rho_face_norm.shape[0])

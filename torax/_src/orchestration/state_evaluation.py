@@ -185,6 +185,7 @@ def evaluate_state(
       source_profiles=total_source_profiles,
       neoclassical_intermediates=neoclassical_intermediates,
       transport_state=model_state.transport,
+      Phi_b_dot=model_state.geometry.Phi_b_dot,
       use_pereverzev=use_pereverzev,
   )
 
@@ -362,6 +363,7 @@ def _evaluate_ibc_and_transport(
     ),
     transport_state: transport_state_lib.TransportState,
     *,
+    Phi_b_dot: array_typing.FloatScalar,
     use_pereverzev: bool,
 ) -> tuple[
     internal_boundary_conditions_lib.InternalBoundaryConditions,
@@ -388,6 +390,7 @@ def _evaluate_ibc_and_transport(
       geo,
       core_profiles,
       neoclassical_intermediates,
+      Phi_b_dot=Phi_b_dot,
   )
   core_transport, updated_transport_state = (
       transport_coefficients_builder.calculate_all_transport_coeffs(
@@ -474,6 +477,7 @@ def evaluate_initial_state(
       source_profiles=total_source_profiles,
       neoclassical_intermediates=neoclassical_intermediates,
       transport_state=models.transport_model.initial_state(runtime_params),
+      Phi_b_dot=initial_geometry_state.Phi_b_dot,
       use_pereverzev=False,
   )
   evaluated_state = EvaluatedState(

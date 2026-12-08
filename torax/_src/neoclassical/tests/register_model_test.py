@@ -153,8 +153,10 @@ class CustomNeoclassicalModel(neoclassical_model.NeoclassicalModel):
       geo: geometry_lib.Geometry,
       core_profiles: core_profiles_lib.CoreProfiles,
       intermediates: neoclassical_intermediates_lib.NeoclassicalIntermediates,
+      *,
+      Phi_b_dot: array_typing.FloatScalar,
   ) -> transport_coeffs_lib.NeoclassicalTransport:
-    del runtime_params, core_profiles
+    del runtime_params, core_profiles, Phi_b_dot
     assert isinstance(
         intermediates,
         neoclassical_intermediates_lib.NeoclassicalIntermediates,
