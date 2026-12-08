@@ -152,11 +152,13 @@ def calculate_rotation(
   # Flux surface average of `B_phi = F/R`.
   B_tor_face = geo.F_face / geo.R_major_profile_face  # Tesla
 
-  # flux-surface-averaged B_theta.
+  # flux-surface-averaged B_theta (zero on axis or where grad(psi)=0; safe JVP).
   B_pol_squared_face = psi_calculations.calc_bpol_squared(
       geo, psi
   )  # On the face grid.
-  B_pol_face = jnp.sqrt(B_pol_squared_face)  # Tesla
+  B_pol_face = math_utils.sqrt_with_zero_gradient_at_zero(
+      B_pol_squared_face
+  )  # Tesla
   B_total_squared_face = B_pol_squared_face + B_tor_face**2
   B_total_face = jnp.sqrt(B_total_squared_face)
 
