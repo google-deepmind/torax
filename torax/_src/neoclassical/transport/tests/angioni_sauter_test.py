@@ -107,6 +107,8 @@ class AngioniSauterTest(absltest.TestCase):
     )
     for field in dataclasses.fields(raw):
       arr = getattr(raw, field.name)
+      if arr is None:
+        continue
       self.assertTrue(np.all(np.isfinite(arr)))
       np.testing.assert_allclose(arr[0], arr[1], atol=_A_TOL, rtol=_R_TOL)
 
@@ -117,9 +119,13 @@ class AngioniSauterTest(absltest.TestCase):
         params_no_shaing, geo, core_profiles, neoclassical_intermediates
     )
     for field in dataclasses.fields(raw):
+      raw_val = getattr(raw, field.name)
+      if raw_val is None:
+        self.assertIsNone(getattr(res_no_shaing, field.name))
+        continue
       np.testing.assert_allclose(
           getattr(res_no_shaing, field.name),
-          getattr(raw, field.name),
+          raw_val,
           atol=_A_TOL,
           rtol=_R_TOL,
       )
