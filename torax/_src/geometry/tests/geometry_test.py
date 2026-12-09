@@ -360,9 +360,8 @@ class GeometryTest(parameterized.TestCase):
         .geometry
     )
 
-    interp_geo = base.InterpolatedGeometry(
-        times=jnp.array([0.0, 10.0]),
-        stacked_geometry=geometry.stack_geometries([geo0, geo1]),
+    interp_geo = base.InterpolatedGeometry.from_geometries(
+        {0.0: geo0, 10.0: geo1}
     )
 
     # 1. Interior interpolation
@@ -385,12 +384,41 @@ class GeometryTest(parameterized.TestCase):
     np.testing.assert_allclose(geo_jit_high.B_0, 8.75)
 
     # 4. Single-slice InterpolatedGeometry
-    single_interp = base.InterpolatedGeometry(
-        times=jnp.array([5.0]),
-        stacked_geometry=geometry.stack_geometries([geo0]),
-    )
+    single_interp = base.InterpolatedGeometry.from_geometries({5.0: geo0})
     geo_single = single_interp.get_value(10.0)
     np.testing.assert_allclose(geo_single.B_0, 5.0)
+
+    # 5. PyTree unflattening with placeholder, ShapeDtypeStruct, and float0
+    # leaves (produced by jax.jvp / jax.grad on configs with boolean geometry
+    # fields such as StandardGeometry.diverted).
+    self.assertIsInstance(
+        jax.tree.map(lambda _: object(), interp_geo), base.InterpolatedGeometry
+    )
+    self.assertEqual(
+        jax.eval_shape(lambda: interp_geo).times.shape, (2,)
+    )
+    float0_interp = jax.tree.map(
+        lambda x: np.zeros(np.shape(x), dtype=jax.dtypes.float0), interp_geo
+    )
+    self.assertEqual(float0_interp.times.dtype, jax.dtypes.float0)
+    self.assertEqual(
+        float0_interp.stacked_geometry.B_0.dtype, jax.dtypes.float0
+    )
+    interp_with_bool = base.InterpolatedGeometry(
+        times=jnp.array([0.0, 10.0]),
+        stacked_geometry=dataclasses.replace(
+            interp_geo.stacked_geometry,
+            _z_magnetic_axis=jnp.array([True, False]),
+        ),
+    )
+    _, (tangent_interp, _) = jax.jvp(
+        lambda s: (interp_with_bool, s * 2.0), (1.0,), (1.0,)
+    )
+    assert tangent_interp.stacked_geometry._z_magnetic_axis is not None
+    self.assertEqual(
+        tangent_interp.stacked_geometry._z_magnetic_axis.dtype,
+        jax.dtypes.float0,
+    )
 
 
 def _pint_face_to_cell(n_rho, face):

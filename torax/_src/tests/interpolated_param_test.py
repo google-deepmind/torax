@@ -588,6 +588,39 @@ class InterpolatedParamTest(parameterized.TestCase):
       np.testing.assert_allclose(interpolated_output_jit, interpolated_output)
       self.assertEqual(jax_utils.get_number_of_compiles(f), 1)
 
+    with self.subTest('concrete_query_coordinate_with_traced_param'):
+      np.testing.assert_allclose(
+          jax.jit(lambda v: v.get_value(x=0.5))(var),
+          var.get_value(x=0.5),
+      )
+      single_val = interpolated_param.InterpolatedVarSingleAxis(
+          value=(np.array([0.0]), np.array([1.0])),
+          is_bool_param=is_bool,
+          interpolation_mode=interpolation_mode,
+      )
+      query_arr = np.array([0.2, 0.8])
+      np.testing.assert_allclose(
+          jax.jit(lambda v: v.get_value(x=query_arr))(single_val),
+          single_val.get_value(x=query_arr),
+      )
+
+    with self.subTest('concrete_xs_with_traced_ys_inside_jit'):
+
+      @jax.jit
+      def eval_with_traced_ys(ys: jax.Array):
+        constructed = interpolated_param.InterpolatedVarSingleAxis(
+            value=(np.array([0.0, 1.0]), ys),
+            is_bool_param=is_bool,
+            interpolation_mode=interpolation_mode,
+        )
+        self.assertNotIsInstance(constructed.xs, jax.core.Tracer)
+        return constructed.get_value(x=0.5)
+
+      np.testing.assert_allclose(
+          eval_with_traced_ys(jnp.array([0.0, 1.0])),
+          var.get_value(x=0.5),
+      )
+
   @parameterized.product(
       time_interpolation_mode=[
           interpolated_param.InterpolationMode.PIECEWISE_LINEAR,

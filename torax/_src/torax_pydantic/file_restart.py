@@ -13,6 +13,8 @@
 # limitations under the License.
 
 """Pydantic config for restarting a simulation from a file."""
+from typing import Annotated
+
 import pydantic
 from torax._src.torax_pydantic import torax_pydantic
 
@@ -30,7 +32,7 @@ class FileRestartConfig(torax_pydantic.ConfigBase):
       contain the new history.
   """
 
-  filename: pydantic.FilePath
-  time: torax_pydantic.Second
-  do_restart: bool
-  stitch: bool
+  filename: Annotated[pydantic.FilePath, torax_pydantic.JAX_STATIC]
+  time: Annotated[torax_pydantic.Second, torax_pydantic.JAX_STATIC]
+  do_restart: Annotated[bool, torax_pydantic.JAX_STATIC]
+  stitch: Annotated[bool, torax_pydantic.JAX_STATIC]

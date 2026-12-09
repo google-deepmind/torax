@@ -28,7 +28,6 @@ import xarray as xr
 
 RHO_NORM: Final[str] = 'rho_norm'
 
-_interp_fn = jax.jit(jnp.interp)
 interp_fn_vmap = jax.jit(jax.vmap(jnp.interp, in_axes=(None, None, 1)))
 
 
@@ -183,12 +182,13 @@ class _PiecewiseLinearInterpolatedParam(InterpolatedParamBase):
       x: chex.Numeric,
   ) -> array_typing.Array:
     x_shape = getattr(x, 'shape', ())
-    is_jax = isinstance(x, jax.Array)
-    # This function can be used inside a JITted function, where x are
-    # tracers. Thus are required to use the JAX versions of functions in this
-    # case.
-    interp = _interp_fn if is_jax else np.interp
-    full = jnp.full if is_jax else np.full
+    # This function can be used inside a JITted function, where x, self.xs, or
+    # self.ys are tracers. Use JAX in that case.
+    xp = (
+        jnp
+        if any(isinstance(v, jax.Array) for v in (x, self.xs, self.ys))
+        else np
+    )
 
     match self.ys.ndim:
       # This is simply interp, but with fast paths for common special cases.
@@ -199,9 +199,9 @@ class _PiecewiseLinearInterpolatedParam(InterpolatedParamBase):
           if x_shape == ():  # pylint: disable=g-explicit-bool-comparison
             return self.ys[0]
           else:
-            return full(x_shape, self.ys[0], dtype=self.ys.dtype)
+            return xp.full(x_shape, self.ys[0], dtype=self.ys.dtype)
         else:
-          return interp(x, self.xs, self.ys)  # pyrefly: ignore[no-matching-overload]
+          return xp.interp(x, self.xs, self.ys)  # pyrefly: ignore[no-matching-overload]
       # The 2D case is mapped across the last dimension.
       case 2:
         # Special case: no interpolation needed.
@@ -400,22 +400,27 @@ class InterpolatedVarSingleAxis(InterpolatedParamBase):
       RuntimeError: If the input xs is not sorted.
     """
     xs, ys = value
-    xs = jax_utils.error_if(xs, jnp.any(jnp.diff(xs) < 0), 'xs must be sorted.')  # pyrefly: ignore[bad-argument-type]
+    with jax.ensure_compile_time_eval():
+      xs = jax_utils.error_if(
+          xs,  # pyrefly: ignore[bad-argument-type]
+          jnp.any(jnp.diff(xs) < 0),
+          'xs must be sorted.',
+      )
 
-    if not np.issubdtype(xs.dtype, np.floating):
-      raise ValueError(f'xs must be a float array, but got {xs.dtype}.')
-    if not np.issubdtype(ys.dtype, np.floating):
-      raise ValueError(f'ys must be a float array, but got {ys.dtype}.')
+      if not np.issubdtype(xs.dtype, np.floating):
+        raise ValueError(f'xs must be a float array, but got {xs.dtype}.')
+      if not np.issubdtype(ys.dtype, np.floating):
+        raise ValueError(f'ys must be a float array, but got {ys.dtype}.')
 
-    self._is_bool_param = is_bool_param
-    self._interpolation_mode = interpolation_mode
-    match interpolation_mode:
-      case InterpolationMode.PIECEWISE_LINEAR:
-        self._param = _PiecewiseLinearInterpolatedParam(xs=xs, ys=ys)
-      case InterpolationMode.STEP:
-        self._param = _StepInterpolatedParam(xs=xs, ys=ys)
-      case _:
-        raise ValueError('Unknown interpolation mode.')
+      self._is_bool_param = is_bool_param
+      self._interpolation_mode = interpolation_mode
+      match interpolation_mode:
+        case InterpolationMode.PIECEWISE_LINEAR:
+          self._param = _PiecewiseLinearInterpolatedParam(xs=xs, ys=ys)
+        case InterpolationMode.STEP:
+          self._param = _StepInterpolatedParam(xs=xs, ys=ys)
+        case _:
+          raise ValueError('Unknown interpolation mode.')
 
   @property
   def xs(self) -> array_typing.Array:
@@ -511,20 +516,21 @@ class InterpolatedVarTimeRho(InterpolatedParamBase):
     self._rho_interpolation_mode = rho_interpolation_mode
     self._time_interpolation_mode = time_interpolation_mode
 
-    sorted_indices = np.array(sorted(values.keys()))
-    rho_norm_interpolated_values = np.stack(
-        [
-            InterpolatedVarSingleAxis(
-                values[t], rho_interpolation_mode
-            ).get_value(rho_norm)
-            for t in sorted_indices
-        ],
-        axis=0,
-    )
-    self._time_interpolated_var = InterpolatedVarSingleAxis(
-        value=(sorted_indices, rho_norm_interpolated_values),
-        interpolation_mode=time_interpolation_mode,
-    )
+    with jax.ensure_compile_time_eval():
+      sorted_indices = np.array(sorted(values.keys()))
+      rho_norm_interpolated_values = np.stack(
+          [
+              InterpolatedVarSingleAxis(
+                  values[t], rho_interpolation_mode
+              ).get_value(rho_norm)
+              for t in sorted_indices
+          ],
+          axis=0,
+      )
+      self._time_interpolated_var = InterpolatedVarSingleAxis(
+          value=(sorted_indices, rho_norm_interpolated_values),
+          interpolation_mode=time_interpolation_mode,
+      )
 
   @property
   def xs(self) -> array_typing.Array:

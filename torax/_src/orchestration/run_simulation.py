@@ -24,6 +24,7 @@ new_sim_outputs = torax.run_simulation(torax_config)
 ```
 """
 
+import jax
 from torax._src.config import build_runtime_params
 from torax._src.orchestration import initial_state as initial_state_lib
 from torax._src.orchestration import jit_run_loop
@@ -38,11 +39,11 @@ def make_step_fn(
     torax_config: config.ToraxConfig,
 ) -> step_function.SimulationStepFn:
   """Constructs a `SimulationStepFn` from a `ToraxConfig` config object."""
-  models = torax_config.build_models()
-
-  solver = torax_config.solver.build_solver(
-      models=models,
-  )
+  with jax.ensure_compile_time_eval():
+    models = torax_config.build_models()
+    solver = torax_config.solver.build_solver(
+        models=models,
+    )
 
   runtime_params_provider = (
       build_runtime_params.RuntimeParamsProvider.from_config(torax_config)
@@ -104,6 +105,14 @@ def run_simulation(
     max_steps: int | None = None,
 ) -> output.StateHistory:
   """Runs a TORAX simulation using the config and returns the outputs.
+
+  This function can be transformed by JAX, e.g. `jax.jit(run_simulation)`. As
+  array shapes are then static, the returned history always has `max_steps + 1`
+  steps, where the steps after the last valid one are padded with NaN (use
+  `state_history.final_state` or `state_history.final_post_processed_outputs`
+  to read the last valid step), and `max_steps` must be set in the config or
+  passed as a static argument if the `torax_config` is traced. Neither the
+  progress bar nor timestep info is logged.
 
   Args:
     torax_config: The TORAX config to use for the simulation.

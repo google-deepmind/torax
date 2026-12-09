@@ -1154,6 +1154,198 @@ class StateHistoryTest(parameterized.TestCase):
     self.assertLen(history.model_states, 2)
     self.assertIsInstance(history.model_states[0], model_state_lib.ModelState)
 
+  def test_is_pytree(self):
+    # JAX transformations use placeholder, float0, ShapeDtypeStruct, and batched
+    # leaves.
+    placeholder_history = jax.tree.map(lambda _: object(), self.history)
+    self.assertIsInstance(placeholder_history, output.StateHistory)
+    self.assertIsNotNone(placeholder_history.times)
+    self.assertIsNotNone(placeholder_history.sim_error)
+
+    float0_history = jax.tree.map(
+        lambda x: np.zeros(np.shape(x), dtype=jax.dtypes.float0), self.history
+    )
+    self.assertEqual(float0_history.times.dtype, jax.dtypes.float0)
+    self.assertEqual(float0_history.sim_error.dtype, jax.dtypes.float0)  # pyrefly: ignore[missing-attribute]
+
+    time_varying_geo_config = config.ToraxConfig.from_dict(
+        self.torax_config.to_dict()
+    )
+    time_varying_geo_config.update_fields(
+        {'geometry.R_major': {0.0: 6.2, 0.2: 6.4}}
+    )
+    time_varying_geo_config.geometry.precompute()
+    time_varying_geo_history = output.StateHistory(
+        sim_error=sim_error_lib.SimError.NO_ERROR,
+        state_history=_stack_pytrees(self.sim_state),
+        post_processed_outputs_history=_stack_pytrees(self._output_state),
+        torax_config=time_varying_geo_config,
+    )
+    float0_tv_history = jax.tree.map(
+        lambda x: np.zeros(np.shape(x), dtype=jax.dtypes.float0),
+        time_varying_geo_history,
+    )
+    self.assertEqual(float0_tv_history.times.dtype, jax.dtypes.float0)
+
+    nan_leaf_history = jax.tree.map(
+        lambda x: jnp.full(np.shape(x), jnp.nan), self.history
+    )
+    self.assertTrue(bool(jnp.isnan(nan_leaf_history.sim_error)))  # pyrefly: ignore[bad-argument-type]
+
+    shape_history = jax.eval_shape(lambda: self.history)
+    self.assertEqual(shape_history.times.shape, (1,))
+    self.assertEqual(shape_history.sim_error.shape, ())
+
+    sim_state_t1 = dataclasses.replace(self.sim_state, t=jnp.asarray(0.1))
+
+    def _to_nan_or_zero(x):
+      arr = jnp.asarray(x)
+      if jnp.issubdtype(arr.dtype, jnp.floating):
+        return jnp.full_like(arr, jnp.nan)
+      return jnp.zeros_like(arr)
+
+    nan_state = jax.tree.map(_to_nan_or_zero, self.sim_state)
+    nan_outputs = jax.tree.map(_to_nan_or_zero, self._output_state)
+    outputs_t1 = dataclasses.replace(
+        self._output_state, Q_fusion=jnp.asarray(5.0)
+    )
+
+    def _make_padded_history(
+        valid_second_step: jax.Array,
+    ) -> output.StateHistory:
+      second_state = jax.tree.map(
+          lambda valid, pad: jnp.where(valid_second_step, valid, pad),
+          sim_state_t1,
+          nan_state,
+      )
+      second_outputs = jax.tree.map(
+          lambda valid, pad: jnp.where(valid_second_step, valid, pad),
+          outputs_t1,
+          nan_outputs,
+      )
+      return output.StateHistory(
+          sim_error=sim_error_lib.SimError.NO_ERROR,
+          state_history=_stack_pytrees(self.sim_state, second_state, nan_state),
+          post_processed_outputs_history=_stack_pytrees(
+              self._output_state, second_outputs, nan_outputs
+          ),
+          torax_config=self.torax_config,
+      )
+
+    padded_history = _make_padded_history(jnp.asarray(True))
+    np.testing.assert_allclose(padded_history.final_state.t, 0.1)
+    np.testing.assert_allclose(
+        padded_history.final_post_processed_outputs.Q_fusion, 5.0
+    )
+    unpadded_xr = output.StateHistory(
+        sim_error=sim_error_lib.SimError.NO_ERROR,
+        state_history=_stack_pytrees(self.sim_state, sim_state_t1),
+        post_processed_outputs_history=_stack_pytrees(
+            self._output_state, outputs_t1
+        ),
+        torax_config=self.torax_config,
+    ).simulation_output_to_xr()
+    xr.testing.assert_allclose(
+        padded_history.simulation_output_to_xr(), unpadded_xr
+    )
+
+    batched_history = jax.vmap(_make_padded_history)(
+        jnp.asarray([False, True])
+    )
+    self.assertEqual(batched_history.times.shape, (2, 3))
+    np.testing.assert_array_equal(batched_history.sim_error, [0, 0])
+    n_rho = self.history.rho_cell_norm.shape[0]
+    self.assertEqual(batched_history.rho_cell_norm.shape, (2, n_rho))
+    self.assertEqual(batched_history.rho_face_norm.shape, (2, n_rho + 1))
+    self.assertEqual(batched_history.rho_norm.shape, (2, n_rho + 2))
+    for seq in (
+        batched_history.geometries,
+        batched_history.core_profiles,
+        batched_history.core_sources,
+        batched_history.core_transport,
+        batched_history.solver_numeric_outputs,
+        batched_history.post_processed_outputs,
+        batched_history._edge_outputs,
+        batched_history.model_states,
+    ):
+      self.assertLen(seq, 3)
+    self.assertEqual(
+        batched_history.core_profiles[0].kinetic.T_i.value.shape, (2, n_rho)
+    )
+    np.testing.assert_allclose(
+        batched_history.final_state.t,
+        [float(self.sim_state.t), 0.1],
+    )
+    np.testing.assert_allclose(
+        batched_history.final_post_processed_outputs.Q_fusion,
+        [float(self._output_state.Q_fusion), 5.0],
+    )
+
+    nested_history = jax.vmap(jax.vmap(_make_padded_history))(
+        jnp.asarray([[False, True], [True, False]])
+    )
+    self.assertEqual(nested_history.times.shape, (2, 2, 3))
+    self.assertEqual(nested_history.rho_cell_norm.shape, (2, 2, n_rho))
+    self.assertEqual(nested_history.rho_face_norm.shape, (2, 2, n_rho + 1))
+    self.assertEqual(nested_history.rho_norm.shape, (2, 2, n_rho + 2))
+    self.assertLen(nested_history.core_profiles, 3)
+    self.assertEqual(
+        nested_history.core_profiles[0].kinetic.T_i.value.shape, (2, 2, n_rho)
+    )
+    np.testing.assert_allclose(
+        nested_history.final_state.t,
+        [[float(self.sim_state.t), 0.1], [0.1, float(self.sim_state.t)]],
+    )
+    np.testing.assert_allclose(
+        nested_history.final_post_processed_outputs.Q_fusion,
+        [
+            [float(self._output_state.Q_fusion), 5.0],
+            [5.0, float(self._output_state.Q_fusion)],
+        ],
+    )
+
+    def _scaled_batched_loss(scales: jax.Array) -> jax.Array:
+      def _make_one(scale: jax.Array, valid_second: jax.Array):
+        scaled_t1 = dataclasses.replace(sim_state_t1, t=0.1 * scale)
+        second = jax.tree.map(
+            lambda v, p: jnp.where(valid_second, v, p), scaled_t1, nan_state
+        )
+        return output.StateHistory(
+            sim_error=sim_error_lib.SimError.NO_ERROR,
+            state_history=_stack_pytrees(self.sim_state, second, nan_state),
+            post_processed_outputs_history=_stack_pytrees(
+                self._output_state, outputs_t1, nan_outputs
+            ),
+            torax_config=self.torax_config,
+        )
+
+      batched = jax.vmap(_make_one)(scales, jnp.asarray([False, True]))
+      return jnp.sum(batched.final_state.t)
+
+    np.testing.assert_allclose(
+        jax.grad(_scaled_batched_loss)(jnp.asarray([2.0, 3.0])), [0.0, 0.1]
+    )
+
+  def test_config_to_json_rejects_non_jax_unserializable_objects(self):
+    class _NotSerializable:
+
+      def tolist(self):
+        return [1, 2, 3]
+
+    bad_config = self.torax_config.model_copy(
+        update={
+            'time_step_calculator': (
+                self.torax_config.time_step_calculator.model_copy(
+                    update={'t_final': _NotSerializable()}
+                )
+            )
+        }
+    )
+    with self.assertRaisesRegex(
+        (TypeError, ValueError), 'not JSON serializable'
+    ):
+      output._config_to_json(bad_config)
+
 
 if __name__ == '__main__':
   absltest.main()

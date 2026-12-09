@@ -50,23 +50,43 @@ from torax._src.time_step_calculator import time_step_calculator as ts
 
 
 @jax.jit(static_argnames=['allow_backtracking'])
-def has_any_step_error(
+def _check_for_errors(
     output_state: sim_state.SimState,
     post_processed_outputs: post_processing.PostProcessedOutputs,
-    T_min_eV: float,
+    T_min_eV: array_typing.FloatScalar,
     allow_backtracking: bool,
-) -> jax.Array:
-  """Single fused XLA check returning True if any error condition is met."""
-  return (
-      output_state.core_profiles.below_minimum_temperature(T_min_eV)
-      | output_state.core_profiles.negative_temperature_or_density()
-      | output_state.has_nan()
-      | ~output_state.core_profiles.quasineutrality_satisfied()
-      | post_processed_outputs.has_nan()
-      | (
-          allow_backtracking
-          & (output_state.solver_numeric_outputs.solver_error_state == 1)
-      )
+) -> array_typing.IntScalar:
+  """Single fused XLA check returning the integer value of the `SimError`."""
+  core_profiles = output_state.core_profiles
+  # In decreasing order of priority. Reaching the minimum time step (which is
+  # the case if the solver did not converge with adaptive stepping) is often
+  # caused by other errors, so those are checked first to be more informative.
+  reached_min_dt = (
+      output_state.solver_numeric_outputs.solver_error_state == 1
+      if allow_backtracking
+      else False
+  )
+  errors = (
+      (
+          sim_error.SimError.LOW_TEMPERATURE_COLLAPSE,
+          core_profiles.below_minimum_temperature(T_min_eV),
+      ),
+      (
+          sim_error.SimError.NEGATIVE_CORE_PROFILES,
+          core_profiles.negative_temperature_or_density(),
+      ),
+      (sim_error.SimError.NAN_DETECTED, output_state.has_nan()),
+      (
+          sim_error.SimError.QUASINEUTRALITY_BROKEN,
+          ~core_profiles.quasineutrality_satisfied(),
+      ),
+      (sim_error.SimError.NAN_DETECTED, post_processed_outputs.has_nan()),
+      (sim_error.SimError.REACHED_MIN_DT, reached_min_dt),
+  )
+  return jnp.select(
+      [has_error for _, has_error in errors],
+      [error.value for error, _ in errors],
+      default=sim_error.SimError.NO_ERROR.value,
   )
 
 
@@ -142,64 +162,77 @@ class SimulationStepFn:
     """Returns the `TimeStepCalculator` used by the step function."""
     return self._time_step_calculator
 
-  def is_done(self, t: jax.Array) -> bool | jax.Array:
+  def is_done(
+      self,
+      t: jax.Array,
+      runtime_params_overrides: (
+          build_runtime_params.RuntimeParamsProvider | None
+      ) = None,
+  ) -> bool | jax.Array:
     """Returns whether the simulation has reached `t_final`."""
+    runtime_params_provider = (
+        runtime_params_overrides or self._runtime_params_provider
+    )
     return self._time_step_calculator.is_done(
         t=t,
-        t_final=self._runtime_params_provider.time_step_calculator.t_final,
-        tolerance=self._runtime_params_provider.time_step_calculator.tolerance,
+        t_final=runtime_params_provider.time_step_calculator.t_final,
+        tolerance=runtime_params_provider.time_step_calculator.tolerance,
     )
 
   def check_for_errors(
       self,
       output_state: sim_state.SimState,
       post_processed_outputs: post_processing.PostProcessedOutputs,
+      runtime_params_overrides: (
+          build_runtime_params.RuntimeParamsProvider | None
+      ) = None,
   ) -> sim_error.SimError:
     """Checks for errors in the simulation state and post-processed outputs.
 
     Args:
       output_state: Simulation state to check.
       post_processed_outputs: Post-processed outputs to check.
+      runtime_params_overrides: Optional runtime parameters provider override.
 
     Returns:
       A `SimError` enum value indicating any detected error, or
       `SimError.NO_ERROR` if none.
     """
-    if not bool(
-        has_any_step_error(
-            output_state,
-            post_processed_outputs,
-            self._runtime_params_provider.numerics.T_min_eV,
-            bool(
-                self._runtime_params_provider.time_step_calculator.allow_backtracking
-            ),
+    error = sim_error.SimError(
+        int(
+            self.check_for_errors_jax(
+                output_state,
+                post_processed_outputs,
+                runtime_params_overrides=runtime_params_overrides,
+            )
         )
-    ):
-      return sim_error.SimError.NO_ERROR
+    )
+    # Log details only for the component responsible for the error.
+    if error == sim_error.SimError.NEGATIVE_CORE_PROFILES:
+      output_state.check_for_errors()
+    elif error == sim_error.SimError.NAN_DETECTED:
+      if output_state.check_for_errors() == sim_error.SimError.NO_ERROR:
+        post_processed_outputs.check_for_errors()
+    return error
 
-    # Low-temperature collapse check
-    if output_state.core_profiles.below_minimum_temperature(
-        self._runtime_params_provider.numerics.T_min_eV
-    ):
-      return sim_error.SimError.LOW_TEMPERATURE_COLLAPSE
-
-    state_error = output_state.check_for_errors()
-    if state_error != sim_error.SimError.NO_ERROR:
-      return state_error
-
-    post_processed_error = post_processed_outputs.check_for_errors()
-    if post_processed_error != sim_error.SimError.NO_ERROR:
-      return post_processed_error
-
-    # Check if reached the minimum time step last - this is often caused by
-    # other errors so check those first to give more informative error messages.
-    if self._runtime_params_provider.time_step_calculator.allow_backtracking:
-      if output_state.solver_numeric_outputs.solver_error_state == 1:
-        # If using adaptive stepping and the solver did not converge we must
-        # have reached the minimum time step, so we can exit the simulation.
-        return sim_error.SimError.REACHED_MIN_DT
-
-    return sim_error.SimError.NO_ERROR
+  def check_for_errors_jax(
+      self,
+      output_state: sim_state.SimState,
+      post_processed_outputs: post_processing.PostProcessedOutputs,
+      runtime_params_overrides: (
+          build_runtime_params.RuntimeParamsProvider | None
+      ) = None,
+  ) -> array_typing.IntScalar:
+    """JAX-traceable `check_for_errors`, returning the value of the `SimError`."""
+    runtime_params_provider = (
+        runtime_params_overrides or self._runtime_params_provider
+    )
+    return _check_for_errors(
+        output_state,
+        post_processed_outputs,
+        runtime_params_provider.numerics.T_min_eV,
+        bool(runtime_params_provider.time_step_calculator.allow_backtracking),
+    )
 
   @jax.jit
   def __call__(
@@ -350,7 +383,10 @@ class SimulationStepFn:
       # and an error will be raised when the state is checked. Here we set a
       # the bool min_dt_reached to True to indicate that we should exit the
       # simulation.
-      if self.runtime_params_provider.time_step_calculator.allow_backtracking:
+      runtime_params_provider = (
+          runtime_params_overrides or self.runtime_params_provider
+      )
+      if runtime_params_provider.time_step_calculator.allow_backtracking:
         exit_min_dt = prev_state.solver_numeric_outputs.solver_error_state == 1
       else:
         exit_min_dt = False

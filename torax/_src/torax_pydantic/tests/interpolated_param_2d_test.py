@@ -873,6 +873,104 @@ class Grid1DTest(parameterized.TestCase):
     self.assertEqual(grid.nx, 5)
     self.assertEqual(data, {'nx': 5})
 
+  def test_cell_widths_inside_jit_does_not_leak_tracers(self):
+    face_centers = np.array([0.0, 0.1, 0.3, 0.6, 1.0])
+    expected_widths = np.array([0.1, 0.2, 0.3, 0.4])
+
+    with self.subTest('static_aux_data_in_time_varying_array'):
+      tva = interpolated_param_2d.TimeVaryingArray.model_validate(
+          (_RHO_NORM_ARRAY, _VALUES_ARRAY)
+      )
+      interpolated_param_2d.set_grid(
+          tva, grid=interpolated_param_2d.Grid1D(face_centers=face_centers)
+      )
+
+      @jax.jit
+      def get_widths(
+          arr: interpolated_param_2d.TimeVaryingArray,
+      ) -> jax.Array:
+        assert arr.grid is not None
+        return arr.grid.cell_widths
+
+      np.testing.assert_allclose(get_widths(tva), expected_widths)
+      assert tva.grid is not None
+      self.assertNotIsInstance(tva.grid.cell_widths, jax.core.Tracer)
+      np.testing.assert_allclose(tva.grid.cell_widths, expected_widths)
+      np.testing.assert_allclose(
+          jax.jit(lambda x: x + tva.grid.cell_widths)(jnp.ones(4)),
+          1.0 + expected_widths,
+      )
+
+    with self.subTest('closed_over_grid_and_time_varying_array'):
+      closed_grid = interpolated_param_2d.Grid1D(face_centers=face_centers)
+      closed_tva = interpolated_param_2d.TimeVaryingArray.model_validate(
+          (_RHO_NORM_ARRAY, _VALUES_ARRAY)
+      )
+      interpolated_param_2d.set_grid(closed_tva, grid=closed_grid)
+
+      @jax.jit
+      def eval_closed_over(t: jax.Array):
+        return (
+            closed_grid.cell_widths,
+            closed_tva.get_value(t, grid_type='cell'),
+            closed_tva.get_value(t, grid_type='face'),
+            closed_tva.get_value(t, grid_type='face_right'),
+        )
+
+      widths, cell, face, face_right = eval_closed_over(jnp.asarray(0.0))
+      self.assertNotIsInstance(closed_grid.cell_widths, jax.core.Tracer)
+      np.testing.assert_allclose(widths, expected_widths)
+      np.testing.assert_allclose(
+          cell, closed_tva.get_value(0.0, grid_type='cell')
+      )
+      np.testing.assert_allclose(
+          face, closed_tva.get_value(0.0, grid_type='face')
+      )
+      np.testing.assert_allclose(
+          face_right, closed_tva.get_value(0.0, grid_type='face_right')
+      )
+
+    with self.subTest('sparse_time_varying_array_aux_data_and_closed_over'):
+      sparse = interpolated_param_2d.SparseTimeVaryingArray.model_validate(
+          {0.0: {(0.2, 0.8): 1.5}, 1.0: {(0.2, 0.8): 2.5}}
+      )
+      interpolated_param_2d.set_grid(
+          sparse, grid=interpolated_param_2d.Grid1D(face_centers=face_centers)
+      )
+
+      @jax.jit
+      def eval_sparse(
+          arr: interpolated_param_2d.SparseTimeVaryingArray, t: jax.Array
+      ):
+        assert arr.grid is not None
+        assert sparse.grid is not None
+        return (
+            arr.grid.cell_widths,
+            sparse.grid.cell_widths,
+            arr.get_value(t, grid_type='cell'),
+            sparse.get_value(t, grid_type='face'),
+        )
+
+      traced_w, closed_w, sparse_cell, sparse_face = eval_sparse(
+          sparse, jnp.asarray(0.5)
+      )
+      assert sparse.grid is not None
+      self.assertNotIsInstance(sparse.grid.cell_widths, jax.core.Tracer)
+      np.testing.assert_allclose(traced_w, expected_widths)
+      np.testing.assert_allclose(closed_w, expected_widths)
+      np.testing.assert_allclose(
+          sparse_cell, sparse.get_value(0.5, grid_type='cell')
+      )
+      np.testing.assert_allclose(
+          sparse_face, sparse.get_value(0.5, grid_type='face')
+      )
+
+    with self.subTest('traced_grid_argument'):
+      traced_grid = interpolated_param_2d.Grid1D(face_centers=face_centers)
+      np.testing.assert_allclose(
+          jax.jit(lambda g: g.cell_widths)(traced_grid), expected_widths
+      )
+
 
 if __name__ == '__main__':
   absltest.main()

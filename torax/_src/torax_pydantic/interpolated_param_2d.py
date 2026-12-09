@@ -98,7 +98,8 @@ class Grid1D(config_base.ConfigBase):
   @functools.cached_property
   def cell_widths(self) -> jax.Array:
     """Widths of cells."""
-    return jnp.diff(self.face_centers)
+    with jax.ensure_compile_time_eval():
+      return jnp.diff(self.face_centers)
 
   def __eq__(self, other: Self) -> bool:  # pyrefly: ignore[bad-override]
     """Custom equality to handle numpy array comparison."""

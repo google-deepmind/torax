@@ -496,9 +496,8 @@ class GeometryTest(parameterized.TestCase):
     inter1 = self._make_intermediates(diverted=np.array(True))
     geo0 = standard_geometry.build_standard_geometry(inter0)
     geo1 = standard_geometry.build_standard_geometry(inter1)
-    interp_geo = base.InterpolatedGeometry(
-        times=np.array([0.0, 10.0]),
-        stacked_geometry=geometry.stack_geometries([geo0, geo1]),
+    interp_geo = base.InterpolatedGeometry.from_geometries(
+        {0.0: geo0, 10.0: geo1}
     )
     geo_left = interp_geo.get_value(2.0)
     assert isinstance(geo_left, standard_geometry.StandardGeometry)

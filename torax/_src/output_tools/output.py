@@ -16,7 +16,7 @@
 
 from collections.abc import Sequence
 import functools
-from typing import Any
+from typing import Any, Self, cast
 
 import os
 
@@ -47,17 +47,36 @@ import xarray as xr
 # Internal import.
 
 
-def _unstack_pytree(tree: Any) -> tuple[Any, ...]:
-  """Unstacks a PyTree with stacked array leaves along the leading axis."""
+def _unstack_pytree(tree: Any, axis: int = 0) -> tuple[Any, ...]:
+  """Unstacks a PyTree with stacked array leaves along `axis`."""
   leaves, treedef = jax.tree.flatten(tree)
   if not leaves:
     return ()
-  num_steps = leaves[0].shape[0]
-  unstacked_leaves = [jnp.unstack(x) for x in leaves]
+  num_steps = leaves[0].shape[axis]
+  unstacked_leaves = [jnp.unstack(x, axis=axis) for x in leaves]
   return tuple(
       jax.tree.unflatten(treedef, [leaf[i] for leaf in unstacked_leaves])
       for i in range(num_steps)
   )
+
+
+def _config_to_json(torax_config: config.ToraxConfig) -> str:
+  """Serializes `torax_config` to JSON, also if its values are JAX arrays."""
+  try:
+    return torax_config.model_dump_json()
+  except ValueError:
+    # The values of a config returned from a JAX transformation are JAX arrays,
+    # which Pydantic can only serialize with a fallback, and then warns about.
+    def _jax_array_to_list(x: Any) -> Any:
+      if isinstance(x, jax.Array):
+        return x.tolist()
+      raise TypeError(
+          f"Object of type {type(x).__name__} is not JSON serializable"
+      )
+
+    return torax_config.model_dump_json(
+        fallback=_jax_array_to_list, warnings=False
+    )
 
 
 def load_state_file(filepath: str) -> xr.DataTree:
@@ -119,7 +138,7 @@ def stitch_state_files(
   Returns:
     A xr.DataTree containing the stitched dataset.
   """
-  previous_datatree = load_state_file(file_restart.filename)  # pyrefly: ignore[bad-argument-type]
+  previous_datatree = load_state_file(str(file_restart.filename))
   np.testing.assert_array_equal(
       previous_datatree.coords[output_keys.RHO_CELL_NORM].as_numpy(),
       datatree.coords[output_keys.RHO_CELL_NORM].as_numpy(),
@@ -150,14 +169,23 @@ def stitch_state_files(
   return concat_datatrees(previous_datatree, datatree)
 
 
+@jax.tree_util.register_pytree_node_class
 class StateHistory:
-  """A history of the state of the simulation and its error state."""
+  """A history of the state of the simulation and its error state.
+
+  This is a JAX PyTree, so it can be returned from JAX transformations. Array
+  shapes are then static, so the history has `max_steps + 1` steps, where the
+  steps after the last valid one are padded with NaN (floats) or zero (other
+  dtypes). `final_state` and `final_post_processed_outputs` return the last
+  valid step, and `simulation_output_to_xr` removes the padding. The values of
+  `torax_config` are then JAX arrays, so `model_dump_json` fails on it.
+  """
 
   def __init__(
       self,
       state_history: sim_state.SimState,
       post_processed_outputs_history: post_processing.PostProcessedOutputs,
-      sim_error: sim_error_lib.SimError,
+      sim_error: sim_error_lib.SimError | array_typing.IntScalar,
       torax_config: config.ToraxConfig,
   ):
     """Initializes StateHistory from simulation state and output histories.
@@ -169,10 +197,12 @@ class StateHistory:
       sim_error: Final simulation error status.
       torax_config: ToraxConfig used to run the simulation.
     """
+    # JAX also calls this (via `tree_unflatten`) with traced, batched or
+    # placeholder leaves, so the leaves must not be validated or operated on.
+    self._state_history = state_history
     self._sim_error = sim_error
     self._torax_config = torax_config
-    self._times = jnp.asarray(state_history.t)
-    chex.assert_rank(self.times, 1)
+    self._times: array_typing.Array = cast(array_typing.Array, state_history.t)
     self._core_profiles: core_profiles_lib.CoreProfiles = (
         state_history.core_profiles
     )
@@ -196,14 +226,41 @@ class StateHistory:
         state_history.model_state
     )
 
-    # The rho grid does not change in time so we can just take the first one.
-    self._rho_cell_norm = state_history.geometry.rho_norm[0]
-    self._rho_face_norm = state_history.geometry.rho_face_norm[0]
-    self._rho_norm = jnp.concatenate([
-        jnp.zeros(1, dtype=self.rho_cell_norm.dtype),
-        self.rho_cell_norm,
-        jnp.ones(1, dtype=self.rho_cell_norm.dtype),
-    ])
+  def tree_flatten(self) -> tuple[tuple[Any, ...], None]:
+    """Flattens the StateHistory for JAX PyTree registration."""
+    sim_error = self._sim_error
+    if isinstance(sim_error, sim_error_lib.SimError):
+      sim_error = sim_error.value
+    children = (
+        self._state_history,
+        self._stacked_post_processed_outputs,
+        sim_error,
+        self._torax_config,
+    )
+    return children, None
+
+  @classmethod
+  def tree_unflatten(cls, aux_data: None, children: tuple[Any, ...]) -> Self:
+    """Unflattens a StateHistory from JAX auxiliary data and children."""
+    del aux_data
+    return cls(*children)
+
+  @property
+  def _time_axis(self) -> int:
+    return self.times.ndim - 1
+
+  def _take_last_valid(self, tree: Any) -> Any:
+    """Selects the last non-NaN time step from a stacked PyTree."""
+    last_idx = jnp.maximum(jnp.sum(~jnp.isnan(self.times), axis=-1) - 1, 0)
+    time_axis = self._time_axis
+    return jax.tree.map(
+        lambda x: jnp.take_along_axis(
+            x,
+            jnp.expand_dims(last_idx, axis=tuple(range(time_axis, x.ndim))),
+            axis=time_axis,
+        ).squeeze(axis=time_axis),
+        tree,
+    )
 
   @property
   def _output_grid_context(self) -> output_grid_context.OutputGridContext:
@@ -221,8 +278,22 @@ class StateHistory:
 
   @property
   def sim_error(self) -> sim_error_lib.SimError:
-    """Returns the simulation error state."""
-    return self._sim_error
+    """Returns the simulation error state.
+
+    This is the integer value of the `SimError` instead if it is traced or
+    batched by a JAX transformation.
+    """
+    sim_error = self._sim_error
+    if (
+        isinstance(sim_error, int) and not isinstance(sim_error, bool)
+    ) or (
+        isinstance(sim_error, jax.Array | np.ndarray | np.integer)
+        and not isinstance(sim_error, jax.core.Tracer)
+        and sim_error.ndim == 0
+        and np.issubdtype(sim_error.dtype, np.integer)
+    ):
+      return sim_error_lib.SimError(int(sim_error))
+    return sim_error  # pyrefly: ignore[bad-return]
 
   @property
   def times(self) -> array_typing.Array:
@@ -230,65 +301,92 @@ class StateHistory:
     return self._times
 
   @property
+  def final_state(self) -> sim_state.SimState:
+    """Returns the `SimState` at the last valid (non-padded) step."""
+    return self._take_last_valid(self._state_history)
+
+  @property
+  def final_post_processed_outputs(
+      self,
+  ) -> post_processing.PostProcessedOutputs:
+    """Returns the `PostProcessedOutputs` at the last valid (non-padded) step."""
+    return self._take_last_valid(self._stacked_post_processed_outputs)
+
+  @property
   def rho_cell_norm(self) -> array_typing.FloatVectorCell:
     """Returns the normalized toroidal coordinate on the cell grid."""
-    return self._rho_cell_norm
+    # The rho grid does not change in time so we can just take the first one.
+    return self._geometry.rho_norm[..., 0, :]
 
   @property
   def rho_face_norm(self) -> array_typing.FloatVectorFace:
     """Returns the normalized toroidal coordinate on the face grid."""
-    return self._rho_face_norm
+    # The rho grid does not change in time so we can just take the first one.
+    return self._geometry.rho_face_norm[..., 0, :]
 
   @property
   def rho_norm(self) -> array_typing.FloatVectorCellPlusBoundaries:
     """Returns the rho on the cell grid with the left and right face boundaries."""
-    return self._rho_norm
+    rho_cell_norm = self.rho_cell_norm
+    boundary_shape = (*rho_cell_norm.shape[:-1], 1)
+    return jnp.concatenate(
+        [
+            jnp.zeros(boundary_shape, dtype=rho_cell_norm.dtype),
+            rho_cell_norm,
+            jnp.ones(boundary_shape, dtype=rho_cell_norm.dtype),
+        ],
+        axis=-1,
+    )
 
   @functools.cached_property
   def geometries(self) -> Sequence[geometry_lib.Geometry]:
     """Returns the geometries of the simulation."""
-    return _unstack_pytree(self._geometry)
+    return _unstack_pytree(self._geometry, axis=self._time_axis)
 
   @functools.cached_property
   def core_profiles(self) -> Sequence[core_profiles_lib.CoreProfiles]:
     """Returns the core profiles."""
-    return _unstack_pytree(self._core_profiles)
+    return _unstack_pytree(self._core_profiles, axis=self._time_axis)
 
   @functools.cached_property
   def core_sources(self) -> Sequence[core_sources_lib.CoreSources]:
     """Returns the core sources for the simulation."""
-    return _unstack_pytree(self._core_sources)
+    return _unstack_pytree(self._core_sources, axis=self._time_axis)
 
   @functools.cached_property
   def core_transport(self) -> Sequence[transport_coeffs.CoreTransport]:
     """Returns the core transport for the simulation."""
-    return _unstack_pytree(self._stacked_core_transport)
+    return _unstack_pytree(self._stacked_core_transport, axis=self._time_axis)
 
   @functools.cached_property
   def solver_numeric_outputs(
       self,
   ) -> Sequence[solver_numeric_outputs_lib.SolverNumericOutputs]:
     """Returns the solver numeric outputs."""
-    return _unstack_pytree(self._stacked_solver_numeric_outputs)
+    return _unstack_pytree(
+        self._stacked_solver_numeric_outputs, axis=self._time_axis
+    )
 
   @functools.cached_property
   def post_processed_outputs(
       self,
   ) -> Sequence[post_processing.PostProcessedOutputs]:
     """Returns the post processed outputs for the simulation."""
-    return _unstack_pytree(self._stacked_post_processed_outputs)
+    return _unstack_pytree(
+        self._stacked_post_processed_outputs, axis=self._time_axis
+    )
 
   @functools.cached_property
   def _edge_outputs(self) -> Sequence[edge_base.EdgeModelOutputs | None]:
     """Returns the edge outputs for the simulation."""
     if self._stacked_edge_outputs is None:
-      return (None,) * len(self.times)
-    return _unstack_pytree(self._stacked_edge_outputs)
+      return (None,) * self.times.shape[-1]
+    return _unstack_pytree(self._stacked_edge_outputs, axis=self._time_axis)
 
   @functools.cached_property
   def model_states(self) -> Sequence[model_state_lib.ModelState]:
     """Returns the model states for the simulation."""
-    return _unstack_pytree(self._stacked_model_state)
+    return _unstack_pytree(self._stacked_model_state, axis=self._time_axis)
 
   def _build_top_level_dataset(self) -> xr.Dataset:
     """Builds the top-level xr.Dataset with coordinates and config metadata."""
@@ -326,7 +424,7 @@ class StateHistory:
     return xr.Dataset(
         data_vars=None,
         coords=coords,
-        attrs={output_keys.CONFIG: self.torax_config.model_dump_json()},
+        attrs={output_keys.CONFIG: _config_to_json(self.torax_config)},
     )
 
   def _build_profiles_and_scalars_datasets(
@@ -406,7 +504,8 @@ class StateHistory:
     """Build an xr.DataTree of the simulation output.
 
     This method converts JAX arrays to NumPy arrays and cannot be called under
-    `jax.jit`.
+    `jax.jit`. Steps that were padded because the simulation was run under a
+    JAX transformation are not included.
 
     Returns:
       A xr.DataTree containing a single top level xr.Dataset and four child
@@ -427,6 +526,20 @@ class StateHistory:
             transport component outputs, if any are present.
         - model_state: Contains cross-timestep model states, if any are active.
     """
+    chex.assert_rank(self.times, 1)
+    num_valid = int(np.sum(~np.isnan(np.asarray(self.times))))
+    if num_valid < len(self.times):
+      state_history, post_processed_outputs_history = jax.tree.map(
+          lambda x: x[:num_valid],
+          (self._state_history, self._stacked_post_processed_outputs),
+      )
+      return StateHistory(
+          state_history,
+          post_processed_outputs_history,
+          self._sim_error,
+          self._torax_config,
+      ).simulation_output_to_xr()
+
     profiles_dataset, scalars_dataset = (
         self._build_profiles_and_scalars_datasets()
     )
