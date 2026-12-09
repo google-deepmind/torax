@@ -340,8 +340,22 @@ class QualikizBasedTransportModel(component.ComponentTransportModel):
     # while the gyrobohm flux reference length is the minor radius (a_minor).
     # We rescale the normalized logarithmic gradient by the ratio of the two
     # reference lengths (geo.R_major / geo.a_minor).
+    # Divide qi by the physical (unstabilized) ion temperature gradient length
+    # R/L_Ti rather than qualikiz_inputs.lref_over_lti, which is reduced by
+    # the fast-ion stabilization factor in apply_fast_ion_stabilization.
+    # Dividing by the stabilized gradient would artificially amplify the
+    # resulting diffusive heat flux (-chi_i * dT_i/dr) by that factor.
+    raw_lref_over_lti = (
+        quasilinear_utils.calculate_normalized_logarithmic_gradient(
+            var=core_profiles.kinetic.T_i,
+            radial_coordinate=geo.r_mid,
+            radial_face_coordinate=geo.r_mid_face,
+            reference_length=geo.R_major,
+            two_point_mask=two_point_mask,
+        )
+    )
     chi_face_ion = (
-        ((geo.R_major / geo.a_minor) * qi) / qualikiz_inputs.lref_over_lti
+        ((geo.R_major / geo.a_minor) * qi) / raw_lref_over_lti
     ) * qualikiz_inputs.chiGB
     chi_face_el = (
         ((geo.R_major / geo.a_minor) * qe) / qualikiz_inputs.lref_over_lte
