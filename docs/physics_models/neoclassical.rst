@@ -13,10 +13,15 @@ analytical sub-model (see :ref:`neoclassical_config` for options and defaults):
   |redl2021|, or zero.
 * **Conductivity** (``conductivity``): Sauter |sauter99| or Redl |redl2021|.
 * **Transport** (``transport``): Angioni-Sauter |angioni2000|, providing
-  :math:`\chi_{i,\mathrm{neo}}`, :math:`\chi_{e,\mathrm{neo}}`,
-  :math:`D_{e,\mathrm{neo}}`, and :math:`V_{e,\mathrm{neo}}` (including the
-  Ware pinch), with an optional near-axis ion heat conductivity correction from
-  |shaing1997|; or zero.
+  diagonal heat conductivities :math:`\chi_{i,\mathrm{neo}}` and
+  :math:`\chi_{e,\mathrm{neo}}`, off-diagonal heat convection velocities
+  :math:`V_{i,\mathrm{neo}}^{\mathrm{heat}}` and
+  :math:`V_{e,\mathrm{neo}}^{\mathrm{heat}}`, particle diffusivity
+  :math:`D_{e,\mathrm{neo}}`, and particle convection
+  :math:`V_{e,\mathrm{neo}}` (including the Ware pinch), with an optional
+  near-axis ion correction from |shaing1997| (blending
+  :math:`\chi_{i,\mathrm{neo}}` and tapering
+  :math:`V_{i,\mathrm{neo}}^{\mathrm{heat}}` toward the axis); or zero.
 * **Poloidal velocity** (``poloidal_velocity``): Kim |kim1991|, or zero. See
   :ref:`rotation_physics`.
 

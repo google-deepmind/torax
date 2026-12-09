@@ -160,6 +160,7 @@ class AngioniSauterModel(base.NeoclassicalTransportModel):
         1.0,  # Pure Angioni-Sauter when correction disabled
     )
 
+    assert angioni_sauter.v_heat_face_ion is not None
     return transport_coeffs.NeoclassicalTransport(
         # Ion transport blend: (1-alpha)*Shaing + alpha*Angioni-Sauter
         chi_face_ion=(1.0 - alpha) * shaing.chi_face_ion
@@ -169,6 +170,8 @@ class AngioniSauterModel(base.NeoclassicalTransportModel):
         d_face_el=angioni_sauter.d_face_el,
         v_face_el=angioni_sauter.v_face_el,
         v_face_el_ware=angioni_sauter.v_face_el_ware,
+        v_heat_face_ion=alpha * angioni_sauter.v_heat_face_ion,
+        v_heat_face_el=angioni_sauter.v_heat_face_el,
     )
 
   def __hash__(self) -> int:
@@ -280,7 +283,7 @@ def _calculate_angioni_sauter_transport(
       eps=1e-7,
   )
 
-  # --- Step 5: Calculate neoclassical fluxes ---
+  # --- Step 5: Calculate neoclassical flux inputs ---
   pe = core_profiles.pressure_thermal_e.face_value()
   pi = core_profiles.pressure_thermal_i.face_value()
   Rpe = pe / (pe + pi)
@@ -303,16 +306,54 @@ def _calculate_angioni_sauter_transport(
       / (2 * jnp.pi * geometry.gm5_face)
   )
 
-  # Total electron heat flux Q_e = B_e2 * T_e / (dpsi/drho) (see Angioni Sec 5)
-  Be2 = (
+  # --- Step 6: Extract transport coefficients --- Angioni Section 5.
+  # Decompose heat fluxes Q = B_2 * T / (dpsi/drho) analytically into diagonal
+  # diffusivity (proportional to dln(T)/dpsi) and off-diagonal heat convection:
+  #   Q_e = -chi_e * <|grad rho|^2> * n_e * dT_e/drho
+  #         + V_heat_e * <|grad rho|> * n_e * T_e
+  #   Q_i = -chi_i * <|grad rho|^2> * n_i * dT_i/drho
+  #         + V_heat_i * <|grad rho|> * n_i * T_i
+  # Mirroring the particle flux decomposition below, this avoids dividing by
+  # dln(T)/dpsi and stays smooth across flat or inverted temperature profiles.
+  #
+  # All transport quantities have constant extrapolation to the magnetic axis
+  # to avoid division by near-zero and unphysical values.
+
+  grad_rho_sq = geometry.rho_b**2 * geometry.g1_over_vpr2_face
+  grad_rho = geometry.rho_b * geometry.g0_over_vpr_face
+  dpsi_drho_bulk = dpsi_drhon[1:] / geometry.rho_b
+
+  # Electron heat flux (Angioni Sec 5, B_e2 = L_diag_e * dlnte_dpsi + Be2_off):
+  L_diag_e = Lmn_e[:, 1, 0] + Lmn_e[:, 1, 1]
+  Be2_offdiag = (
       Lmn_e[:, 1, 0] * dlnne_dpsi
-      + (Lmn_e[:, 1, 0] + Lmn_e[:, 1, 1]) * dlnte_dpsi
       + (1 - Rpe) / Rpe * Lmn_e[:, 1, 0] * dlnni_dpsi
       + (1 - Rpe) / Rpe * (Lmn_e[:, 1, 0] + alpha * Lmn_e[:, 1, 3]) * dlnti_dpsi
       + Lmn_e[:, 1, 2] * E_parallel_B_over_B2
   )
+  chi_neo_e_bulk = math_utils.safe_divide(
+      num=-L_diag_e[1:],
+      denom=(
+          core_profiles.kinetic.n_e.face_value()[1:]
+          * dpsi_drho_bulk**2
+          * grad_rho_sq[1:]
+      ),
+      eps=_SAFE_DIVIDE_EPS,
+  )
+  chi_neo_e = jnp.concatenate([chi_neo_e_bulk[0:1], chi_neo_e_bulk])
 
-  # Total ion heat flux Q_i = B_i2 * T_i / (dpsi/drho) (see Angioni Sec 5)
+  v_heat_neo_e_bulk = math_utils.safe_divide(
+      num=Be2_offdiag[1:],
+      denom=(
+          dpsi_drho_bulk
+          * grad_rho[1:]
+          * core_profiles.kinetic.n_e.face_value()[1:]
+      ),
+      eps=_SAFE_DIVIDE_EPS,
+  )
+  v_heat_neo_e = jnp.concatenate([v_heat_neo_e_bulk[0:1], v_heat_neo_e_bulk])
+
+  # Ion heat flux (Angioni Sec 5, B_i2 = L_diag_i * dlnti_dpsi + Bi2_off):
   # NOTE: Reproduces the published B_i2 (p. 1233), which has two minor
   # approximations when expanding Eq. (28b):
   # 1. It omits +alpha * (1 - Rpe) / Rpe * L_41^e * dln(T_i)/dpsi from the
@@ -322,55 +363,41 @@ def _calculate_angioni_sauter_transport(
   #    (1 - Rpe) / Rpe, rather than keeping n_i / n_e for an impure plasma.
   # Since L_4m^e / L_22^i ~ O((m_e / m_i)**0.5), these affect chi_i by at most
   # ~3% (banana-regime deuterium), so the published form is kept as-is.
-  Bi2 = (
+  L_diag_i = (
+      Lmn_i[:, 1, 1]
+      + (1 - Rpe)
+      / Rpe
+      * alpha**2
+      / core_profiles.ions.Z_i_face
+      * Lmn_e[:, 3, 3]
+  )
+  Bi2_offdiag = (
       alpha * Lmn_e[:, 3, 0] * dlnne_dpsi
       + alpha * (Lmn_e[:, 3, 0] + Lmn_e[:, 3, 1]) * dlnte_dpsi
       + alpha * (1 - Rpe) / Rpe * Lmn_e[:, 3, 0] * dlnni_dpsi
       + alpha * Lmn_e[:, 3, 2] * E_parallel_B_over_B2
-      + (
-          Lmn_i[:, 1, 1]
-          + (1 - Rpe)
-          / Rpe
-          * alpha**2
-          / core_profiles.ions.Z_i_face
-          * Lmn_e[:, 3, 3]
-      )
-      * dlnti_dpsi
   )
-
-  # --- Step 6: Extract transport coefficients --- Angioni Section 5.
-  # Q_e = - chi_e * <|grad rho|^2> * n_e * dT_e/drho = B_e2 * T_e / (dpsi/drho)
-  # Q_i = - chi_i * <|grad rho|^2> * n_i * dT_i/drho = B_i2 * T_i / (dpsi/drho)
-
-  # All transport quantities have constant extrapolation to the magnetic axis
-  # to avoid division by near-zero and unphysical values.
-
-  grad_rho_sq = geometry.rho_b**2 * geometry.g1_over_vpr2_face
-  grad_rho = geometry.rho_b * geometry.g0_over_vpr_face
-
-  chi_neo_e_bulk = math_utils.safe_divide(
-      num=-Be2[1:],
-      denom=(
-          core_profiles.kinetic.n_e.face_value()[1:]
-          * dlnte_dpsi[1:]
-          * (dpsi_drhon[1:] / geometry.rho_b) ** 2
-          * grad_rho_sq[1:]
-      ),
-      eps=_SAFE_DIVIDE_EPS,
-  )
-  chi_neo_e = jnp.concatenate([chi_neo_e_bulk[0:1], chi_neo_e_bulk])
-
   chi_neo_i_bulk = math_utils.safe_divide(
-      num=-Bi2[1:],
+      num=-L_diag_i[1:],
       denom=(
           core_profiles.kinetic.n_i.face_value()[1:]
-          * dlnti_dpsi[1:]
-          * (dpsi_drhon[1:] / geometry.rho_b) ** 2
+          * dpsi_drho_bulk**2
           * grad_rho_sq[1:]
       ),
       eps=_SAFE_DIVIDE_EPS,
   )
   chi_neo_i = jnp.concatenate([chi_neo_i_bulk[0:1], chi_neo_i_bulk])
+
+  v_heat_neo_i_bulk = math_utils.safe_divide(
+      num=Bi2_offdiag[1:],
+      denom=(
+          dpsi_drho_bulk
+          * grad_rho[1:]
+          * core_profiles.kinetic.n_i.face_value()[1:]
+      ),
+      eps=_SAFE_DIVIDE_EPS,
+  )
+  v_heat_neo_i = jnp.concatenate([v_heat_neo_i_bulk[0:1], v_heat_neo_i_bulk])
 
   # Decomposition of particle flux Be1 = Gamma * dpsi_drho.
   # Reference: Angioni & Sauter (2000), Eq. (1a) and Section V (pp. 1232–1233).
@@ -428,6 +455,8 @@ def _calculate_angioni_sauter_transport(
       d_face_el=D_neo_e,
       v_face_el=V_neo_e + V_neo_ware_e,
       v_face_el_ware=V_neo_ware_e,
+      v_heat_face_ion=v_heat_neo_i,
+      v_heat_face_el=v_heat_neo_e,
   )
 
 
@@ -844,12 +873,15 @@ def _calculate_shaing_transport(
   # psi normalization difference accounted for in conversion_factor
   chi_i = (nu_ii * Delta_psi_ion**2 / f_t_ion) * conversion_factor
 
+  zeros = jnp.zeros_like(geometry.rho_face)
   return transport_coeffs.NeoclassicalTransport(
       chi_face_ion=runtime_params.shaing_ion_multiplier * chi_i,
-      chi_face_el=jnp.zeros_like(geometry.rho_face),
-      d_face_el=jnp.zeros_like(geometry.rho_face),
-      v_face_el=jnp.zeros_like(geometry.rho_face),
-      v_face_el_ware=jnp.zeros_like(geometry.rho_face),
+      chi_face_el=zeros,
+      d_face_el=zeros,
+      v_face_el=zeros,
+      v_face_el_ware=zeros,
+      v_heat_face_ion=zeros,
+      v_heat_face_el=zeros,
   )
 
 

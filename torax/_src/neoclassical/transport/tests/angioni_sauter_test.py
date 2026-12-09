@@ -15,6 +15,7 @@
 import dataclasses
 
 from absl.testing import absltest
+import jax
 from jax import numpy as jnp
 import numpy as np
 from torax._src.config import runtime_params as runtime_params_lib
@@ -110,8 +111,6 @@ class AngioniSauterTest(absltest.TestCase):
     )
     for field in dataclasses.fields(raw):
       arr = getattr(raw, field.name)
-      if arr is None:
-        continue
       self.assertTrue(np.all(np.isfinite(arr)))
       np.testing.assert_allclose(arr[0], arr[1], atol=_A_TOL, rtol=_R_TOL)
 
@@ -126,13 +125,9 @@ class AngioniSauterTest(absltest.TestCase):
         Phi_b_dot=0.0,
     )
     for field in dataclasses.fields(raw):
-      raw_val = getattr(raw, field.name)
-      if raw_val is None:
-        self.assertIsNone(getattr(res_no_shaing, field.name))
-        continue
       np.testing.assert_allclose(
           getattr(res_no_shaing, field.name),
-          raw_val,
+          getattr(raw, field.name),
           atol=_A_TOL,
           rtol=_R_TOL,
       )
@@ -175,6 +170,21 @@ class AngioniSauterTest(absltest.TestCase):
     )
     np.testing.assert_allclose(
         res_shaing.v_face_el_ware, raw.v_face_el_ware, atol=_A_TOL, rtol=_R_TOL
+    )
+    self.assertIsNotNone(raw.v_heat_face_ion)
+    self.assertIsNotNone(raw.v_heat_face_el)
+    self.assertIsNotNone(res_shaing.v_heat_face_ion)
+    self.assertIsNotNone(res_shaing.v_heat_face_el)
+    self.assertTrue(np.any(np.abs(raw.v_heat_face_ion[1:]) > 0.0))
+    self.assertTrue(np.any(np.abs(raw.v_heat_face_el[1:]) > 0.0))
+    np.testing.assert_allclose(
+        res_shaing.v_heat_face_ion,
+        alpha * raw.v_heat_face_ion,
+        atol=_A_TOL,
+        rtol=_R_TOL,
+    )
+    np.testing.assert_allclose(
+        res_shaing.v_heat_face_el, raw.v_heat_face_el, atol=_A_TOL, rtol=_R_TOL
     )
 
   def test_calculate_Kmn_alpha_collisionality_dependence(self):
@@ -288,6 +298,84 @@ class AngioniSauterTest(absltest.TestCase):
     )
     np.testing.assert_allclose(res.v_face_el_ware, 0.0, atol=1e-12)
 
+  def test_angioni_sauter_heat_split_smooth_at_zero_temperature_gradient(self):
+    _, geo, core_profiles = (
+        self._get_reference_runtime_params_geo_and_core_profiles()
+    )
+    face_idx = 2
+
+    def eval_transport(slope):
+      t_cv = dataclasses.replace(
+          core_profiles.kinetic.T_e,
+          value=5.0 + slope * geo.rho_norm,
+          right_face_constraint=5.0 + slope,
+      )
+      cp = dataclasses.replace(
+          core_profiles,
+          kinetic=dataclasses.replace(
+              core_profiles.kinetic, T_e=t_cv, T_i=t_cv
+          ),
+      )
+      inter = formulas.compute_neoclassical_intermediates(
+          geo, cp, fast_ions=cp.fast_ions
+      )
+      out = angioni_sauter._calculate_angioni_sauter_transport(
+          geo, cp, inter, Phi_b_dot=0.0
+      )
+      self.assertIsNotNone(out.v_heat_face_ion)
+      self.assertIsNotNone(out.v_heat_face_el)
+      return jnp.stack([
+          out.chi_face_ion[face_idx],
+          out.chi_face_el[face_idx],
+          out.v_heat_face_ion[face_idx],
+          out.v_heat_face_el[face_idx],
+      ])
+
+    vals = eval_transport(jnp.array(0.0))
+    dvals = jax.jacfwd(eval_transport)(jnp.array(0.0))
+    self.assertTrue(np.all(np.isfinite(vals)))
+    self.assertTrue(np.all(np.isfinite(dvals)))
+    self.assertGreater(float(vals[0]), 0.0)
+    # Unlike the legacy 1/grad(T) form, diagonal chi stays O(1) while
+    # off-diagonal flux flows through v_heat.
+    self.assertBetween(float(vals[1]), 0.0, 10.0)
+    self.assertGreater(abs(float(vals[3])), 0.0)
+
+  def test_angioni_sauter_pure_diagonal_T_e_has_zero_v_heat_el(self):
+    _, geo, core_profiles = (
+        self._get_reference_runtime_params_geo_and_core_profiles()
+    )
+    flat_n = dataclasses.replace(
+        core_profiles.kinetic.n_e,
+        value=jnp.full_like(geo.rho_norm, 1e20),
+        right_face_constraint=jnp.array(1e20),
+    )
+    flat_T_i = dataclasses.replace(
+        core_profiles.kinetic.T_i,
+        value=jnp.full_like(geo.rho_norm, 5.0),
+        right_face_constraint=jnp.array(5.0),
+    )
+    zero_psidot = dataclasses.replace(
+        core_profiles.psidot,
+        value=jnp.zeros_like(geo.rho_norm),
+        right_face_constraint=jnp.array(0.0),
+        right_face_grad_constraint=None,
+    )
+    cp = dataclasses.replace(
+        core_profiles,
+        kinetic=dataclasses.replace(
+            core_profiles.kinetic, n_e=flat_n, n_i=flat_n, T_i=flat_T_i
+        ),
+        psidot=zero_psidot,
+    )
+    inter = formulas.compute_neoclassical_intermediates(
+        geo, cp, fast_ions=cp.fast_ions
+    )
+    out = angioni_sauter._calculate_angioni_sauter_transport(
+        geo, cp, inter, Phi_b_dot=0.0
+    )
+    self.assertIsNotNone(out.v_heat_face_el)
+    np.testing.assert_allclose(out.v_heat_face_el[1:], 0.0, atol=1e-12)
 
 if __name__ == '__main__':
   absltest.main()
