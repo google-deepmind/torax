@@ -511,6 +511,44 @@ class PlasmaCompositionTest(parameterized.TestCase):
         0.02,
     )
 
+  @parameterized.named_parameters(
+      (
+          'fractions',
+          {
+              'impurity_mode': 'fractions',
+              'species': {'W': 0.01, 'He3': 0.09, 'Ne': 0.90},
+          },
+      ),
+      (
+          'n_e_ratios_Z_eff',
+          {
+              'impurity_mode': 'n_e_ratios_Z_eff',
+              'species': {'W': None, 'He3': 0.01, 'Ne': 0.02},
+          },
+      ),
+  )
+  def test_species_names_sorted_and_invariant_across_pytree_roundtrip(
+      self, impurity
+  ):
+    pc = plasma_composition.PlasmaComposition(
+        main_ion={'T': 0.5, 'D': 0.5},
+        impurity=impurity,
+        Z_eff=2.0,
+    )
+    torax_pydantic.set_grid(pc, torax_pydantic.Grid1D.uniform_from_n_rho(4))
+    leaves, treedef = jax.tree_util.tree_flatten(pc)
+    restored = jax.tree_util.tree_unflatten(treedef, leaves)
+    self.assertEqual(pc.get_main_ion_names(), ('D', 'T'))
+    self.assertEqual(pc.get_impurity_names(), ('He3', 'Ne', 'W'))
+    self.assertEqual(
+        restored.build_runtime_params(0.0).main_ion_names,
+        pc.build_runtime_params(0.0).main_ion_names,
+    )
+    self.assertEqual(
+        restored.build_runtime_params(0.0).impurity_names,
+        pc.build_runtime_params(0.0).impurity_names,
+    )
+
 
 class IonMixtureTest(parameterized.TestCase):
   """Unit tests for constructing the IonMixture class."""

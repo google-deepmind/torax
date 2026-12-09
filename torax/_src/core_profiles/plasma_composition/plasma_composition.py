@@ -186,12 +186,12 @@ class PlasmaComposition(torax_pydantic.ConfigBase):
     )
 
   def get_main_ion_names(self) -> tuple[str, ...]:
-    """Returns the main ion symbol strings from the input."""
-    return tuple(self._main_ion_mixture.species.keys())
+    """Returns the main ion symbol strings sorted alphabetically."""
+    return tuple(sorted(self._main_ion_mixture.species.keys()))
 
   def get_impurity_names(self) -> tuple[str, ...]:
-    """Returns the impurity symbol strings from the input."""
-    return tuple(self.impurity.species.keys())
+    """Returns the impurity symbol strings sorted alphabetically."""
+    return tuple(sorted(self.impurity.species.keys()))
 
   def build_runtime_params(self, t: chex.Numeric) -> RuntimeParams:
     return RuntimeParams(
