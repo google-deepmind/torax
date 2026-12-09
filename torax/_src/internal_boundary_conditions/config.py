@@ -197,6 +197,11 @@ class PrescribedIBCConfig(torax_pydantic.ConfigBase):
 
   Attributes:
     model_name: Internal boundary condition model name, set to `'prescribed'`.
+    active: Whether the prescribed internal boundary conditions are active
+      (default interpolation is `'step'`). When `False`, all channels behave as
+      inactive regardless of `T_i`, `T_e`, and `n_e`, allowing smooth
+      piecewise-linear ramps right up to a step-off time without interpolating
+      toward `0.0`.
     T_i: Prescribed ion temperature internal boundary condition values [keV] at
       sparse radial locations or ranges. Values of `0.0` indicate no internal
       boundary condition at that location.
@@ -210,6 +215,9 @@ class PrescribedIBCConfig(torax_pydantic.ConfigBase):
 
   model_name: Annotated[Literal['prescribed'], torax_pydantic.JAX_STATIC] = (
       'prescribed'
+  )
+  active: torax_pydantic.TimeVaryingScalarStep = (
+      torax_pydantic.ValidatedDefault(True)
   )
   T_i: interpolated_param_2d.SparseTimeVaryingArray = (
       torax_pydantic.ValidatedDefault(0.0)
@@ -286,6 +294,7 @@ class PrescribedIBCConfig(torax_pydantic.ConfigBase):
         T_i=self.T_i.get_value(t),
         T_e=self.T_e.get_value(t),
         n_e=self.n_e.get_value(t),
+        active=self.active.get_value(t),
     )
 
 
