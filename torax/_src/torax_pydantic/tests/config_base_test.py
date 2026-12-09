@@ -399,6 +399,46 @@ class PydanticBaseTest(parameterized.TestCase):
       self.assertEqual(m.b, b_new)
       self.assertEqual(m.c, c_new)
 
+  @parameterized.named_parameters(
+      dict(testcase_name='shallow', deep=False),
+      dict(testcase_name='deep', deep=True),
+  )
+  def test_model_copy_clears_cached_properties(self, deep: bool):
+    class TestModel(config_base.ConfigBase):
+      x: float
+
+      @functools.cached_property
+      def doubled(self) -> float:
+        return 2.0 * self.x
+
+    original = TestModel(x=3.0)
+    self.assertEqual(original.doubled, 6.0)
+    self.assertIn('doubled', original.__dict__)
+
+    copied = original.model_copy(update={'x': 5.0}, deep=deep)
+    self.assertNotIn('doubled', copied.__dict__)
+    self.assertEqual(copied.doubled, 10.0)
+    self.assertEqual(original.doubled, 6.0)
+
+  def test_model_copy_cached_property_supports_jax_ad(self):
+    class TestModel(config_base.ConfigBase):
+      x: float
+
+      @functools.cached_property
+      def squared(self):
+        return self.x**2
+
+    model = TestModel(x=3.0)
+    # Warm cache before AD so a stale copied cache would give zero derivative.
+    self.assertEqual(model.squared, 9.0)
+
+    def eval_squared(x_val):
+      return model.model_copy(update={'x': x_val}).squared
+
+    _, tangent = jax.jvp(eval_squared, (3.0,), (1.0,))
+    self.assertAlmostEqual(float(tangent), 6.0)
+    self.assertAlmostEqual(float(jax.jit(jax.grad(eval_squared))(3.0)), 6.0)
+
 
 if __name__ == '__main__':
   absltest.main()

@@ -226,18 +226,27 @@ class ConfigBase(pydantic.BaseModel):
         model_tree.paste(id(self), model.tree_build())
     return model_tree
 
+  def model_copy(
+      self, *, update: Mapping[str, Any] | None = None, deep: bool = False
+  ) -> Self:
+    """Returns a copy of the model with cached properties cleared."""
+    copied = super().model_copy(update=update, deep=deep)
+    copied.clear_cached_properties()
+    return copied
+
   def clear_cached_properties(self, exceptions: Sequence[str] | None = None):
     """Clears all `functools.cached_property` caches in the model.
 
     Args:
       exceptions: A sequence of property names to exclude from clearing.
     """
-    cached_properties = []
-    for name, value in inspect.getmembers(self.__class__):
-      if isinstance(value, functools.cached_property):
-        cached_properties.append(name)
-    exceptions = {} if exceptions is None else exceptions  # pyrefly: ignore[bad-assignment]
-    cached_properties = set(cached_properties) - set(exceptions)  # pyrefly: ignore[bad-argument-type]
+    cached_properties = {
+        name
+        for name, value in inspect.getmembers(self.__class__)
+        if isinstance(value, functools.cached_property)
+    }
+    if exceptions is not None:
+      cached_properties -= set(exceptions)
     for p in cached_properties:
       # Note: this is not the idiomatic way to clear a cached property, which
       # is `del self.some_property`. This doesn't work with `del getattr(...)`
