@@ -177,6 +177,27 @@ class TransportCoeffsTest(parameterized.TestCase):
     expected = jnp.max(2.5 * self.geo.g1_over_vpr2_face)
     np.testing.assert_allclose(chi_max, expected)
 
+  def test_chi_max_includes_v_heat(self):
+    zeros = jnp.zeros(self.n_face)
+    ones = jnp.ones(self.n_face)
+    coeffs = transport_coeffs.TransportCoeffs(
+        chi_face_ion=ones * 0.1,
+        chi_face_el=zeros,
+        d_face_el=zeros,
+        v_face_el=zeros,
+        v_heat_face_ion=ones * -10.0,
+        v_heat_face_el=ones * 20.0,
+    )
+    min_drho = jnp.min(self.geo.drho_norm)
+    expected = jnp.maximum(
+        jnp.max(
+            0.1 * self.geo.g1_over_vpr2_face
+            + 0.5 * 10.0 * self.geo.g0_over_vpr_face * min_drho
+        ),
+        jnp.max(0.5 * 20.0 * self.geo.g0_over_vpr_face * min_drho),
+    )
+    np.testing.assert_allclose(coeffs.chi_max(self.geo), expected, rtol=1e-12)
+
   def test_to_output_dict_base(self):
     coeffs = transport_coeffs.TransportCoeffs(
         chi_face_ion=jnp.ones((1, self.n_face)) * 1.0,

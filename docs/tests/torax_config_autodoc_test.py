@@ -226,7 +226,7 @@ class ToraxConfigAutodocTest(parameterized.TestCase):
       ('primed_symbol', "beta_pol'", r"\beta_{\text{pol}}'"),
       ('inequality', 'P_SOL <= 0', r'P_{\text{SOL}} \le 0'),
       ('leading_compare', '>= 2', r'\ge 2'),
-      ('prefix_propto', 'propto chi', r'\propto \chi'),
+      ('prefix_propto', 'propto 1 / chi_max', r'\propto 1 / \chi_{\text{max}}'),
       (
           'propto_power_law',
           'chi propto (R_over_L_Ti - R_over_L_Ti_crit)^alpha',
@@ -250,8 +250,8 @@ class ToraxConfigAutodocTest(parameterized.TestCase):
       ),
       (
           'multiline_whitespace',
-          'dt_base =\n  dx^2 / (2 * chi)',
-          r'dt_{\text{base}} = \frac{dx^2}{2\chi}',
+          'drho_norm =\n  1 / n_rho',
+          r'd\hat{\rho} = 1 / n_{\text{rho}}',
       ),
       (
           'ec_zeta_with_units',

@@ -102,18 +102,37 @@ class TransportCoeffs:
     )
 
   def chi_max(self, geo: geometry.Geometry) -> jax.Array:
-    """Calculates the maximum value of chi across ion and electron channels.
+    """Calculates max effective heat diffusivity across ions and electrons.
+
+    From the normalized heat transport PDE,
+    `(3/2) dT/dt ~ (chi * g1 / V'^2) d^2T/drho_norm^2 - (v_heat * g0 / V')
+    dT/drho_norm`, where `g1 / V'^2 = <|grad rho_norm|^2>` [m^-2] and
+    `g0 / V' = <|grad rho_norm|>` [m^-1] convert physical `chi` [m^2/s] and
+    `v_heat` [m/s] into normalized-grid rates [1/s].
+
+    For an explicit 1D central-diffusion + upwind-convection step, the combined
+    Courant-Friedrichs-Lewy (CFL) stability condition is
+    `(2 * D / drho^2 + |u| / drho) * dt <= 3/2`, i.e.,
+    `dt <= (3/4) * drho^2 / D_eff` with `D_eff = D + 0.5 * |u| * drho`. Adding
+    `0.5 * |v_heat * g0 / V'| * min(drho_norm)` therefore lets
+    `ChiTimeStepCalculator` smoothly recover both the diffusive limit
+    (`v_heat = 0`) and the exact convective CFL limit
+    `basic_dt = (3/2) * min(drho_norm) / |v_heat * g0 / V'|` (`chi -> 0`).
 
     Args:
       geo: Geometry of the torus.
 
     Returns:
-      chi_max: Maximum value of chi.
+      Maximum effective normalized-grid diffusivity [1/s].
     """
-    return jnp.maximum(
-        jnp.max(self.chi_face_ion * geo.g1_over_vpr2_face),
-        jnp.max(self.chi_face_el * geo.g1_over_vpr2_face),
-    )
+    conv_scale = 0.5 * jnp.min(geo.drho_norm) * jnp.abs(geo.g0_over_vpr_face)
+    chi_eff_ion = self.chi_face_ion * geo.g1_over_vpr2_face
+    chi_eff_el = self.chi_face_el * geo.g1_over_vpr2_face
+    if self.v_heat_face_ion is not None:
+      chi_eff_ion += jnp.abs(self.v_heat_face_ion) * conv_scale
+    if self.v_heat_face_el is not None:
+      chi_eff_el += jnp.abs(self.v_heat_face_el) * conv_scale
+    return jnp.maximum(jnp.max(chi_eff_ion), jnp.max(chi_eff_el))
 
   def to_output_dict(
       self,

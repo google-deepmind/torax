@@ -118,20 +118,24 @@ class TimeStepCalculatorConfigBase(torax_pydantic.ConfigBase, abc.ABC):
 
 
 class ChiTimeStepCalculatorConfig(TimeStepCalculatorConfigBase):
-  """Adaptive time step calculator scaled to parabolic heat-diffusion stability.
+  """Adaptive time step calculator scaled to parabolic heat stability.
 
   Computes the candidate timestep `dt` at each step as a multiple of a base
-  explicit stability limit for parabolic PDEs ($dt_base = dx^2 / (2 * chi)$,
-  where $dx$ is the grid resolution and $chi = max(chi_i, chi_e)$ across the
-  radial grid):
+  explicit Courant-Friedrichs-Lewy (CFL) stability limit for heat transport:
 
   ```
   basic_dt = (3 / 4) * min(drho_norm)**2 / chi_max
   dt = min(chi_timestep_prefactor * basic_dt, max_dt)
   ```
 
-  Scaling the timestep to be $propto chi$ helps protect against traversing
-  through fast transients when resolving them is desired, while
+  Here `chi_max` [1/s] is the maximum effective normalized heat diffusivity
+  across ions and electrons, combining thermal diffusion (`chi * g1 / V'^2`)
+  and an upwind CFL-equivalent contribution from physical heat convection
+  (`0.5 * |V_heat * g0 / V'| * min(drho_norm)`), so `basic_dt` smoothly covers
+  both diffusive ($chi$-dominated) and convective ($V_heat$-dominated) regimes.
+
+  Scaling the timestep to be $propto 1 / chi_max$ helps protect against
+  traversing through fast transients when resolving them is desired, while
   `chi_timestep_prefactor` can be set significantly larger than unity for
   implicit solvers. When `exact_t_final=True`, the final step is clipped to
   `t_final - t`. If `allow_backtracking=True` and the solver fails to converge,
@@ -143,10 +147,9 @@ class ChiTimeStepCalculatorConfig(TimeStepCalculatorConfigBase):
     calculator_type: Selected time step calculator algorithm, defaulting to
       `'chi'`.
     max_dt: Maximum size of timesteps allowed in the simulation [s].
-    chi_timestep_prefactor: Prefactor in front of `'chi'`
-      `time_step_calculator` base timestep $dt_base = dx^2 / (2 * chi)$. For
-      implicit solvers, this can typically be set to a large value to allow a
-      larger timestep.
+    chi_timestep_prefactor: Prefactor in front of the `'chi'`
+      `time_step_calculator` base timestep `basic_dt`. For implicit solvers,
+      this can typically be set to a large value to allow a larger timestep.
   """  # fmt: skip
 
   calculator_type: Annotated[Literal['chi'], torax_pydantic.JAX_STATIC] = 'chi'

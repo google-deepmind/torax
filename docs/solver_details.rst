@@ -344,22 +344,33 @@ as follows.
   adaptive timestepping is enabled, then in practice, some steps may have a
   lower :math:`\Delta t` following backtracking.
 
-- Adaptive :math:`\Delta t`:  This method adapts :math:`\Delta t` based on the
-  maximum heat conductivity :math:`\chi_{\max}=\max(\chi_i, \chi_e)`.
-  :math:`\Delta t` is a multiple of a base timestep inspired by the explicit
-  stability limit for parabolic PDEs:
+- Adaptive :math:`\Delta t`: This method adapts :math:`\Delta t` based on the
+  maximum effective normalized heat diffusivity across ions and electrons,
+  combining thermal diffusion and an upwind Courant-Friedrichs-Lewy (CFL)
+  equivalent contribution from physical heat convection:
 
   .. math::
 
-    \Delta t_{ \mathrm{base}}=\frac{(d\hat{\rho}_{\min})^2}{2\chi_{\max}}
+    \chi_{\max} = \max_{s \in \{i, e\}} \max_{\hat{\rho}} \left(
+      \chi_s \frac{g_1}{V'^2}
+      + \frac{1}{2} \left| V_{\mathrm{heat},s} \frac{g_0}{V'} \right|
+      d\hat{\rho}_{\min}
+    \right)
 
-  where :math:`d \hat{\rho}_{\min}` is the minimum cell width (for non-uniform
+  :math:`\Delta t` is a multiple of a base timestep inspired by the explicit
+  stability limit for the normalized heat-transport PDE:
+
+  .. math::
+
+    \Delta t_{\mathrm{base}} = \frac{3}{4} \frac{(d\hat{\rho}_{\min})^2}{\chi_{\max}}
+
+  where :math:`d\hat{\rho}_{\min}` is the minimum cell width (for non-uniform
   grids, this is the smallest cell; for uniform grids, all cells are equal), and
-  :math:`\Delta t = c_{ \mathrm{mult}}^{dt} \Delta t_{ \mathrm{base}}`.
+  :math:`\Delta t = \min\left(c_{\mathrm{mult}}^{dt} \Delta t_{\mathrm{base}}, \Delta t_{\max}\right)`.
 
-  :math:`c_{ \mathrm{mult}}^{dt}` is a user-configurable prefactor.
-  In practice, :math:`c_{ \mathrm{mult}}^{dt}` can be significantly larger than
+  :math:`c_{\mathrm{mult}}^{dt}` is a user-configurable prefactor.
+  In practice, :math:`c_{\mathrm{mult}}^{dt}` can be significantly larger than
   unity for implicit solution methods.
 
 The adaptive timestep method protects against traversing through fast transients
-in the simulation, by enforcing :math:`\Delta t \propto \chi`.
+in the simulation, by enforcing :math:`\Delta t \propto 1/\chi_{\max}`.

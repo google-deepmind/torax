@@ -34,7 +34,9 @@ class ChiTimeStepCalculator(time_step_calculator.TimeStepCalculator):
     """Calculates the next time step duration.
 
     This calculation is a heuristic scaling of the maximum stable step
-    size for the explicit method, and is therefore a function of chi_max.
+    size for the explicit method, using `chi_max` which combines thermal
+    diffusion (`chi * g1 / V'^2`) and physical heat convection
+    (`0.5 * |v_heat * g0 / V'| * min(drho_norm)`).
 
     Args:
       runtime_params: Input runtime parameters for the current timestep.

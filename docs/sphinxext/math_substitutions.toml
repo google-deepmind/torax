@@ -37,7 +37,6 @@
 'Z' = 'Z'
 'a' = 'a'
 'chi' = '\chi'
-'dx' = 'dx'
 'gamma' = '\gamma'
 'math' = '\text{math}'
 'nu' = '\nu'
@@ -100,7 +99,7 @@
 'n_fi / n_e' = 'n_{\text{fi}} / n_e'
 'n_impurity / n_e' = 'n_{\text{impurity}} / n_e'
 'n_z / n_e' = 'n_z / n_e'
-'propto chi' = '\propto \chi'
+'propto 1 / chi_max' = '\propto 1 / \chi_{\text{max}}'
 'psi_N(rho)' = '\psi_N(\rho)'
 'sigma(rho_norm)' = '\sigma(\hat{\rho})'
 '-partial(beta_pol_local) / partial(psi_N)' = '''
@@ -142,12 +141,10 @@
   \beta_{\text{pol,eff}}' = \beta_{\text{pol,min}}' + (\beta_{\text{pol}}' -
   \beta_{\text{pol,min}}') y(x)
 '''
-'chi = max(chi_i, chi_e)' = '\chi = \max(\chi_i, \chi_e)'
 'chi propto (R_over_L_Ti - R_over_L_Ti_crit)^alpha' = '''
   \chi \propto (R/L_{T_i} - R/L_{T_i,\text{crit}})^{\alpha}
 '''
 'drho_norm = 1 / n_rho' = 'd\hat{\rho} = 1 / n_{\text{rho}}'
-'dt_base = dx^2 / (2 * chi)' = 'dt_{\text{base}} = \frac{dx^2}{2\chi}'
 'f(psi) = f_sep + a_0 * (tanh(1) - tanh(2 * (psi - psi_mid) / Delta))' = '''
   f(\psi) = f_{\text{sep}} + a_0 \left[\tanh(1) - \tanh\left(\frac{2 (\psi -
   \psi_{\text{mid}})}{\Delta}\right)\right]
