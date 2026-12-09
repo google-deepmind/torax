@@ -371,6 +371,40 @@ class PedestalConfigTest(parameterized.TestCase):
     self.assertTrue(math.isinf(float(params.D_e_max)))
     self.assertGreater(float(params.D_e_max), 0.0)
 
+  @parameterized.named_parameters(
+      ("equal_bounds", 2.0, 2.0, "V_heat_max must be greater than V_heat_min"),
+      ("inverted_bounds", 5.0, -5.0, "V_heat_max must be greater than"),
+      (
+          "time_varying_crossing",
+          {0.0: -5.0, 1.0: 5.0},
+          {0.0: 5.0, 1.0: 2.0},
+          "V_heat_max must be greater than V_heat_min",
+      ),
+      (
+          "mismatched_interpolation_mode",
+          ({0.0: -5.0, 1.0: -2.0}, "step"),
+          ({0.0: 5.0, 1.0: 2.0}, "piecewise_linear"),
+          "same interpolation mode",
+      ),
+  )
+  def test_v_heat_bounds_invalid_raises(
+      self, v_heat_min, v_heat_max, expected_error
+  ):
+    with self.assertRaisesRegex(pydantic.ValidationError, expected_error):
+      config.PedestalConfig.from_dict({
+          "V_heat_min": v_heat_min,
+          "V_heat_max": v_heat_max,
+      })
+
+  def test_v_heat_bounds_valid_time_varying(self):
+    pedestal = config.PedestalConfig.from_dict({
+        "V_heat_min": {0.0: -5.0, 1.0: -2.0},
+        "V_heat_max": {0.0: 5.0, 1.0: 3.0},
+    })
+    params = pedestal.build_runtime_params(t=1.0)
+    self.assertEqual(float(params.V_heat_min), -2.0)
+    self.assertEqual(float(params.V_heat_max), 3.0)
+
 
 if __name__ == "__main__":
   absltest.main()

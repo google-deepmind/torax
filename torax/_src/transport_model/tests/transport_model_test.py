@@ -995,6 +995,8 @@ class TransportModelTest(parameterized.TestCase):
     combined_params.D_e_max = 100.0
     combined_params.V_e_min = -100.0
     combined_params.V_e_max = 100.0
+    combined_params.V_heat_min = -100.0
+    combined_params.V_heat_max = 100.0
     combined_params.smoothing_width = 0.0
     combined_params.pedestal_smoothing_width = 0.0
     combined_params.smoothing_zones = ()
@@ -1268,6 +1270,8 @@ class TransportModelTest(parameterized.TestCase):
     combined_params.D_e_max = 100.0
     combined_params.V_e_min = -100.0
     combined_params.V_e_max = 100.0
+    combined_params.V_heat_min = -100.0
+    combined_params.V_heat_max = 100.0
     combined_params.smoothing_width = 0.0
     combined_params.pedestal_smoothing_width = 0.0
     combined_params.smoothing_zones = ()
@@ -1370,14 +1374,16 @@ class TransportModelTest(parameterized.TestCase):
           coeffs.core_components['edge'].chi_face_ion[edge_faces], 100.0
       )
 
-  def test_heat_convection_channels_preserved_through_clipping(self):
+  def test_heat_convection_channels_clipped_to_bounds(self):
     model, runtime_params, geo = self._build_model_and_params({
         'smoothing_width': 0.0,
+        'V_heat_min': -1.0,
+        'V_heat_max': 1.5,
         'core_transport_models': {
             'prescribed': {'model_name': 'prescribed', 'chi_i': 1.0}
         },
     })
-    v_heat = jnp.linspace(0.0, 2.0, len(geo.rho_face_norm))
+    v_heat = jnp.linspace(0.0, 3.0, len(geo.rho_face_norm))
     raw = dataclasses.replace(
         transport_coeffs.TransportCoeffs.zeros(geo),
         v_heat_face_ion=v_heat,
@@ -1386,8 +1392,16 @@ class TransportModelTest(parameterized.TestCase):
     clipped = model._apply_clipping(runtime_params.transport, raw)
     self.assertIsNotNone(clipped.v_heat_face_ion)
     self.assertIsNotNone(clipped.v_heat_face_el)
-    np.testing.assert_allclose(clipped.v_heat_face_ion, v_heat)
-    np.testing.assert_allclose(clipped.v_heat_face_el, -v_heat)
+    np.testing.assert_allclose(
+        clipped.v_heat_face_ion, jnp.clip(v_heat, -1.0, 1.5)
+    )
+    np.testing.assert_allclose(
+        clipped.v_heat_face_el, jnp.clip(-v_heat, -1.0, 1.5)
+    )
+
+  def test_invalid_v_heat_bounds_raise(self):
+    with self.assertRaisesRegex(ValueError, 'V_heat_min'):
+      self._build_model_and_params({'V_heat_min': 5.0, 'V_heat_max': 5.0})
 
   def test_overwrite_with_none_v_heat_zeros_prior_add_v_heat(self):
     model, runtime_params, geo = self._build_model_and_params({

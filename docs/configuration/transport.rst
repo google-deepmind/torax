@@ -23,7 +23,7 @@ Top-level Transport Parameters
 ==============================
 
 .. torax_config:: torax._src.transport_model.config.TransportConfig
-   :include-fields: core_transport_models, pedestal_transport_models, chi_min, chi_max, D_e_min, D_e_max, V_e_min, V_e_max, smoothing_width, pedestal_smoothing_width, smoothing_zones
+   :include-fields: core_transport_models, pedestal_transport_models, chi_min, chi_max, D_e_min, D_e_max, V_e_min, V_e_max, V_heat_min, V_heat_max, smoothing_width, pedestal_smoothing_width, smoothing_zones
 
 smoothing_zones
 ---------------

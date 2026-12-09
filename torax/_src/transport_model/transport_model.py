@@ -402,13 +402,24 @@ class TransportModel(static_dataclass.StaticDataclass):
         transport_runtime_params.V_e_max,
     )
 
+    def _clip_v_heat(
+        coeff: array_typing.FloatVectorFace | None,
+    ) -> array_typing.FloatVectorFace | None:
+      if coeff is None:
+        return None
+      return jnp.clip(
+          coeff,
+          transport_runtime_params.V_heat_min,
+          transport_runtime_params.V_heat_max,
+      )
+
     return transport_coeffs.TransportCoeffs(
         chi_face_ion=chi_face_ion,
         chi_face_el=chi_face_el,
         d_face_el=d_face_el,
         v_face_el=v_face_el,
-        v_heat_face_ion=input_coeffs.v_heat_face_ion,
-        v_heat_face_el=input_coeffs.v_heat_face_el,
+        v_heat_face_ion=_clip_v_heat(input_coeffs.v_heat_face_ion),
+        v_heat_face_el=_clip_v_heat(input_coeffs.v_heat_face_el),
     )
 
   def _smooth_coeffs(

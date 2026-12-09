@@ -63,6 +63,8 @@ class RuntimeParams:
   D_e_max: float
   V_e_min: float
   V_e_max: float
+  V_heat_min: float
+  V_heat_max: float
   smoothing_width: float
   pedestal_smoothing_width: float
   core_transport_model_params: Mapping[str, ComponentRuntimeParams]

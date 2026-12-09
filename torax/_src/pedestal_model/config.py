@@ -20,6 +20,7 @@ import dataclasses
 import math
 from typing import Annotated, Any, Literal, Self, TypeAlias
 import chex
+import numpy as np
 import pydantic
 from torax._src import array_typing
 from torax._src.pedestal_model import pedestal_model
@@ -558,6 +559,12 @@ class PedestalConfig(torax_pydantic.ConfigBase):
     V_e_min: Minimum effective particle pinch velocity from the core transport
       model allowed in the pedestal region (before applying
       `'adaptive_transport'`) [m/s].
+    V_heat_max: Maximum effective convective heat transport velocity $V_heat$
+      from the core transport model allowed in the pedestal region (before
+      applying `'adaptive_transport'`) [m/s]. Defaults to inf (no clipping).
+    V_heat_min: Minimum effective convective heat transport velocity $V_heat$
+      from the core transport model allowed in the pedestal region (before
+      applying `'adaptive_transport'`) [m/s]. Defaults to -inf (no clipping).
     pedestal_top_smoothing_width: Width of the smoothing region at the pedestal
       top boundary [$rho_norm$].
     initial_L_mode_bc_multiplier: Multiplier applied to the LCFS right-boundary
@@ -592,6 +599,8 @@ class PedestalConfig(torax_pydantic.ConfigBase):
   V_e_min: torax_pydantic.TimeVaryingScalar = torax_pydantic.ValidatedDefault(
       -1.0
   )
+  V_heat_max: torax_pydantic.TimeVaryingScalar | None = None
+  V_heat_min: torax_pydantic.TimeVaryingScalar | None = None
   pedestal_top_smoothing_width: torax_pydantic.PositiveTimeVaryingScalar = (
       torax_pydantic.ValidatedDefault(0.02)
   )
@@ -647,6 +656,26 @@ class PedestalConfig(torax_pydantic.ConfigBase):
       )
     return self
 
+  @pydantic.model_validator(mode="after")
+  def _check_v_heat_bounds(self) -> Self:
+    if self.V_heat_min is not None and self.V_heat_max is not None:
+      if (
+          self.V_heat_min.interpolation_mode
+          != self.V_heat_max.interpolation_mode
+      ):
+        raise ValueError(
+            "V_heat_max and V_heat_min must have the same interpolation mode."
+        )
+      all_times = np.union1d(self.V_heat_min.time, self.V_heat_max.time)
+      if not np.all(
+          self.V_heat_max.get_value(all_times)
+          > self.V_heat_min.get_value(all_times)
+      ):
+        raise ValueError(
+            "V_heat_max must be greater than V_heat_min for all time."
+        )
+    return self
+
   def build_pedestal_model(self) -> pedestal_model.PedestalModel:
     """Builds the mode-specific pedestal model."""
     match self.mode:
@@ -691,6 +720,16 @@ class PedestalConfig(torax_pydantic.ConfigBase):
         ),
         V_e_max=self.V_e_max.get_value(t),
         V_e_min=self.V_e_min.get_value(t),
+        V_heat_max=(
+            self.V_heat_max.get_value(t)
+            if self.V_heat_max is not None
+            else math.inf
+        ),
+        V_heat_min=(
+            self.V_heat_min.get_value(t)
+            if self.V_heat_min is not None
+            else -math.inf
+        ),
         pedestal_top_smoothing_width=self.pedestal_top_smoothing_width.get_value(
             t
         ),

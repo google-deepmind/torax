@@ -51,6 +51,8 @@ class NeoclassicalTransportTest(absltest.TestCase):
             'D_e_max': 2.75,
             'V_e_min': -1.25,
             'V_e_max': -0.75,
+            'V_heat_min': -1.5,
+            'V_heat_max': 1.5,
         }
     }
     torax_config = config.ToraxConfig.from_dict(config_dict)
@@ -122,6 +124,39 @@ class NeoclassicalTransportTest(absltest.TestCase):
         neoclassical_transport_coeffs.v_face_el_ware,
         raw_coeffs.v_face_el_ware,
     )
+    self.assertIsNotNone(neoclassical_transport_coeffs.v_heat_face_ion)
+    self.assertIsNotNone(neoclassical_transport_coeffs.v_heat_face_el)
+    self.assertIsNotNone(raw_coeffs.v_heat_face_ion)
+    self.assertIsNotNone(raw_coeffs.v_heat_face_el)
+    np.testing.assert_allclose(
+        neoclassical_transport_coeffs.v_heat_face_ion,
+        np.clip(raw_coeffs.v_heat_face_ion, -1.5, 1.5),
+    )
+    np.testing.assert_allclose(
+        neoclassical_transport_coeffs.v_heat_face_el,
+        np.clip(raw_coeffs.v_heat_face_el, -1.5, 1.5),
+    )
+
+  def test_clipping_clips_none_v_heat_to_bounds(self):
+    model = FakeNeoclassicalTransportModel()
+    params = FakeNeoclassicalTransportModelConfig(
+        V_heat_min=1.0, V_heat_max=5.0
+    ).build_runtime_params()
+    zeros = np.zeros(5)
+    raw = transport_coeffs.NeoclassicalTransport(
+        chi_face_ion=zeros,
+        chi_face_el=zeros,
+        d_face_el=zeros,
+        v_face_el=zeros,
+        v_face_el_ware=zeros,
+        v_heat_face_ion=None,
+        v_heat_face_el=None,
+    )
+    clipped = model._apply_clipping(params, raw)
+    self.assertIsNotNone(clipped.v_heat_face_ion)
+    self.assertIsNotNone(clipped.v_heat_face_el)
+    np.testing.assert_allclose(clipped.v_heat_face_ion, np.ones(5))
+    np.testing.assert_allclose(clipped.v_heat_face_el, np.ones(5))
 
 
 class FakeNeoclassicalTransportModel(
@@ -144,12 +179,15 @@ class FakeNeoclassicalTransportModel(
     d_face_el = np.linspace(2, 3, geometry.rho_face_norm.shape[0])
     v_conv = np.linspace(-0.2, -2, geometry.rho_face_norm.shape[0])
     v_face_el_ware = np.linspace(-0.1, -1, geometry.rho_face_norm.shape[0])
+    v_heat = np.linspace(-3.0, 3.0, geometry.rho_face_norm.shape[0])
     return transport_coeffs.NeoclassicalTransport(
         chi_face_ion=chi_face_ion,
         chi_face_el=chi_face_el,
         d_face_el=d_face_el,
         v_face_el=v_conv + v_face_el_ware,
         v_face_el_ware=v_face_el_ware,
+        v_heat_face_ion=v_heat,
+        v_heat_face_el=-v_heat,
     )
 
   def __hash__(self) -> int:

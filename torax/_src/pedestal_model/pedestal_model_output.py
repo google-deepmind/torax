@@ -383,31 +383,45 @@ class AdaptiveTransportPedestalModelOutput(PedestalModelOutput):
     core_coeffs = core_transport.turbulent.core
     pedestal_coeffs = core_transport.turbulent.pedestal
 
-    def _scale_v_heat(
+    def _scale_V_heat(
         coeff: array_typing.FloatVectorFace | None,
         chi_coeff: array_typing.FloatVectorFace,
         multiplier: array_typing.FloatScalar,
         chi_clip_max: array_typing.FloatScalar,
+        V_heat_min: array_typing.FloatScalar,
+        V_heat_max: array_typing.FloatScalar,
     ) -> array_typing.FloatVectorFace:
-      """Scales core `v_heat` with the pedestal heat multiplier."""
-      # When `chi_coeff > chi_clip_max`, apply the same `chi_clip_max /
-      # chi_coeff` attenuation ratio used on `chi` so total heat flux scales
-      # consistently in the diffusive-dominated regime. Note that `chi_clip_max`
-      # caps only the diffusive channel: where `chi_coeff <= chi_clip_max` (e.g.
-      # flat gradients with predominantly convective flux), `clip_ratio` is 1.0
-      # and `v_heat` is scaled only by `multiplier`.
+      """Transforms core `V_heat` in the pedestal region."""
+      # When transport suppression is active (multiplier != 1.0):
+      #   1. Apply chi_max attenuation ratio (chi_clip_max / chi_coeff where
+      #      chi_coeff > chi_clip_max) so total heat flux scales consistently
+      #      with chi in the diffusive-dominated regime.
+      #   2. Clip to [V_heat_min, V_heat_max].
+      #   3. Apply the pedestal heat multiplier.
+      # (Step 4, pedestal-top smoothing, is applied across all channels below.)
       assert coeff is not None
-      exceeds_max = chi_coeff > chi_clip_max
-      # Double-where avoids 0 * inf = NaN in JAX reverse-mode AD when
-      # chi_coeff == 0 or chi_clip_max == inf (the default when chi_max is
-      # unset).
-      safe_chi = jnp.where(exceeds_max, chi_coeff, 1.0)
-      safe_chi_clip_max = jnp.where(exceeds_max, chi_clip_max, 1.0)
-      clip_ratio = jnp.where(exceeds_max, safe_chi_clip_max / safe_chi, 1.0)
+
+      # 1. Apply chi_max attenuation ratio (double-where avoids 0 * inf = NaN
+      # in JAX reverse-mode AD when chi_coeff == 0 or chi_clip_max == inf).
+      exceeds_chi_max = chi_coeff > chi_clip_max
+      safe_chi = jnp.where(exceeds_chi_max, chi_coeff, 1.0)
+      safe_chi_clip_max = jnp.where(exceeds_chi_max, chi_clip_max, 1.0)
+      chi_attenuation_ratio = jnp.where(
+          exceeds_chi_max, safe_chi_clip_max / safe_chi, 1.0
+      )
+      attenuated_V_heat = coeff * chi_attenuation_ratio
+
+      # 2. Clip to [V_heat_min, V_heat_max].
+      bounded_V_heat = jnp.clip(
+          attenuated_V_heat, min=V_heat_min, max=V_heat_max
+      )
+
+      # 3. Apply the pedestal heat multiplier when suppression is active, and
+      # restrict modifications to the pedestal region.
       modified = jnp.where(
           jnp.isclose(multiplier, 1.0),
           coeff,
-          coeff * clip_ratio * multiplier,
+          bounded_V_heat * multiplier,
       )
       return jnp.where(pedestal_active_mask_face, modified, coeff)
 
@@ -435,17 +449,21 @@ class AdaptiveTransportPedestalModelOutput(PedestalModelOutput):
             clip_min=pedestal_runtime_params.V_e_min,
             clip_max=pedestal_runtime_params.V_e_max,
         ),
-        v_heat_face_ion=_scale_v_heat(
+        v_heat_face_ion=_scale_V_heat(
             core_coeffs.v_heat_face_ion,
             core_coeffs.chi_face_ion,
             self.transport_multipliers.chi_i_multiplier,
             chi_clip_max=pedestal_runtime_params.chi_max,
+            V_heat_min=pedestal_runtime_params.V_heat_min,
+            V_heat_max=pedestal_runtime_params.V_heat_max,
         ),
-        v_heat_face_el=_scale_v_heat(
+        v_heat_face_el=_scale_V_heat(
             core_coeffs.v_heat_face_el,
             core_coeffs.chi_face_el,
             self.transport_multipliers.chi_e_multiplier,
             chi_clip_max=pedestal_runtime_params.chi_max,
+            V_heat_min=pedestal_runtime_params.V_heat_min,
+            V_heat_max=pedestal_runtime_params.V_heat_max,
         ),
     )
 
