@@ -348,15 +348,17 @@ class QualikizBasedTransportModel(component.ComponentTransportModel):
     ) * qualikiz_inputs.chiGB
 
     if transport.DV_effective:
-      d_face_el, v_face_el = quasilinear_utils.calculate_dv_effective(
-          particle_flux_SI=pfe_SI,
-          normalized_particle_flux=pfe,
-          n_e=core_profiles.kinetic.n_e,
-          geo=geo,
-          gradient_reference_length=geo.R_major,
-          An_min=transport.An_min,
-          DV_effective_smooth_width=transport.DV_effective_smooth_width,
-          two_point_mask=two_point_mask,
+      d_face_el, v_face_el = (
+          quasilinear_utils.calculate_particle_diffusive_convective_split(
+              particle_flux_SI=pfe_SI,
+              normalized_particle_flux=pfe,
+              n_e=core_profiles.kinetic.n_e,
+              geo=geo,
+              gradient_reference_length=geo.R_major,
+              An_min=transport.An_min,
+              DV_effective_smooth_width=transport.DV_effective_smooth_width,
+              two_point_mask=two_point_mask,
+          )
       )
     else:
       # Scaled D approach. Scale electron diffusivity to electron heat

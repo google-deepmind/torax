@@ -197,41 +197,17 @@ def calculate_d_scaled(
   return d_face_el, v_face_el
 
 
-def calculate_dv_effective(
-    particle_flux_SI: jax.Array,
-    normalized_particle_flux: jax.Array,
+def calculate_particle_diffusive_convective_split(
+    particle_flux_SI: array_typing.FloatVectorFace,
+    normalized_particle_flux: array_typing.FloatVectorFace,
     n_e: cell_variable.CellVariable,
     geo: geometry.Geometry,
     gradient_reference_length: array_typing.FloatScalar,
     An_min: array_typing.FloatScalar,
     DV_effective_smooth_width: array_typing.FloatScalar,
     two_point_mask: array_typing.BoolVectorFace | None = None,
-) -> tuple[jax.Array, jax.Array]:
-  """Calculates effective diffusivity and convectivity for DV_effective mode.
-
-  Splits the particle flux between pure effective diffusion (`D_eff`) and pure
-  effective convection (`V_eff`):
-    d_face_el = diffusion_weight * D_eff
-    v_face_el = (1 - diffusion_weight) * V_eff
-  where `diffusion_weight = grad_weight * flux_weight` in [0, 1] assigns
-  transport to convection for small density gradients (|L_ref / L_ne| < An_min)
-  or up-gradient flux, and to diffusion otherwise.
-
-  When `DV_effective_smooth_width` == 0.0, `grad_weight` and `flux_weight` are
-  step functions. When `DV_effective_smooth_width` > 0.0, they use polynomial
-  splines chosen so that `d_face_el` and `v_face_el` have continuous first
-  derivatives (C1) across both transitions:
-    1. `grad_weight`: Quartic spline `x^3 * (4 - 3*x)` on
-       `x = clip(|L_ref / L_ne| / An_min, 0, 1)`. Because `D_eff` scales as
-       `1 / (L_ref / L_ne)`, the `x^3` factor makes `grad_weight * D_eff` scale
-       as `x^2`, giving zero value and zero derivative at zero density gradient
-       along with zero derivative at `An_min`.
-    2. `flux_weight`: Quadratic spline `x * (2 - x)` on
-       `x = clip(downgrad_flux / DV_effective_smooth_width, 0, 1)`. Because
-       `D_eff` and `V_eff` are already linear in flux, a linear factor `x` near
-       zero flux makes `flux_weight * D_eff` quadratic in flux, giving zero
-       derivative across flux reversal along with zero derivative at
-       `DV_effective_smooth_width`.
+) -> tuple[array_typing.FloatVectorFace, array_typing.FloatVectorFace]:
+  """Splits electron particle flux into effective diffusivity and convectivity.
 
   Args:
     particle_flux_SI: Electron particle flux in SI units [m^-2 s^-1].
@@ -241,64 +217,181 @@ def calculate_dv_effective(
     gradient_reference_length: Reference length L_ref for An_min [m].
     An_min: Normalized logarithmic gradient threshold |L_ref / L_ne| below which
       transport transitions from diffusion to convection.
-    DV_effective_smooth_width: Particle flux width in dimensionless
-      GyroBohm-normalized units (Gamma_e / Gamma_GB) over which down-gradient
-      transport transitions from convection to diffusion. If 0.0, uses a sharp
-      step-function transition.
+    DV_effective_smooth_width: Dimensionless GyroBohm-normalized particle flux
+      width over which down-gradient transport transitions from convection to
+      diffusion. If 0.0, uses a sharp step transition.
     two_point_mask: Optional boolean mask for 2-point face gradients.
 
   Returns:
     Tuple of (d_face_el [m^2/s], v_face_el [m/s]).
   """
-  n_e_face = n_e.face_value()
-  dn_e_drhon = n_e.face_grad(two_point_mask=two_point_mask)
-  dn_e_drhon_safe = jnp.where(dn_e_drhon == 0.0, 1.0, dn_e_drhon)
-
-  # Effective diffusivity (pure D) and convectivity (pure V) that each
-  # individually reproduce the full particle flux.
-  D_eff = jnp.where(
-      dn_e_drhon == 0.0,
-      0.0,
-      -particle_flux_SI / (dn_e_drhon_safe * geo.g1_over_vpr2_face * geo.rho_b),
+  return _calculate_diffusive_convective_split(
+      flux_SI=particle_flux_SI,
+      normalized_flux=normalized_particle_flux,
+      var=n_e,
+      geo=geo,
+      gradient_reference_length=gradient_reference_length,
+      normalized_log_grad_min=An_min,
+      flux_smooth_width=DV_effective_smooth_width,
+      flux_prefactor=1.0,
+      two_point_mask=two_point_mask,
   )
-  V_eff = particle_flux_SI / (n_e_face * geo.g0_over_vpr_face * geo.rho_b)
 
-  dn_e_drmid = n_e.face_grad(
+
+def calculate_heat_diffusive_convective_split(
+    heat_flux_SI: array_typing.FloatVectorFace,
+    normalized_heat_flux: array_typing.FloatVectorFace,
+    temperature: cell_variable.CellVariable,
+    density: cell_variable.CellVariable,
+    geo: geometry.Geometry,
+    gradient_reference_length: array_typing.FloatScalar,
+    At_min: array_typing.FloatScalar,
+    heat_flux_smooth_width: array_typing.FloatScalar,
+    two_point_mask: array_typing.BoolVectorFace | None = None,
+) -> tuple[array_typing.FloatVectorFace, array_typing.FloatVectorFace]:
+  """Splits turbulent heat flux into effective diffusivity and convectivity.
+
+  Args:
+    heat_flux_SI: Heat flux density in SI units [W/m^2].
+    normalized_heat_flux: Dimensionless GyroBohm-normalized heat flux.
+    temperature: Ion or electron temperature CellVariable [keV].
+    density: Matching ion or electron density CellVariable [m^-3].
+    geo: Torus geometry.
+    gradient_reference_length: Reference length L_ref for At_min [m].
+    At_min: Normalized logarithmic gradient threshold |L_ref / L_T| below which
+      transport transitions from diffusion to convection.
+    heat_flux_smooth_width: Dimensionless GyroBohm-normalized heat flux width
+      over which down-gradient transport transitions from convection to
+      diffusion. If 0.0, uses a sharp step transition.
+    two_point_mask: Optional boolean mask for 2-point face gradients.
+
+  Returns:
+    Tuple of (chi_face [m^2/s], v_heat_face [m/s]).
+  """
+  flux_prefactor = density.face_value() * constants_module.CONSTANTS.keV_to_J
+  return _calculate_diffusive_convective_split(
+      flux_SI=heat_flux_SI,
+      normalized_flux=normalized_heat_flux,
+      var=temperature,
+      geo=geo,
+      gradient_reference_length=gradient_reference_length,
+      normalized_log_grad_min=At_min,
+      flux_smooth_width=heat_flux_smooth_width,
+      flux_prefactor=flux_prefactor,
+      two_point_mask=two_point_mask,
+  )
+
+
+def _calculate_diffusive_convective_split(
+    flux_SI: array_typing.FloatVectorFace,
+    normalized_flux: array_typing.FloatVectorFace,
+    var: cell_variable.CellVariable,
+    geo: geometry.Geometry,
+    gradient_reference_length: array_typing.FloatScalar,
+    normalized_log_grad_min: array_typing.FloatScalar,
+    flux_smooth_width: array_typing.FloatScalar,
+    flux_prefactor: array_typing.FloatVectorFace | array_typing.FloatScalar,
+    two_point_mask: array_typing.BoolVectorFace | None = None,
+) -> tuple[array_typing.FloatVectorFace, array_typing.FloatVectorFace]:
+  """Splits a turbulent flux into effective diffusivity and convectivity.
+
+  Computes `(diffusivity, convectivity)` satisfying:
+    flux_SI = flux_prefactor * (
+        -diffusivity * (dvar / drho_norm) * (g1 / vpr^2) * rho_b
+        + convectivity * var * (g0 / vpr) * rho_b
+    )
+  by blending pure effective diffusion (`D_eff`) and pure effective convection
+  (`V_eff`):
+    diffusivity = diffusion_weight * D_eff
+    convectivity = (1 - diffusion_weight) * V_eff
+
+  `diffusion_weight = grad_weight * flux_weight` in `[0, 1]` shifts transport
+  to convection when the gradient is small
+  (`|L_ref / L_var| < normalized_log_grad_min`) or the flux is up-gradient
+  (`downgrad_flux <= 0`).
+
+  If `flux_smooth_width == 0.0`, `diffusion_weight` is a step function.
+  Otherwise, polynomial splines make `diffusivity` and `convectivity` C1 across
+  both transitions:
+    1. `grad_weight = x^3 * (4 - 3*x)` on
+       `x = clip(|L_ref / L_var| / normalized_log_grad_min, 0, 1)` (the `x^3`
+       factor cancels the `1 / (L_ref / L_var)` pole in `D_eff`, giving zero
+       value and slope at zero gradient).
+    2. `flux_weight = y * (2 - y)` on
+       `y = clip(downgrad_flux / flux_smooth_width, 0, 1)` where
+       `downgrad_flux = normalized_flux * sign(L_ref / L_var)` (gives zero
+       slope across `downgrad_flux = 0` since `D_eff` and `V_eff` are linear in
+       flux).
+
+  Args:
+    flux_SI: Channel flux density in SI units (`[m^-2 s^-1]` or `[W/m^2]`).
+    normalized_flux: Dimensionless GyroBohm-normalized flux (positive outward).
+    var: Transported profile CellVariable (`n_e`, `T_i`, or `T_e`).
+    geo: Torus geometry.
+    gradient_reference_length: Reference length `L_ref` [m].
+    normalized_log_grad_min: Threshold on `|L_ref / L_var|` below which
+      transport shifts from diffusion to convection.
+    flux_smooth_width: GyroBohm-normalized flux smoothing width; `0.0` uses a
+      sharp step.
+    flux_prefactor: Prefactor relating `[var] * m/s` to `flux_SI` (`1.0` for
+      particles; `n * keV_to_J` for heat).
+    two_point_mask: Optional boolean mask for 2-point face gradients.
+
+  Returns:
+    Tuple `(diffusivity [m^2/s], convectivity [m/s])`.
+  """
+  var_face = var.face_value()
+  dvar_drhon = var.face_grad(two_point_mask=two_point_mask)
+  dvar_drhon_safe = jnp.where(dvar_drhon == 0.0, 1.0, dvar_drhon)
+
+  # Effective diffusivity (pure D / chi) and convectivity (pure V / V_heat)
+  # that each individually reproduce the full flux.
+  D_eff = jnp.where(
+      dvar_drhon == 0.0,
+      0.0,
+      -flux_SI
+      / (flux_prefactor * dvar_drhon_safe * geo.g1_over_vpr2_face * geo.rho_b),
+  )
+  V_eff = flux_SI / (
+      flux_prefactor * var_face * geo.g0_over_vpr_face * geo.rho_b
+  )
+
+  dvar_drmid = var.face_grad(
       x=geo.r_mid,
       x_left=geo.r_mid_face[0],
       x_right=geo.r_mid_face[-1],
       two_point_mask=two_point_mask,
   )
-  lref_over_lne = -dn_e_drmid * gradient_reference_length / n_e_face
+  lref_over_lvar = -dvar_drmid * gradient_reference_length / var_face
 
-  # 1. Smooth density-gradient weight: 0 at zero gradient, 1 for
-  # |lref_over_lne| >= An_min.
-  norm_grad = jnp.clip(jnp.abs(lref_over_lne) / An_min, 0.0, 1.0)
+  # 1. Smooth gradient weight: 0 at zero gradient, 1 for
+  # |lref_over_lvar| >= normalized_log_grad_min.
+  norm_grad = jnp.clip(
+      jnp.abs(lref_over_lvar) / normalized_log_grad_min, 0.0, 1.0
+  )
   grad_weight = norm_grad**3 * (4.0 - 3.0 * norm_grad)
 
   # 2. Smooth down-gradient flux weight: 0 for up-gradient flux, 1 for
-  # down-gradient flux >= DV_effective_smooth_width.
-  sign_lref_over_lne = jnp.where(lref_over_lne >= 0.0, 1.0, -1.0)
-  downgrad_flux = normalized_particle_flux * sign_lref_over_lne
-  # Avoid division by zero if DV_effective_smooth_width == 0.0, where
+  # down-gradient flux >= flux_smooth_width.
+  sign_grad = jnp.where(lref_over_lvar >= 0.0, 1.0, -1.0)
+  downgrad_flux = normalized_flux * sign_grad
+  # Avoid division by zero if flux_smooth_width == 0.0, where
   # sharp_diffusion_mask is used instead.
-  smooth_width_safe = jnp.where(
-      DV_effective_smooth_width > 0.0, DV_effective_smooth_width, 1.0
-  )
+  smooth_width_safe = jnp.where(flux_smooth_width > 0.0, flux_smooth_width, 1.0)
   norm_flux = jnp.clip(downgrad_flux / smooth_width_safe, 0.0, 1.0)
   flux_weight = norm_flux * (2.0 - norm_flux)
 
-  sharp_diffusion_mask = (jnp.abs(lref_over_lne) >= An_min) & (
-      downgrad_flux >= 0.0
-  )
+  sharp_diffusion_mask = (
+      jnp.abs(lref_over_lvar) >= normalized_log_grad_min
+  ) & (downgrad_flux >= 0.0)
   diffusion_weight = jnp.where(
-      DV_effective_smooth_width == 0.0,
+      flux_smooth_width == 0.0,
       sharp_diffusion_mask,
       grad_weight * flux_weight,
   )
-  d_face_el = diffusion_weight * D_eff
-  v_face_el = (1.0 - diffusion_weight) * V_eff
-  return d_face_el, v_face_el
+  diffusivity = diffusion_weight * D_eff
+  convectivity = (1.0 - diffusion_weight) * V_eff
+  return diffusivity, convectivity
 
 
 @functools.lru_cache(maxsize=8)
