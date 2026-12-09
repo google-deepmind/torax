@@ -21,6 +21,7 @@ import numpy as np
 from torax._src import array_typing
 from torax._src.config import runtime_params as runtime_params_lib
 from torax._src.core_profiles import core_profiles as core_profiles_lib
+from torax._src.fvm import cell_variable
 from torax._src.geometry import geometry
 from torax._src.internal_boundary_conditions import (
     internal_boundary_conditions as internal_boundary_conditions_lib,
@@ -356,6 +357,105 @@ class QualikizTransportModelTest(parameterized.TestCase):
     np.testing.assert_allclose(
         stab_out.chi_face_ion[1:], expected_chi_i[1:], rtol=1e-12
     )
+    self.assertIsNotNone(stab_out.v_heat_face_ion)
+    self.assertIsNotNone(base_out.v_heat_face_ion)
+    np.testing.assert_allclose(
+        stab_out.v_heat_face_ion, base_out.v_heat_face_ion
+    )
+
+  @parameterized.named_parameters(
+      ('inside_band', -0.1, False),
+      ('upgradient_hollow', 1.5, True),
+  )
+  def test_make_transport_coeffs_heat_split_conserves_flux(
+      self, slope: float, pure_convective: bool
+  ):
+    torax_config, (runtime_params, geo, core_profiles, _, _, _) = (
+        _get_config_and_model_inputs({
+            'core_transport_models': {
+                'qualikiz_based': {'model_name': 'qualikiz_based'},
+            },
+        })
+    )
+    two_point_mask = np.zeros_like(geo.rho_face_norm, dtype=bool)
+    model = (
+        torax_config.transport.build_transport_model().core_transport_models[
+            'qualikiz_based'
+        ]
+    )
+    self.assertIsInstance(
+        model, qualikiz_based_transport_model.QualikizBasedTransportModel
+    )
+    qlkz_params = runtime_params.transport.core_transport_model_params[
+        'qualikiz_based'
+    ]
+    self.assertIsInstance(
+        qlkz_params, qualikiz_based_transport_model.RuntimeParams
+    )
+    cp = dataclasses.replace(
+        core_profiles,
+        kinetic=dataclasses.replace(
+            core_profiles.kinetic,
+            T_i=dataclasses.replace(
+                core_profiles.kinetic.T_i,
+                value=10.0 + slope * geo.r_mid,
+                right_face_constraint=10.0 + slope * geo.r_mid_face[-1],
+            ),
+            T_e=dataclasses.replace(
+                core_profiles.kinetic.T_e,
+                value=6.0 + 1.3 * slope * geo.r_mid,
+                right_face_constraint=6.0 + 1.3 * slope * geo.r_mid_face[-1],
+            ),
+        ),
+    )
+    inputs = model._prepare_qualikiz_inputs(
+        transport=qlkz_params,
+        geo=geo,
+        core_profiles=cp,
+        two_point_mask=two_point_mask,
+    )
+    qi_val, qe_val = 0.4, 0.5
+    coeffs = model._make_transport_coeffs(
+        qi=jnp.full_like(geo.rho_face_norm, qi_val),
+        qe=jnp.full_like(geo.rho_face_norm, qe_val),
+        pfe=jnp.full_like(geo.rho_face_norm, 1.6),
+        qualikiz_inputs=inputs,
+        transport=qlkz_params,
+        geo=geo,
+        core_profiles=cp,
+        two_point_mask=two_point_mask,
+    )
+    self.assertIsNotNone(coeffs.v_heat_face_ion)
+    self.assertIsNotNone(coeffs.v_heat_face_el)
+    dr_mid_drhon = cell_variable.CellVariable(
+        value=geo.r_mid,
+        face_centers=geo.rho_face_norm,
+        left_face_constraint=geo.r_mid_face[0],
+        left_face_grad_constraint=None,
+        right_face_constraint=geo.r_mid_face[-1],
+        right_face_grad_constraint=None,
+    ).face_grad(two_point_mask=two_point_mask)
+    geom_factor = (
+        (inputs.chiGB / geo.a_minor) * geo.g1_over_vpr_face * dr_mid_drhon
+    )
+    for chi, v_heat, t_cv, q_val in (
+        (coeffs.chi_face_ion, coeffs.v_heat_face_ion, cp.kinetic.T_i, qi_val),
+        (coeffs.chi_face_el, coeffs.v_heat_face_el, cp.kinetic.T_e, qe_val),
+    ):
+      dlnt_drhon = (
+          t_cv.face_grad(two_point_mask=two_point_mask) / t_cv.face_value()
+      )
+      flux = -chi * geo.g1_over_vpr_face * dlnt_drhon + v_heat * geo.g0_face
+      self.assertTrue(np.all(np.isfinite(v_heat)))
+      np.testing.assert_allclose(
+          flux[1:], (q_val * geom_factor)[1:], rtol=1e-12
+      )
+      if pure_convective:
+        np.testing.assert_allclose(chi[1:], 0.0, atol=1e-15)
+        self.assertTrue(np.all(v_heat[1:] > 0.0))
+      else:
+        self.assertTrue(np.all(chi[1:] > 0.0))
+        self.assertTrue(np.all(v_heat[1:] > 0.0))
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
