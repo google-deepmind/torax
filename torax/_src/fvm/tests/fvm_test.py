@@ -25,7 +25,9 @@ from torax._src.fvm import calc_coeffs
 from torax._src.fvm import cell_variable
 from torax._src.fvm import convection_terms
 from torax._src.fvm import diffusion_terms
+from torax._src.fvm import enums
 from torax._src.fvm import implicit_solve_block
+from torax._src.fvm import newton_raphson_solve_block
 from torax._src.fvm import residual_and_loss
 from torax._src.orchestration import explicit_model_outputs as explicit_model_outputs_lib
 from torax._src.orchestration import initial_state
@@ -329,6 +331,55 @@ class FVMTest(parameterized.TestCase):
 
       np.testing.assert_allclose(loss, 0.0, atol=1e-7)
       np.testing.assert_allclose(residual, 0.0, atol=1e-7)
+
+  def test_newton_raphson_solve_block_symmetric_scaling_ad(self):
+    step_fn, runtime_params, sim_state, evolving_names, exp_outputs, _ = (
+        self._build_fvm_test_inputs(num_cells=4, theta_implicit=1.0)
+    )
+    x_old_cv = sim_state.core_profiles.kinetic.T_i
+    solver_state_t = sim_state.core_profiles.to_solver_state()
+    coeffs_callback = calc_coeffs.CoeffsCallback(
+        models=step_fn.solver.models, evolving_names=evolving_names
+    )
+
+    def solve_mean(x_old_val: jax.Array) -> jax.Array:
+      x_old_cur = dataclasses.replace(x_old_cv, value=x_old_val)
+      x_new, _ = newton_raphson_solve_block.newton_raphson_solve_block(
+          dt=jnp.asarray(0.2),
+          runtime_params_t=runtime_params,
+          runtime_params_t_plus_dt=runtime_params,
+          geo_t=sim_state.geometry,
+          geo_t_plus_dt=sim_state.geometry,
+          x_old=(x_old_cur,),
+          solver_state_t=solver_state_t,
+          solver_state_t_plus_dt=solver_state_t,
+          explicit_model_outputs=exp_outputs,
+          models=step_fn.solver.models,
+          coeffs_callback=coeffs_callback,
+          evolving_names=evolving_names,
+          initial_guess_mode=enums.InitialGuessMode.X_OLD,
+          maxiter=20,
+          tol=1e-9,
+          coarse_tol=1e-2,
+          delta_reduction_factor=0.5,
+          tau_min=0.01,
+          model_state=sim_state.model_state,
+          max_linesearch_steps=20,
+      )
+      return jnp.mean(x_new[0].value)
+
+    # Evaluate right at the 0.1 RESIDUAL_SCALE_FLOORS kink to verify
+    # stop_gradient(residual_scaling_vector) yields finite AD matching FD.
+    x0 = jnp.full_like(x_old_cv.value, 0.1)
+    val, grad_x = jax.value_and_grad(solve_mean)(x0)
+    self.assertTrue(bool(jnp.isfinite(val)))
+    self.assertTrue(bool(jnp.all(jnp.isfinite(grad_x))))
+    eps = 1e-5
+    dx = jnp.ones_like(x0)
+    fd_dir = (solve_mean(x0 + eps * dx) - solve_mean(x0 - eps * dx)) / (
+        2.0 * eps
+    )
+    np.testing.assert_allclose(jnp.sum(grad_x * dx), fd_dir, rtol=1e-4)
 
   def test_implicit_solve_block_uses_updated_boundary_conditions(self):
     num_cells = 4

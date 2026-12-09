@@ -14,15 +14,16 @@
 """Conversion, state scaling, and residual scaling utilities.
 
 Provides utilities to convert between CoreProfiles state variables and FVM
-solver objects, including state variable scaling and residual
-scaling.
+solver objects, including static state variable scaling and dynamic per-step
+channel scaling.
 
-State variable scaling statically converts state variables from physical units
-to dimensionless O(1) solver units, equilibrating step sizes across Jacobian
-columns. Residual scaling dynamically weights residual equations by
-characteristic physical profile scales, normalizing error measurements across
-Jacobian rows for linesearch and convergence checks. These two scalings operate
-orthogonally on the domain (unknowns) and codomain (equations) respectively.
+State variable scaling (`STATE_SCALING_FACTORS`) statically converts state
+variables from physical units to O(1) solver units. Dynamic channel scaling
+(`compute_residual_scaling_vector`) computes per-step characteristic profile
+scales in solver units, which `newton_raphson_solve_block` applies
+symmetrically to unknowns and residuals (`R(x_hat * s) / s = 0`) to equilibrate
+both Jacobian rows and columns (`D_s^-1 J D_s`) and normalize linesearch and
+convergence norms.
 """
 
 import dataclasses
@@ -195,10 +196,12 @@ def compute_residual_scaling_vector(
     evolving_names: tuple[str, ...],
     x_old: tuple[cell_variable.CellVariable, ...],
 ) -> jax.Array:
-  """Computes the residual scaling vector across all evolving channels and cells.
+  """Computes per-step characteristic scales across evolving channels and cells.
 
   Reference scales are adapted dynamically to the solution state rather than
-  using hardcoded constants.
+  using hardcoded constants. `newton_raphson_solve_block` applies the returned
+  scaling vector symmetrically (`R(x_hat * s) / s = 0`) so both unknowns and
+  residuals are dimensionless O(1) quantities.
 
   For poloidal flux (psi), the scale is computed from the profile span
   (max - min), which is gauge-invariant. For temperatures and densities,
