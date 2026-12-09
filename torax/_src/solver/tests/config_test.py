@@ -96,6 +96,27 @@ class ConfigTest(parameterized.TestCase):
         str(cm.exception),
     )
 
+  def test_solver_build_runtime_params_supports_jvp_and_grad(self):
+    config_dict = default_configs.get_default_config_dict()
+    config_dict['solver'] = {
+        'solver_type': 'newton_raphson',
+        'D_pereverzev': 0.5,
+    }
+    solver_cfg = config.ToraxConfig.from_dict(config_dict).solver
+    # Warm before AD to ensure no stale cached value or tracer leak.
+    _ = solver_cfg.build_runtime_params
+
+    def extract_d_pereverzev(d_val):
+      updated = solver_cfg.model_copy(update={'D_pereverzev': d_val})
+      return updated.build_runtime_params.D_pereverzev
+
+    with self.subTest('jvp'):
+      _, tangent = jax.jvp(extract_d_pereverzev, (0.5,), (1.0,))
+      self.assertAlmostEqual(float(tangent), 1.0)
+    with self.subTest('grad'):
+      grad_val = jax.grad(extract_d_pereverzev)(0.5)
+      self.assertAlmostEqual(float(grad_val), 1.0)
+
 
 if __name__ == '__main__':
   absltest.main()
