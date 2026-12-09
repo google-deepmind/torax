@@ -127,11 +127,11 @@ class TransportCoeffs:
 
     Returns:
       Mapping from turbulent transport channel names (`chi_turb_i`,
-      `chi_turb_e`, `d_turb_e`, `v_turb_e`) to `(dims, data, attrs)`
-      `OutputVar` tuples on `('time', 'rho_face_norm')` with shape
-      `(n_time, n_rho_face)`.
+      `chi_turb_e`, `D_turb_e`, `V_turb_e`, and optional `V_heat_turb_i`,
+      `V_heat_turb_e`) to `(dims, data, attrs)` `OutputVar` tuples on
+      `('time', 'rho_face_norm')` with shape `(n_time, n_rho_face)`.
     """
-    return {
+    out: dict[str, output_grid_context.OutputVar] = {
         output_keys.CHI_TURB_I: context.pack(
             output_keys.CHI_TURB_I, self.chi_face_ion
         ),
@@ -145,6 +145,15 @@ class TransportCoeffs:
             output_keys.V_TURB_E, self.v_face_el
         ),
     }
+    if self.v_heat_face_ion is not None:
+      out[output_keys.V_HEAT_TURB_I] = context.pack(
+          output_keys.V_HEAT_TURB_I, self.v_heat_face_ion
+      )
+    if self.v_heat_face_el is not None:
+      out[output_keys.V_HEAT_TURB_E] = context.pack(
+          output_keys.V_HEAT_TURB_E, self.v_heat_face_el
+      )
+    return out
 
 
 def sum_transport_coeffs(*coeffs: TransportCoeffs) -> TransportCoeffs:
@@ -299,20 +308,18 @@ class NeoclassicalTransport(TransportCoeffs):
 
     Returns:
       Mapping from neoclassical transport channel names (`chi_neo_i`,
-      `chi_neo_e`, `d_neo_e`, `v_neo_e`, `v_neo_ware_e`) to
-      `(dims, data, attrs)` `OutputVar` tuples on `('time', 'rho_face_norm')`
-      with shape `(n_time, n_rho_face)`.
+      `chi_neo_e`, `D_neo_e`, `V_neo_e`, `V_neo_ware_e`, and optional
+      `V_heat_neo_i`, `V_heat_neo_e`) to `(dims, data, attrs)` `OutputVar`
+      tuples on `('time', 'rho_face_norm')` with shape `(n_time, n_rho_face)`.
     """
-    return {
+    out: dict[str, output_grid_context.OutputVar] = {
         output_keys.CHI_NEO_I: context.pack(
             output_keys.CHI_NEO_I, self.chi_face_ion
         ),
         output_keys.CHI_NEO_E: context.pack(
             output_keys.CHI_NEO_E, self.chi_face_el
         ),
-        output_keys.D_NEO_E: context.pack(
-            output_keys.D_NEO_E, self.d_face_el
-        ),
+        output_keys.D_NEO_E: context.pack(output_keys.D_NEO_E, self.d_face_el),
         output_keys.V_NEO_E: context.pack(
             output_keys.V_NEO_E, self.v_face_el - self.v_face_el_ware
         ),
@@ -320,6 +327,15 @@ class NeoclassicalTransport(TransportCoeffs):
             output_keys.V_NEO_WARE_E, self.v_face_el_ware
         ),
     }
+    if self.v_heat_face_ion is not None:
+      out[output_keys.V_HEAT_NEO_I] = context.pack(
+          output_keys.V_HEAT_NEO_I, self.v_heat_face_ion
+      )
+    if self.v_heat_face_el is not None:
+      out[output_keys.V_HEAT_NEO_E] = context.pack(
+          output_keys.V_HEAT_NEO_E, self.v_heat_face_el
+      )
+    return out
 
 
 @jax.tree_util.register_dataclass

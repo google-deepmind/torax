@@ -493,6 +493,12 @@ V_TEM_E: Final[OutputKey] = OutputKey(
 V_TURB_E: Final[OutputKey] = OutputKey(
     "V_turb_e", units=Units.METER_PER_SECOND, grid_type=GridType.FACE
 )
+V_HEAT_TURB_I: Final[OutputKey] = OutputKey(
+    "V_heat_turb_i", units=Units.METER_PER_SECOND, grid_type=GridType.FACE
+)
+V_HEAT_TURB_E: Final[OutputKey] = OutputKey(
+    "V_heat_turb_e", units=Units.METER_PER_SECOND, grid_type=GridType.FACE
+)
 CHI_NEO_I: Final[OutputKey] = OutputKey(
     "chi_neo_i",
     units=Units.SQUARE_METER_PER_SECOND,
@@ -513,6 +519,12 @@ V_NEO_E: Final[OutputKey] = OutputKey(
 )
 V_NEO_WARE_E: Final[OutputKey] = OutputKey(
     "V_neo_ware_e", units=Units.METER_PER_SECOND, grid_type=GridType.FACE
+)
+V_HEAT_NEO_I: Final[OutputKey] = OutputKey(
+    "V_heat_neo_i", units=Units.METER_PER_SECOND, grid_type=GridType.FACE
+)
+V_HEAT_NEO_E: Final[OutputKey] = OutputKey(
+    "V_heat_neo_e", units=Units.METER_PER_SECOND, grid_type=GridType.FACE
 )
 CHI_BOHM_E: Final[OutputKey] = OutputKey(
     "chi_bohm_e",

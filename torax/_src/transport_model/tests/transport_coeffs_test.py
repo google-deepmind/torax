@@ -189,6 +189,39 @@ class TransportCoeffsTest(parameterized.TestCase):
     self.assertIn(output_keys.CHI_TURB_E, out)
     self.assertIn(output_keys.D_TURB_E, out)
     self.assertIn(output_keys.V_TURB_E, out)
+    self.assertNotIn(output_keys.V_HEAT_TURB_I, out)
+    self.assertNotIn(output_keys.V_HEAT_TURB_E, out)
+
+  def test_to_output_dict_includes_v_heat_when_present(self):
+    zeros = jnp.zeros((1, self.n_face))
+    ones = jnp.ones((1, self.n_face))
+    turb_out = transport_coeffs.TransportCoeffs(
+        chi_face_ion=zeros,
+        chi_face_el=zeros,
+        d_face_el=zeros,
+        v_face_el=zeros,
+        v_heat_face_ion=ones * 0.3,
+        v_heat_face_el=ones * -0.4,
+    ).to_output_dict(self.context)
+    neo_out = transport_coeffs.NeoclassicalTransport(
+        chi_face_ion=zeros,
+        chi_face_el=zeros,
+        d_face_el=zeros,
+        v_face_el=zeros,
+        v_face_el_ware=zeros,
+        v_heat_face_ion=ones * 0.15,
+        v_heat_face_el=ones * -0.25,
+    ).to_output_dict(self.context)
+    for out, key, expected in (
+        (turb_out, output_keys.V_HEAT_TURB_I, 0.3),
+        (turb_out, output_keys.V_HEAT_TURB_E, -0.4),
+        (neo_out, output_keys.V_HEAT_NEO_I, 0.15),
+        (neo_out, output_keys.V_HEAT_NEO_E, -0.25),
+    ):
+      dims, data, attrs = out[key]
+      self.assertEqual(dims, (output_keys.TIME, output_keys.RHO_FACE_NORM))
+      np.testing.assert_allclose(data, np.ones((1, self.n_face)) * expected)
+      self.assertEqual(attrs, {'units': output_keys.Units.METER_PER_SECOND})
 
   def test_to_xr_datatree_empty(self):
     turb = transport_coeffs.TurbulentTransport.zeros(self.geo)
