@@ -45,7 +45,9 @@ class RuntimeParams(transport_runtime_params.ComponentRuntimeParams):
 
   DV_effective: bool = jax.tree.static()
   An_min: float
+  At_min: float
   DV_effective_smooth_width: float
+  heat_flux_smooth_width: float
   use_rotation: bool = jax.tree.static()
   rotation_multiplier: float
   collisionality_multiplier: float
@@ -62,12 +64,20 @@ class TGLFBasedTransportModelConfig(config_base.ComponentTransportConfigBase):
       density gradient with respect to midplane minor radius `r_mid`) below
       which $V_eff$ is used instead of $D_eff$ when `DV_effective=True`.
       Recommended range is `[0.2, 0.5]`.
+    At_min: Minimum $abs(R_over_L_T)$ [dimensionless] (normalized logarithmic
+      temperature gradient with respect to midplane minor radius `r_mid`) below
+      which turbulent heat flux transitions smoothly from diffusivity ($chi$) to
+      heat convection ($V_heat$).
     DV_effective_smooth_width: Width [$Gamma_e / Gamma_GB$] (dimensionless
       GyroBohm-normalized particle flux) over which down-gradient transport
       transitions smoothly from $V_eff$ to $D_eff$. If `0.0`, uses a sharp step
       transition. Because TGLF normalizes using minor radius $a$ rather than
       $R_major$, the default (`0.001`) corresponds roughly to the QuaLiKiz
       default (`0.01`) in SI units.
+    heat_flux_smooth_width: Width [$Q / Q_GB$] (dimensionless
+      GyroBohm-normalized heat flux) over which down-gradient turbulent heat
+      flux transitions smoothly from heat convection ($V_heat$) to diffusivity
+      ($chi$).
     use_rotation: If `True`, enables the rotation shear term $v_ExB_shear$ in
       the model.
     rotation_multiplier: Multiplier for $v_ExB_shear$.
@@ -82,7 +92,11 @@ class TGLFBasedTransportModelConfig(config_base.ComponentTransportConfigBase):
 
   DV_effective: Annotated[bool, torax_pydantic.JAX_STATIC] = False
   An_min: pydantic.PositiveFloat = 0.2
+  At_min: pydantic.PositiveFloat = 0.2
+  # TODO(b/590388748): In V3, rename DV_effective_smooth_width to
+  # particle_flux_smooth_width for symmetry with heat_flux_smooth_width.
   DV_effective_smooth_width: pydantic.NonNegativeFloat = 0.001
+  heat_flux_smooth_width: pydantic.PositiveFloat = 1e-5
   use_rotation: Annotated[bool, torax_pydantic.JAX_STATIC] = False
   rotation_multiplier: pydantic.NonNegativeFloat = 1.0
   collisionality_multiplier: float = 1.0
@@ -93,7 +107,9 @@ class TGLFBasedTransportModelConfig(config_base.ComponentTransportConfigBase):
     return RuntimeParams(
         DV_effective=self.DV_effective,
         An_min=self.An_min,
+        At_min=self.At_min,
         DV_effective_smooth_width=self.DV_effective_smooth_width,
+        heat_flux_smooth_width=self.heat_flux_smooth_width,
         use_rotation=self.use_rotation,
         rotation_multiplier=self.rotation_multiplier,
         collisionality_multiplier=self.collisionality_multiplier,
@@ -606,34 +622,31 @@ class TGLFBasedTransportModel(component.ComponentTransportModel):
         electron_particle_flux_GB * tglf_inputs.GAMMA_GB * drho_dr
     )  # [s^-1/m^2]
 
-    # Total thermal power.
-    dV_drho = geo.vpr_face / geo.rho_b
-    P_e = Q_e * dV_drho  # [W]
-    P_i = Q_i * dV_drho  # [W]
-
-    # Convert from power to chi.
-    # Note: g1/vpr = ⟨(∇ρₙ)²⟩ ∂V/∂ρₙ, and has units [m].
-    dT_e_drhon = (
-        core_profiles.kinetic.T_e.face_grad(two_point_mask=two_point_mask)
-        * constants.CONSTANTS.keV_to_J
+    chi_e, v_heat_e = (
+        quasilinear_utils.calculate_heat_diffusive_convective_split(
+            heat_flux_SI=Q_e,
+            normalized_heat_flux=electron_heat_flux_GB,
+            temperature=core_profiles.kinetic.T_e,
+            density=core_profiles.kinetic.n_e,
+            geo=geo,
+            gradient_reference_length=geo.R_major,
+            At_min=transport.At_min,
+            heat_flux_smooth_width=transport.heat_flux_smooth_width,
+            two_point_mask=two_point_mask,
+        )
     )
-    dT_i_drhon = (
-        core_profiles.kinetic.T_i.face_grad(two_point_mask=two_point_mask)
-        * constants.CONSTANTS.keV_to_J
-    )
-    chi_e = math_utils.safe_divide(
-        num=-P_e,
-        denom=core_profiles.kinetic.n_e.face_value()
-        * dT_e_drhon
-        * geo.g1_over_vpr_face,
-        eps=1e-7,
-    )
-    chi_i = math_utils.safe_divide(
-        num=-P_i,
-        denom=core_profiles.kinetic.n_i.face_value()
-        * dT_i_drhon
-        * geo.g1_over_vpr_face,
-        eps=1e-7,
+    chi_i, v_heat_i = (
+        quasilinear_utils.calculate_heat_diffusive_convective_split(
+            heat_flux_SI=Q_i,
+            normalized_heat_flux=ion_heat_flux_GB,
+            temperature=core_profiles.kinetic.T_i,
+            density=core_profiles.kinetic.n_i,
+            geo=geo,
+            gradient_reference_length=geo.R_major,
+            At_min=transport.At_min,
+            heat_flux_smooth_width=transport.heat_flux_smooth_width,
+            two_point_mask=two_point_mask,
+        )
     )
 
     if transport.DV_effective:
@@ -666,4 +679,6 @@ class TGLFBasedTransportModel(component.ComponentTransportModel):
         chi_face_el=chi_e,
         d_face_el=d_face_el,
         v_face_el=v_face_el,
+        v_heat_face_ion=v_heat_i,
+        v_heat_face_el=v_heat_e,
     )
