@@ -42,8 +42,8 @@ from torax._src.torax_pydantic import torax_pydantic
 @dataclasses.dataclass(frozen=True)
 class RuntimeParams(sources_runtime_params_lib.RuntimeParams):
   wall_reflection_coeff: array_typing.FloatScalar
-  beta_min: array_typing.FloatScalar
-  beta_max: array_typing.FloatScalar
+  beta_min: float = jax.tree.static()
+  beta_max: float = jax.tree.static()
   beta_grid_size: int = jax.tree.static()
 
 
@@ -103,15 +103,15 @@ def _alpha_closed_form(
   profile_data_norm = jnp.maximum(
       profile_data - profile_edge_value, constants.CONSTANTS.eps
   ) / jnp.maximum(profile_data[0] - profile_edge_value, constants.CONSTANTS.eps)
-  # Mask rho_norm >= 0.9 to 1.0 and 0.0 so log=0 in the sums without slicing.
-  mask = rho_norm < 0.9
-  sliced_profile_data_norm = jnp.where(mask, profile_data_norm, 1.0)
-  sliced_rhonorm = jnp.where(mask, rho_norm, 0.0)
+  # Exclude rho_norm <= 0 and rho_norm >= 0.9 with a safe interior dummy base
+  # (0.5) so 0.0**beta never produces NaN tangents under forward/reverse AD.
+  mask = (rho_norm > 0.0) & (rho_norm < 0.9)
+  safe_rhonorm = jnp.where(mask, rho_norm, 0.5)
+  log_term = jnp.where(mask, jnp.log1p(-(safe_rhonorm**beta)), 0.0)
+  log_prof = jnp.where(mask, jnp.log(profile_data_norm), 0.0)
 
-  num = jnp.sum(
-      (jnp.log(sliced_profile_data_norm) * jnp.log(1 - sliced_rhonorm**beta))
-  )
-  den = jnp.sum(jnp.log(1 - sliced_rhonorm**beta) ** 2)
+  num = jnp.sum(log_prof * log_term)
+  den = jnp.sum(log_term**2)
 
   # Clamp alpha >= 0.0 for the peaked/flat Albajar parameterization.
   return jnp.maximum(num / den, 0.0)
@@ -219,10 +219,12 @@ def _solve_alpha_t_beta_t_grid_search(
       beta_scan_parameters[2],
   )
 
+  # losses only feeds non-differentiable argmin; stop_gradient avoids computing
+  # discarded tangents over all grid trials under forward-mode AD.
   losses = jax.vmap(_loss_for_beta_t, in_axes=(0, None, None))(
-      beta_t_trials,
-      rho_norm,
-      te_data,
+      jax.lax.stop_gradient(beta_t_trials),
+      jax.lax.stop_gradient(rho_norm),
+      jax.lax.stop_gradient(te_data),
   )
   min_index = jnp.argmin(jnp.array(losses, dtype=jax_utils.get_dtype()))
   best_beta_t = beta_t_trials[min_index]
@@ -316,7 +318,7 @@ class CyclotronRadiationHeatSink(source.Source):
     alpha_t, beta_t = _solve_alpha_t_beta_t_grid_search(
         rho_norm=geo.rho_face_norm,
         te_data=te_face,
-        beta_scan_parameters=beta_scan_parameters,  # pyrefly: ignore[bad-argument-type]
+        beta_scan_parameters=beta_scan_parameters,
     )
 
     # The "profile factor" (equation 13 in Albajar)
