@@ -637,6 +637,8 @@ def _get_y_limits(
   """Gets the y limits for a set of attributes."""
   if not datasets:
     raise ValueError('No datasets provided.')
+  if not cfg.attrs:
+    raise ValueError('No attributes provided.')
   attrs, lower_percentile, upper_percentile, include_first_timepoint = (
       cfg.attrs,
       cfg.lower_percentile,
@@ -646,14 +648,32 @@ def _get_y_limits(
   ymin = np.inf
   ymax = -np.inf
 
+  dataset_attrs = []
   for dataset in datasets:
+    if cfg.suppress_zero_values:
+      active_attrs = tuple(
+          attr for attr in attrs if not np.all(getattr(dataset, attr) == 0)
+      )
+    else:
+      active_attrs = attrs
+    dataset_attrs.append(active_attrs)
+  if not any(dataset_attrs):
+    dataset_attrs = [attrs] * len(datasets)
+
+  for dataset, active_attrs in zip(datasets, dataset_attrs, strict=True):
+    if not active_attrs:
+      continue
     ymin = min(
         ymin,
-        _get_limit(dataset, attrs, lower_percentile, include_first_timepoint),
+        _get_limit(
+            dataset, active_attrs, lower_percentile, include_first_timepoint
+        ),
     )
     ymax = max(
         ymax,
-        _get_limit(dataset, attrs, upper_percentile, include_first_timepoint),
+        _get_limit(
+            dataset, active_attrs, upper_percentile, include_first_timepoint
+        ),
     )
 
   lower_bound = ymin / 1.05 if ymin > 0 else ymin * 1.05
@@ -661,7 +681,7 @@ def _get_y_limits(
     lower_bound = min(lower_bound, 0)
   if lower_bound == 0:
     lower_bound = -0.1
-  upper_bound = ymax * 1.05
+  upper_bound = ymax * 1.05 if ymax > 0 else ymax / 1.05
 
   return lower_bound, upper_bound
 

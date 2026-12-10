@@ -14,6 +14,7 @@
 
 """Unit tests for torax.plotting.plotruns_lib."""
 
+import dataclasses
 import os
 
 from absl.testing import absltest
@@ -50,6 +51,22 @@ def _generate_all_test_cases():
           'data_file': data_file,
       })
   return test_cases
+
+
+def _make_plot_data(**profiles: np.ndarray) -> plotruns_lib.PlotData:
+  profiles_ds = xr.Dataset(
+      {name: (('time', 'rho'), values) for name, values in profiles.items()}
+  )
+  return plotruns_lib.PlotData(
+      data_tree=xr.DataTree(
+          dataset=xr.Dataset({'time': [0.0]}),
+          children={
+              'profiles': xr.DataTree(dataset=profiles_ds),
+              'scalars': xr.DataTree(dataset=xr.Dataset()),
+              'numerics': xr.DataTree(dataset=xr.Dataset()),
+          },
+      )
+  )
 
 
 class PlotrunsLibTest(parameterized.TestCase):
@@ -137,6 +154,64 @@ class PlotrunsLibTest(parameterized.TestCase):
       plotruns_lib._get_limit(
           plot_data, ('T_i',), 100.0, include_first_timepoint=False
       )
+
+  def test_get_y_limits_excludes_suppressed_zero_attrs(self):
+    plot_data = _make_plot_data(
+        T_i=np.array([[1.0, 2.0, 3.0, 10.0]]),
+        T_e=np.zeros((1, 4)),
+    )
+    cfg = plotruns_lib.PlotProperties(
+        attrs=('T_i', 'T_e'),
+        labels=('T_i', 'T_e'),
+        ylabel='T',
+        lower_percentile=2.0,
+        upper_percentile=98.0,
+        ylim_min_zero=False,
+        suppress_zero_values=True,
+    )
+    expected = plotruns_lib._get_y_limits(
+        [plot_data], dataclasses.replace(cfg, attrs=('T_i',), labels=('T_i',))
+    )
+    actual = plotruns_lib._get_y_limits([plot_data], cfg)
+    np.testing.assert_allclose(actual, expected)
+    self.assertGreater(actual[0], 0.0)
+
+  @parameterized.named_parameters(
+      dict(
+          testcase_name='all_zero_suppressed_falls_back',
+          values=np.zeros((1, 4)),
+          suppress_zero_values=True,
+          expected=(-0.1, 0.0),
+      ),
+      dict(
+          testcase_name='negative_upper_bound_pads_outward',
+          values=np.array([[-10.0, -5.0, -2.0]]),
+          suppress_zero_values=False,
+          expected=(-10.0 * 1.05, -2.0 / 1.05),
+      ),
+  )
+  def test_get_y_limits_edge_cases(
+      self, values, suppress_zero_values, expected
+  ):
+    plot_data = _make_plot_data(V_heat_turb_e=values)
+    cfg = plotruns_lib.PlotProperties(
+        attrs=('V_heat_turb_e',),
+        labels=('V',),
+        ylabel='V',
+        lower_percentile=0.0,
+        upper_percentile=100.0,
+        ylim_min_zero=False,
+        suppress_zero_values=suppress_zero_values,
+    )
+    np.testing.assert_allclose(
+        plotruns_lib._get_y_limits([plot_data], cfg), expected
+    )
+
+  def test_get_y_limits_empty_attrs_raises(self):
+    plot_data = _make_plot_data(T_i=np.array([[1.0, 2.0]]))
+    cfg = plotruns_lib.PlotProperties(attrs=(), labels=(), ylabel='T')
+    with self.assertRaisesRegex(ValueError, 'No attributes provided'):
+      plotruns_lib._get_y_limits([plot_data], cfg)
 
 
 class FigurePropertiesTest(absltest.TestCase):
