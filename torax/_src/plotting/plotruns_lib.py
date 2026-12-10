@@ -107,6 +107,10 @@ _OPTIONAL_PROFILE_ATTRS: Final[Mapping[str, _GridType]] = (
         's_generic_particle': _GridType.CELL,
         's_nbi': _GridType.CELL,
         's_pellet': _GridType.CELL,
+        output_keys.V_HEAT_TURB_I: _GridType.FACE,
+        output_keys.V_HEAT_TURB_E: _GridType.FACE,
+        output_keys.V_HEAT_NEO_I: _GridType.FACE,
+        output_keys.V_HEAT_NEO_E: _GridType.FACE,
     })
 )
 
@@ -240,6 +244,14 @@ class PlotData:
   @property
   def V_total_e(self) -> np.ndarray:
     return self.V_turb_e + self.V_neo_total_e
+
+  @property
+  def V_heat_total_i(self) -> np.ndarray:
+    return self.V_heat_turb_i + self.V_heat_neo_i
+
+  @property
+  def V_heat_total_e(self) -> np.ndarray:
+    return self.V_heat_turb_e + self.V_heat_neo_e
 
   @property
   def P_sink(self) -> np.ndarray:

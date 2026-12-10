@@ -14,16 +14,17 @@
 
 """Plotting configuration for Torax runs focusing on transport coefficients."""
 
+from torax._src.output_tools import output_keys
 from torax._src.plotting import plotruns_lib
 
 PLOT_CONFIG = plotruns_lib.FigureProperties(
     rows=2,
-    cols=3,
+    cols=4,
     axes=(
         plotruns_lib.PlotProperties(
             attrs=(
-                'chi_turb_e',
-                'chi_turb_i',
+                output_keys.CHI_TURB_E,
+                output_keys.CHI_TURB_I,
             ),
             labels=(
                 r'$\chi_\mathrm{turb,e}$',
@@ -35,7 +36,23 @@ PLOT_CONFIG = plotruns_lib.FigureProperties(
             ylim_min_zero=False,
         ),
         plotruns_lib.PlotProperties(
-            attrs=('D_turb_e',),
+            attrs=(
+                output_keys.V_HEAT_TURB_E,
+                output_keys.V_HEAT_TURB_I,
+            ),
+            labels=(
+                r'$V_\mathrm{heat,turb,e}$',
+                r'$V_\mathrm{heat,turb,i}$',
+            ),
+            ylabel=r'Turbulent heat convectivity $[m/s]$',
+            upper_percentile=98.0,
+            lower_percentile=2.0,
+            include_first_timepoint=False,
+            ylim_min_zero=False,
+            suppress_zero_values=True,
+        ),
+        plotruns_lib.PlotProperties(
+            attrs=(output_keys.D_TURB_E,),
             labels=(r'$D_\mathrm{turb,e}$',),
             ylabel=r'Turbulent particle diffusivity $[m^2/s]$',
             upper_percentile=98.0,
@@ -44,9 +61,9 @@ PLOT_CONFIG = plotruns_lib.FigureProperties(
             ylim_min_zero=False,
         ),
         plotruns_lib.PlotProperties(
-            attrs=('V_turb_e',),
+            attrs=(output_keys.V_TURB_E,),
             labels=(r'$V_\mathrm{turb,e}$',),
-            ylabel=r'Turbulent particle convectivity $[m^2/s]$',
+            ylabel=r'Turbulent particle convectivity $[m/s]$',
             upper_percentile=98.0,
             lower_percentile=2.0,
             include_first_timepoint=False,
@@ -54,8 +71,8 @@ PLOT_CONFIG = plotruns_lib.FigureProperties(
         ),
         plotruns_lib.PlotProperties(
             attrs=(
-                'chi_neo_e',
-                'chi_neo_i',
+                output_keys.CHI_NEO_E,
+                output_keys.CHI_NEO_I,
             ),
             labels=(
                 r'$\chi_\mathrm{neo,e}$',
@@ -68,7 +85,23 @@ PLOT_CONFIG = plotruns_lib.FigureProperties(
             suppress_zero_values=True,
         ),
         plotruns_lib.PlotProperties(
-            attrs=('D_neo_e',),
+            attrs=(
+                output_keys.V_HEAT_NEO_E,
+                output_keys.V_HEAT_NEO_I,
+            ),
+            labels=(
+                r'$V_\mathrm{heat,neo,e}$',
+                r'$V_\mathrm{heat,neo,i}$',
+            ),
+            ylabel=r'Neoclassical heat convectivity $[m/s]$',
+            upper_percentile=98.0,
+            lower_percentile=2.0,
+            include_first_timepoint=False,
+            ylim_min_zero=False,
+            suppress_zero_values=True,
+        ),
+        plotruns_lib.PlotProperties(
+            attrs=(output_keys.D_NEO_E,),
             labels=(r'$D_\mathrm{neo,e}$',),
             ylabel=r'Neoclassical particle diffusivity $[m^2/s]$',
             upper_percentile=98.0,
@@ -78,13 +111,17 @@ PLOT_CONFIG = plotruns_lib.FigureProperties(
             suppress_zero_values=True,
         ),
         plotruns_lib.PlotProperties(
-            attrs=('V_neo_total_e', 'V_neo_e', 'V_neo_ware_e'),
+            attrs=(
+                'V_neo_total_e',
+                output_keys.V_NEO_E,
+                output_keys.V_NEO_WARE_E,
+            ),
             labels=(
                 r'$V_\mathrm{neo,e}+V_\mathrm{ware,e}$',
                 r'$V_\mathrm{neo,e}$',
                 r'$V_\mathrm{ware,e}$',
             ),
-            ylabel=r'Neoclassical particle convectivity $[m^2/s]$',
+            ylabel=r'Neoclassical particle convectivity $[m/s]$',
             upper_percentile=98.0,
             lower_percentile=2.0,
             include_first_timepoint=False,

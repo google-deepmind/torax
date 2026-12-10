@@ -37,15 +37,21 @@ PLOT_CONFIG = plotruns_lib.FigureProperties(
             attrs=(
                 'chi_total_e',
                 'chi_total_i',
+                'V_heat_total_e',
+                'V_heat_total_i',
             ),
             labels=(
                 r'$\chi_\mathrm{e}$',
                 r'$\chi_\mathrm{i}$',
+                r'$V_\mathrm{heat,e}$',
+                r'$V_\mathrm{heat,i}$',
             ),
-            ylabel=r'Heat conductivity $[m^2/s]$',
+            ylabel=r'Heat diff $[m^2/s]$ or conv $[m/s]$',
             upper_percentile=98.0,
+            lower_percentile=2.0,
             include_first_timepoint=False,
             ylim_min_zero=False,
+            suppress_zero_values=True,
         ),
         plotruns_lib.PlotProperties(
             attrs=(

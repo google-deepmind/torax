@@ -39,6 +39,7 @@ def _generate_all_test_cases():
       'global_params_plot_config',
       'simple_plot_config',
       'sources_plot_config',
+      'transport_plot_config',
   ]
   test_cases = []
   for config_name in config_names:
@@ -199,6 +200,10 @@ class PlotDataTest(absltest.TestCase):
             'rho',
             [0.1, 0.5],
         ),  # Needed for zero-fill logic
+        'rho_face_norm': (
+            'rho_face',
+            [0.0, 0.5, 1.0],
+        ),
     })
 
     # Create scalar variables
@@ -243,6 +248,45 @@ class PlotDataTest(absltest.TestCase):
     expected_shape = (2, 2)
     self.assertEqual(result.shape, expected_shape)
     np.testing.assert_array_equal(result, np.zeros(expected_shape))
+
+  def test_v_heat_optional_zero_fallback_and_totals(self):
+    expected_zeros = np.zeros((2, 3))
+    np.testing.assert_array_equal(self.plot_data.V_heat_total_i, expected_zeros)
+    np.testing.assert_array_equal(self.plot_data.V_heat_total_e, expected_zeros)
+
+    profiles_with_v_heat = self.profiles_ds.assign(
+        V_heat_turb_i=(
+            ('time', 'rho_face'),
+            [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]],
+        ),
+        V_heat_neo_i=(
+            ('time', 'rho_face'),
+            [[0.5, -0.5, 1.0], [-1.0, 0.5, 0.0]],
+        ),
+        V_heat_turb_e=(
+            ('time', 'rho_face'),
+            [[-1.0, 0.0, 2.0], [0.0, 1.0, -2.0]],
+        ),
+        V_heat_neo_e=(
+            ('time', 'rho_face'),
+            [[0.2, 0.3, -0.5], [0.5, -0.5, 1.0]],
+        ),
+    )
+    dt = xr.DataTree(
+        dataset=self.top_level_ds,
+        children={
+            'profiles': xr.DataTree(dataset=profiles_with_v_heat),
+            'scalars': xr.DataTree(dataset=self.scalars_ds),
+            'numerics': xr.DataTree(dataset=self.numerics_ds),
+        },
+    )
+    plot_data = plotruns_lib.PlotData(data_tree=dt)
+    np.testing.assert_allclose(
+        plot_data.V_heat_total_i, [[1.5, 1.5, 4.0], [3.0, 5.5, 6.0]]
+    )
+    np.testing.assert_allclose(
+        plot_data.V_heat_total_e, [[-0.8, 0.3, 1.5], [0.5, 0.5, -1.0]]
+    )
 
   def test_missing_attribute_raises_error(self):
     """Test that accessing a non-existent variable raises AttributeError."""
