@@ -66,20 +66,29 @@ def make_initial_inputs(
           is_initialization=True,
       )
   )
+  initial_source_states = models.source_models.initial_state(runtime_params)
   solver_state = initialization.initial_solver_state(
       runtime_params=runtime_params,
       geo=geo,
       source_models=models.source_models,
       neoclassical_model=models.neoclassical_model,
-      source_states=models.source_models.initial_state(runtime_params),
+      source_states=initial_source_states,
   )
-  evaluated_state, _ = state_evaluation.evaluate_initial_state(
+  _, initial_geometry_state = models.geometry_model.initialize(runtime_params)
+  # Build core_profiles directly without evaluating dependent sources, pedestal,
+  # IBC, or transport models whose outputs are discarded here.
+  core_profiles, *_ = state_evaluation._build_core_profiles(  # pylint: disable=protected-access
       runtime_params=runtime_params,
       geo=geo,
       solver_state=solver_state,
-      models=models,
+      source_models=models.source_models,
+      neoclassical_model=models.neoclassical_model,
+      source_states=initial_source_states,
+      explicit=True,
+      calculate_anyway=True,
+      phi_b_dot=initial_geometry_state.Phi_b_dot,
   )
-  return evaluated_state.core_profiles, runtime_params, geo
+  return core_profiles, runtime_params, geo
 
 
 # pylint: disable=invalid-name
