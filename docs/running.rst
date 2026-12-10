@@ -82,16 +82,24 @@ internal TORAX functions. Used for debugging.
 run_torax flags
 ---------------
 
-``log_progress`` (default: ``False``) - Logs for each timestep (dt) the current
-simulation time, dt, and number of outer solver iterations carried out during
-the step. For the Newton-Raphson solver, the outer solver iterations can be more
-than 1 due to dt backtracking (enabled by ``allow_backtracking=True`` in the
-``time_step_calculator`` config dict) when the solver does not converge within
-a set number of inner solver iterations.
+``log_progress`` (default: ``False``) - Logs the current simulation time, dt,
+and number of outer solver iterations every ``log_n_steps`` simulation
+timesteps (and on the final step). For the Newton-Raphson solver, the outer
+solver iterations can be more than 1 due to dt backtracking (enabled by
+``allow_backtracking=True`` in the ``time_step_calculator`` config dict) when
+the solver does not converge within a set number of inner solver iterations.
 
 .. code-block:: console
 
   run_torax --config='torax.examples.basic_config' --log_progress
+
+``log_n_steps`` (default: ``20``) - Number of simulation timesteps between
+logging events for ``--log_progress`` and progress bar updates. Set to ``1`` to
+log every timestep.
+
+.. code-block:: console
+
+  run_torax --config='examples/basic_config.py' --log_progress --log_n_steps=1
 
 ``reference_run`` (default: ``None``) - Absolute path or relative path
 (relative to the current directory) to a reference run to compare against in

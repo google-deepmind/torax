@@ -158,6 +158,7 @@ def main(
     log_sim_output: bool = False,
     plot_sim_progress: bool = False,
     log_sim_progress_bar: bool = True,
+    log_n_steps: int = 20,
     max_steps: int | None = None,
 ) -> str:
   """Runs a simulation obtained via `get_config`.
@@ -180,6 +181,8 @@ def main(
     plot_sim_progress: If True, then a plotting spectator will be attached to
       the sim.
     log_sim_progress_bar: If True, then a progress bar will be logged.
+    log_n_steps: Number of simulation timesteps between logging timestep
+      progress and progress bar updates.
     max_steps: Optional maximum number of steps to take in the simulation. If
       None, `max_steps` is determined automatically for
       `fixed_time_step_calculator` (exact step count when
@@ -199,6 +202,7 @@ def main(
       torax_config,
       log_sim_progress,
       progress_bar=log_sim_progress_bar,
+      log_n_steps=log_n_steps,
       max_steps=max_steps,
   )
   data_tree = state_history.simulation_output_to_xr()

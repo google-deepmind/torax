@@ -27,6 +27,8 @@ from absl.testing import parameterized
 import numpy as np
 from torax import run_simulation_main
 from torax._src import simulation_app
+from torax._src.orchestration import run_simulation
+from torax._src.orchestration import sim_error
 from torax._src.output_tools import output as output_lib
 from torax._src.output_tools import output_keys
 from torax._src.test_utils import paths
@@ -247,6 +249,37 @@ class RunSimulationMainTest(parameterized.TestCase):
 
       check(filepaths[0], ground_truth_before)
       check(filepaths[1], ground_truth_after)
+
+  def test_log_n_steps_flag_forwarded_to_run_simulation(self):
+    mock_state_history = mock.create_autospec(
+        output_lib.StateHistory, instance=True
+    )
+    mock_state_history.sim_error = sim_error.SimError.NO_ERROR
+    mock_state_history.simulation_output_to_xr.return_value = xr.DataTree()
+
+    output_dir = self.create_tempdir().full_path
+    with (
+        flagsaver.flagsaver(
+            (
+                run_simulation_main._CONFIG_PATH,
+                "tests/test_data/test_implicit.py",
+            ),
+            (run_simulation_main._LOG_SIM_PROGRESS, True),
+            (run_simulation_main._LOG_N_STEPS, 1),
+            (run_simulation_main._QUIT, True),
+            output_dir=output_dir,
+        ),
+        mock.patch.object(
+            run_simulation,
+            "run_simulation",
+            autospec=True,
+            return_value=mock_state_history,
+        ) as mock_run_simulation,
+    ):
+      run_simulation_main.main([])
+
+    mock_run_simulation.assert_called_once()
+    self.assertEqual(mock_run_simulation.call_args.kwargs["log_n_steps"], 1)
 
 
 def get_latest_filepath(stream: io.StringIO) -> str:

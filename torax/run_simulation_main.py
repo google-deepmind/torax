@@ -64,7 +64,15 @@ _CONFIG_PATH = flags.DEFINE_string(
 _LOG_SIM_PROGRESS = flags.DEFINE_bool(
     'log_progress',
     False,
-    'If true, logs the time of each timestep as the simulation runs.',
+    'If true, logs timestep progress every --log_n_steps simulation timesteps'
+    ' as the simulation runs.',
+)
+
+_LOG_N_STEPS = flags.DEFINE_integer(
+    'log_n_steps',
+    20,
+    'Number of simulation timesteps between logging and progress bar updates.',
+    lower_bound=1,
 )
 
 _PLOT_SIM_PROGRESS = flags.DEFINE_bool(
@@ -372,6 +380,7 @@ def main(_):
   config_path = pathlib.Path(_CONFIG_PATH.value)
 
   log_sim_progress = _LOG_SIM_PROGRESS.value
+  log_n_steps = _LOG_N_STEPS.value
   plot_sim_progress = _PLOT_SIM_PROGRESS.value
   log_sim_output = _LOG_SIM_OUTPUT.value
   torax_config = None
@@ -388,6 +397,7 @@ def main(_):
         log_sim_progress=log_sim_progress,
         plot_sim_progress=plot_sim_progress,
         log_sim_output=log_sim_output,
+        log_n_steps=log_n_steps,
     )
     simulation_time = time.time() - start_time
     output_files.append(output_file)
@@ -428,6 +438,7 @@ def main(_):
               log_sim_progress=log_sim_progress,
               plot_sim_progress=plot_sim_progress,
               log_sim_output=log_sim_output,
+              log_n_steps=log_n_steps,
           )
           output_files.append(output_file)
           simulation_time = time.time() - start_time
@@ -524,6 +535,7 @@ def _call_sim_app_main(
     log_sim_progress: bool,
     plot_sim_progress: bool,
     log_sim_output: bool,
+    log_n_steps: int,
 ):
   return simulation_app.main(
       lambda: torax_config,
@@ -531,6 +543,7 @@ def _call_sim_app_main(
       log_sim_progress=log_sim_progress,
       plot_sim_progress=plot_sim_progress,
       log_sim_output=log_sim_output,
+      log_n_steps=log_n_steps,
       max_steps=_MAX_STEPS.value,
   )
 
