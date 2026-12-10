@@ -14,6 +14,8 @@
 """Combined model for atomic cooling rates."""
 
 import enum
+from typing import Final
+
 import jax
 import jax.numpy as jnp
 from torax._src import array_typing
@@ -22,6 +24,8 @@ from torax._src import math_utils
 from torax._src.physics.atomic.mavrin import coronal_cooling_rate as mavrin_coronal_cooling_rate
 from torax._src.physics.atomic.mavrin import mavrin_fit
 from torax._src.physics.atomic.mavrin import noncoronal_cooling_rate as mavrin_noncoronal_cooling_rate
+
+_LOWER_SEAM_SMOOTH_FRAC: Final[float] = 0.05
 
 # pylint: disable=invalid-name
 
@@ -150,10 +154,16 @@ def calculate_cooling_rate(
     extrapolated_noncoronal_cooling_rate = min_noncoronal_cooling_rate * (
         T_e / T_e_min_noncoronal
     )
-    noncoronal_cooling_rate = jnp.where(
-        T_e >= T_e_min_noncoronal,
-        noncoronal_cooling_rate_from_mavrin_fit,
-        extrapolated_noncoronal_cooling_rate,
+    # Start the transition above `mavrin_fit`'s lower clip margin
+    # (`BOUND_SMOOTH_FRAC * T_e_min`) so the Mavrin fit is in its interior.
+    noncoronal_cooling_rate = math_utils.smoothstep_transition(
+        T_e,
+        smoothing_start=T_e_min_noncoronal
+        * (1.0 + mavrin_fit.BOUND_SMOOTH_FRAC),
+        smoothing_end=T_e_min_noncoronal * (1.0 + _LOWER_SEAM_SMOOTH_FRAC),
+        y_left=extrapolated_noncoronal_cooling_rate,
+        y_right=noncoronal_cooling_rate_from_mavrin_fit,
+        log_scale=False,
     )
 
   # Smoothly transition between the noncoronal and coronal models based on the

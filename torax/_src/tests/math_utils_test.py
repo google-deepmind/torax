@@ -754,6 +754,81 @@ class MathUtilsTest(parameterized.TestCase):
     )
     self.assertEqual(out.dtype, dtype)
 
+  @parameterized.named_parameters(
+      dict(testcase_name='log_scale', log_scale=True),
+      dict(testcase_name='linear_scale', log_scale=False),
+  )
+  def test_smooth_piecewise_lookup_values_and_midpoint(self, log_scale: bool):
+    knots = np.array([1.0, 10.0])
+    values = np.array([[1.0, 3.0, 7.0], [10.0, 20.0, 40.0]])
+    xs = jnp.array([0.5, 1.0, 5.0, 10.0, 20.0])
+    got = math_utils.smooth_piecewise_lookup(
+        xs, knots, values, smoothing_frac=0.1, log_scale=log_scale
+    )
+    expected = np.array([
+        [1.0, 2.0, 3.0, 5.0, 7.0],
+        [10.0, 15.0, 20.0, 30.0, 40.0],
+    ])
+    np.testing.assert_allclose(got, expected, rtol=1e-6)
+
+  def test_smooth_piecewise_lookup_empty_knots_and_scalar_x(self):
+    values = np.array([[2.0], [5.0]])
+    got = math_utils.smooth_piecewise_lookup(
+        jnp.asarray(3.0), (), values, smoothing_frac=0.05
+    )
+    np.testing.assert_allclose(got, np.array([2.0, 5.0]))
+
+  @parameterized.parameters('left', 'knot', 'right')
+  def test_smooth_piecewise_lookup_is_c1_continuous(self, endpoint: str):
+    knot = 2.0
+    frac = 0.05
+    values = np.array([1.0, 5.0])
+    point = {
+        'left': knot / (1.0 + frac),
+        'knot': knot,
+        'right': knot * (1.0 + frac),
+    }[endpoint]
+    fn = lambda x: math_utils.smooth_piecewise_lookup(
+        x, (knot,), values, smoothing_frac=frac, log_scale=True
+    )
+    eps = 1e-9 * point
+    val_left, grad_left = jax.value_and_grad(fn)(jnp.asarray(point - eps))
+    val_right, grad_right = jax.value_and_grad(fn)(jnp.asarray(point + eps))
+    np.testing.assert_allclose(val_left, val_right, rtol=1e-6)
+    np.testing.assert_allclose(grad_left, grad_right, atol=1e-5, rtol=1e-5)
+
+  def test_smooth_piecewise_lookup_integer_x_preserves_float_values(self):
+    got = math_utils.smooth_piecewise_lookup(
+        jnp.array([1, 2, 4]),
+        (2.0,),
+        np.array([0.2, 0.8]),
+        smoothing_frac=0.1,
+    )
+    np.testing.assert_allclose(got, np.array([0.2, 0.5, 0.8]), rtol=1e-6)
+
+  @parameterized.named_parameters(
+      ('mismatched_values', (1.0, 2.0), [1.0, 2.0], 0.05, True),
+      ('non_positive_frac', (1.0,), [1.0, 2.0], 0.0, True),
+      ('non_finite_frac', (1.0,), [1.0, 2.0], float('nan'), True),
+      ('linear_frac_ge_one', (1.0,), [1.0, 2.0], 1.0, False),
+      ('non_positive_knot_log', (0.0,), [1.0, 2.0], 0.05, True),
+      ('zero_knot_linear', (0.0,), [1.0, 2.0], 0.05, False),
+      ('negative_knot_linear', (-2.0,), [1.0, 2.0], 0.05, False),
+      ('non_finite_knot', (float('nan'),), [1.0, 2.0], 0.05, False),
+      ('unsorted_knots', (2.0, 1.0), [1.0, 2.0, 3.0], 0.05, True),
+      ('overlapping_bands', (1.0, 1.05), [1.0, 2.0, 3.0], 0.05, True),
+  )
+  def test_smooth_piecewise_lookup_invalid_args_raise(
+      self, knots, values, smoothing_frac, log_scale
+  ):
+    with self.assertRaises(ValueError):
+      math_utils.smooth_piecewise_lookup(
+          jnp.array(1.5),
+          knots,
+          np.array(values),
+          smoothing_frac=smoothing_frac,
+          log_scale=log_scale,
+      )
 
 if __name__ == '__main__':
   absltest.main()

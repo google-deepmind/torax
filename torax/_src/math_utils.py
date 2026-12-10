@@ -18,8 +18,10 @@ Math operations that are needed for Torax, but are not specific to plasma
 physics or differential equation solvers.
 """
 
+from collections.abc import Sequence
 import enum
 import functools
+import math
 
 import jax
 from jax import numpy as jnp
@@ -570,6 +572,99 @@ def smoothstep_transition(
   # Smoothstep function (https://en.wikipedia.org/wiki/Smoothstep)
   w = 3.0 * t**2 - 2.0 * t**3
   return w * y_right + (1 - w) * y_left
+
+
+def smooth_piecewise_lookup(
+    x: jax.Array,
+    knots: Sequence[float] | array_typing.Array,
+    values: array_typing.Array,
+    *,
+    smoothing_frac: float,
+    log_scale: bool = True,
+) -> jax.Array:
+  """Smoothly blends interval-indexed values across sorted knots.
+
+  Selects values from `M + 1` intervals delimited by `knots`, transitioning
+  C1-continuously between `values[..., k]` and `values[..., k + 1]` around each
+  boundary `b_k` via `smoothstep_transition` so outputs and derivatives stay
+  smooth across interval boundaries. Each transition spans `[b_k / (1 +
+  smoothing_frac), b_k * (1 + smoothing_frac)]` when `log_scale=True`, or
+  `[b_k * (1 - smoothing_frac), b_k * (1 + smoothing_frac)]` when
+  `log_scale=False`. Assumes adjacent transition bands do not overlap.
+
+  Args:
+    x: Query points of arbitrary shape (including scalar).
+    knots: Sorted 1D sequence/array of `M` finite positive interval boundaries
+      (may be empty).
+    values: Array of shape `(*leading_shape, M + 1)` whose last axis indexes the
+      `M + 1` intervals.
+    smoothing_frac: Positive relative half-width of each knot transition band.
+    log_scale: Whether to center and evaluate each smoothstep in `log(x)` space.
+
+  Returns:
+    Array of shape `(*leading_shape, *x.shape)` with `x`'s floating dtype
+    (promoting non-floating `x` to the default float dtype).
+  """
+  x_arr = jnp.asarray(x)
+  if not jnp.issubdtype(x_arr.dtype, jnp.floating):
+    x_arr = x_arr.astype(jnp.result_type(float))
+  values_arr = jnp.asarray(values, dtype=x_arr.dtype)
+  knot_vals = tuple(float(k) for k in knots)
+  if values_arr.shape[-1] != len(knot_vals) + 1:
+    raise ValueError(
+        f'Expected values.shape[-1] == len(knots) + 1 ({len(knot_vals) + 1}),'
+        f' got {values_arr.shape[-1]}.'
+    )
+  if (
+      not math.isfinite(smoothing_frac)
+      or smoothing_frac <= 0.0
+      or (not log_scale and smoothing_frac >= 1.0)
+  ):
+    raise ValueError(
+        'smoothing_frac must be finite and positive (and < 1 for linear'
+        f' scale), got {smoothing_frac}.'
+    )
+  prev_end: float | None = None
+  for knot_val in knot_vals:
+    if not math.isfinite(knot_val) or knot_val <= 0.0:
+      raise ValueError(f'knots must be finite and positive, got {knot_val}.')
+    band_start = (
+        knot_val / (1.0 + smoothing_frac)
+        if log_scale
+        else knot_val * (1.0 - smoothing_frac)
+    )
+    if prev_end is not None and band_start < prev_end:
+      raise ValueError(
+          'Knots must be strictly increasing with non-overlapping transition'
+          f' bands (got overlap before knot {knot_val}).'
+      )
+    prev_end = knot_val * (1.0 + smoothing_frac)
+  # Append trailing singleton axes for `x_arr`'s dims so each interval slice
+  # `values_arr[..., k]` (shape `(*leading, 1, ..., 1)`) broadcasts against
+  # `x_arr` whether `x` is scalar or N-D (e.g. `radiation.py` passes both 1D
+  # `T_e` profiles and scalar `T_e_min`) and `values` is 1D or N-D.
+  slice_shape = values_arr.shape[:-1] + (1,) * x_arr.ndim
+  result = jnp.broadcast_to(
+      values_arr[..., 0].reshape(slice_shape),
+      values_arr.shape[:-1] + x_arr.shape,
+  )
+  for k, knot_val in enumerate(knot_vals):
+    # Center the transition band at `knot_val` (weight 0.5 at the knot):
+    # symmetric in log(x) via `[knot / (1 + f), knot * (1 + f)]`, or
+    # symmetric in x via `[knot * (1 - f), knot * (1 + f)]`.
+    if log_scale:
+      smoothing_start = knot_val / (1.0 + smoothing_frac)
+    else:
+      smoothing_start = knot_val * (1.0 - smoothing_frac)
+    result = smoothstep_transition(
+        x_arr,
+        smoothing_start=smoothing_start,
+        smoothing_end=knot_val * (1.0 + smoothing_frac),
+        y_left=result,
+        y_right=values_arr[..., k + 1].reshape(slice_shape),
+        log_scale=log_scale,
+    )
+  return result
 
 
 def gaussian_smoothing_matrix(

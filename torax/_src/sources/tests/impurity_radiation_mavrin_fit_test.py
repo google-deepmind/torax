@@ -132,19 +132,19 @@ class MavrinImpurityRadiationHeatSinkTest(test_lib.SingleProfileSourceTestCase):
           'Helium-3',
           {'He3': 1.0},
           [0.1, 2, 10],
-          [2.797083e-36, 3.552900e-36, 6.259505e-36],
+          [2.774152e-36, 3.552900e-36, 6.259505e-36],
       ),
       (
           'Helium-4',
           {'He4': 1.0},
           [0.1, 2, 10],
-          [2.797083e-36, 3.552900e-36, 6.259505e-36],
+          [2.774152e-36, 3.552900e-36, 6.259505e-36],
       ),
       (
           'Lithium',
           {'Li': 1.0},
           [0.1, 2, 10],
-          [1.615307e-35, 9.167690e-36, 1.603467e-35],
+          [1.608310e-35, 9.167690e-36, 1.603467e-35],
       ),
       (
           'Beryllium',
@@ -162,13 +162,13 @@ class MavrinImpurityRadiationHeatSinkTest(test_lib.SingleProfileSourceTestCase):
           'Nitrogen',
           {'N': 1.0},
           [0.1, 2, 10],
-          [7.294689e-34, 9.689468e-35, 1.152498e-34],
+          [7.220080e-34, 9.686856e-35, 1.152498e-34],
       ),
       (
           'Oxygen',
           {'O': 1.0},
           [0.1, 2, 10],
-          [4.331469e-34, 1.574689e-34, 1.585988e-34],
+          [4.353818e-34, 1.574689e-34, 1.585988e-34],
       ),
       (
           'Neon',
@@ -192,7 +192,7 @@ class MavrinImpurityRadiationHeatSinkTest(test_lib.SingleProfileSourceTestCase):
           'Xenon',
           {'Xe': 1.0},
           [0.1, 2, 10],
-          [2.897344e-31, 8.969181e-32, 2.877398e-32],
+          [2.897344e-31, 8.969181e-32, 2.869789e-32],
       ),
       (
           'Tungsten',
@@ -216,7 +216,7 @@ class MavrinImpurityRadiationHeatSinkTest(test_lib.SingleProfileSourceTestCase):
               'W': 0.001,
           },
           [0.1, 2, 10],
-          [2.747651e-33, 1.040501e-33, 3.932562e-34],
+          [2.747116e-33, 1.040499e-33, 3.931801e-34],
       ),
   )
   def test_calculate_total_impurity_radiation(

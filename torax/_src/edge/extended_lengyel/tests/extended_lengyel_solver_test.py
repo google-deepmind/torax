@@ -372,7 +372,7 @@ class ExtendedLengyelSolverForwardTest(absltest.TestCase):
     self.assertEqual(status.numerics_outcome.error, 0)
     np.testing.assert_allclose(
         final_sol_model.state.T_e_target,
-        2.34,
+        2.3426,
         rtol=1e-3,
     )
 

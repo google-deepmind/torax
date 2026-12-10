@@ -20,6 +20,7 @@ from typing import Final
 import jax
 import jax.numpy as jnp
 from torax._src import array_typing
+from torax._src import math_utils
 
 # pylint: disable=invalid-name
 
@@ -28,6 +29,10 @@ from torax._src import array_typing
 # Equilibrium State", J Fusion Energ (2017) 36:161-172,
 # DOI 10.1007/s10894-017-0136-z.
 N_E_TAU_CORONAL_LIMIT: Final[float] = 1e19
+# Relative C2 smooth-clip margin applied at Mavrin temperature validity bounds.
+BOUND_SMOOTH_FRAC: Final[float] = 0.025
+# Relative log-symmetric C1 smoothstep half-width around Mavrin interval knots.
+INTERVAL_SMOOTH_FRAC: Final[float] = 0.025
 
 
 def _resolve_bound(
@@ -47,18 +52,25 @@ def _clip_and_lookup_coeffs(
     max_temperatures: float | Mapping[str, float],
     temperature_intervals: Mapping[str, array_typing.Array],
 ) -> tuple[jax.Array, jax.Array]:
-  """Clips `T_e` to validity bounds and selects interval coefficients."""
+  """Smoothly clips `T_e` to validity bounds and blends interval coeffs."""
   T_e_arr = jnp.asarray(T_e)
+  if not jnp.issubdtype(T_e_arr.dtype, jnp.floating):
+    T_e_arr = T_e_arr.astype(jnp.result_type(float))
   T_e_min = _resolve_bound(min_temperatures, ion_symbol)
   T_e_max = _resolve_bound(max_temperatures, ion_symbol)
-  T_e_clipped = jnp.clip(T_e_arr, T_e_min, T_e_max)
-  if ion_symbol in temperature_intervals:
-    interval_indices = jnp.searchsorted(
-        temperature_intervals[ion_symbol], T_e_clipped
-    )
-  else:
-    interval_indices = jnp.zeros_like(T_e_clipped, dtype=jnp.int32)
-  coeffs_in_range = jnp.take(coeffs[ion_symbol], interval_indices, axis=1)
+  T_e_clipped = math_utils.smooth_clip_inner_c2(
+      T_e_arr,
+      T_e_min,
+      T_e_max,
+      lower_margin=BOUND_SMOOTH_FRAC * T_e_min,
+      upper_margin=BOUND_SMOOTH_FRAC * T_e_max,
+  )
+  coeffs_in_range = math_utils.smooth_piecewise_lookup(
+      T_e_clipped,
+      knots=temperature_intervals.get(ion_symbol, ()),
+      values=coeffs[ion_symbol],
+      smoothing_frac=INTERVAL_SMOOTH_FRAC,
+  )
   return T_e_clipped, coeffs_in_range
 
 

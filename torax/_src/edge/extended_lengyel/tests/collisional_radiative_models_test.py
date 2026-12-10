@@ -56,9 +56,9 @@ class CollisionalRadiativeModelsTest(parameterized.TestCase):
     n_e_tau = 0.5e17
     impurity_map = {'N': 1.0, 'Ar': 0.05}
 
-    # Reference value taken from running the same routine in
-    # https://github.com/cfs-energy/extended-lengyel
-    expected_weighted_L_INT = 7.09255e-30
+    # Upstream https://github.com/cfs-energy/extended-lengyel gives 7.09255e-30;
+    # smooth Mavrin knot blending shifts the discrete integral by -1.45e-4.
+    expected_weighted_L_INT = 7.091522e-30
 
     calculated_weighted_L_INT = (
         collisional_radiative_models.calculate_weighted_L_INT(
