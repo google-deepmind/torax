@@ -306,6 +306,15 @@ When adding or updating a Pydantic config model:
     tests per module; test edge cases and parameter branches via unit tests or
     direct step calls to keep the test suite fast.
 
+*   **Fast Simulation Configs:** When a test needs `run_simulation()` for
+    plumbing, restarts, edge coupling, I/O, or output checks, start from
+    `default_configs.get_fast_sim_config_dict()` (passing `geometry='chease'`
+    when shaped geometry is required) and override only the fields under test.
+    Keep `allow_backtracking=False` on fixed-dt linear-solver tests so JAX does
+    not trace `_adaptive_step` alongside `_fixed_step`, and reserve heavier
+    transport/solver models and more complex configs for physics and regression
+    tests.
+
 *   **Avoid Trivial Tests:** Do not write tests for trivial behaviour such as
     dataclass construction, default field values, or straightforward `Config`
     to `RuntimeParams` passthroughs. Focus unit tests on non-trivial logic:
