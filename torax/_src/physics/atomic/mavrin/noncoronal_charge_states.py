@@ -27,8 +27,10 @@ import numpy as np
 from torax._src import array_typing
 
 # Tables 2, 4, 7, 9, 10, 12, 14, 16
-# Disable line-too-long check for the coefficients table for readability.
+# Disable line-too-long check and auto-formatting for the coefficients table
+# for readability.
 # pylint: disable=line-too-long
+# pyformat: disable
 COEFFS: Final[Mapping[str, array_typing.Array]] = (
     immutabledict.immutabledict({
         'He': np.array([
@@ -129,6 +131,7 @@ COEFFS: Final[Mapping[str, array_typing.Array]] = (
         ]),
     })
 )
+# pyformat: enable
 # pylint: enable=line-too-long
 
 # All temperatures are in eV

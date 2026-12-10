@@ -31,8 +31,10 @@ from torax._src import array_typing
 # Tables 1, 3, 5, 7, 9, 11, 13, 15
 # Note: these coefficients are given for T_e in [eV]. Make sure to convert
 # to eV before evaluating the polynomial, i.e. multiply by 1e3.
-# Disable line-too-long check for the coefficients table for readability.
+# Disable line-too-long check and auto-formatting for the coefficients table
+# for readability.
 # pylint: disable=line-too-long
+# pyformat: disable
 COEFFS: Final[Mapping[str, array_typing.FloatVector]] = (
     immutabledict.immutabledict({
         'He': np.array([
@@ -133,6 +135,7 @@ COEFFS: Final[Mapping[str, array_typing.FloatVector]] = (
         ]),
     })
 )
+# pyformat: enable
 # pylint: enable=line-too-long
 
 # These intervals mark the boundaries in temperature used to select which

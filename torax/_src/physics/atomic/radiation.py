@@ -19,8 +19,8 @@ import jax.numpy as jnp
 from torax._src import array_typing
 from torax._src import constants
 from torax._src import math_utils
-from torax._src.physics.radiation import mavrin_coronal_cooling_rate
-from torax._src.physics.radiation import mavrin_noncoronal_cooling_rate
+from torax._src.physics.atomic.mavrin import coronal_cooling_rate as mavrin_coronal_cooling_rate
+from torax._src.physics.atomic.mavrin import noncoronal_cooling_rate as mavrin_noncoronal_cooling_rate
 
 # Coronal equilibrium is reached when n_e * tau_p ~ 10^19 m^-3 s.
 # Above this limit, we are in the coronal regime, below, we are in the
@@ -129,9 +129,7 @@ def calculate_cooling_rate(
   )
 
   # Cooling rate in the noncoronal regime
-  if not has_mavrin_cooling_rate(
-      ion_symbol_lookup, MavrinModelType.NONCORONAL
-  ):
+  if not has_mavrin_cooling_rate(ion_symbol_lookup, MavrinModelType.NONCORONAL):
     # For ions that do not have a noncoronal model, we linearly extrapolate
     # from (T_e_min_coronal, LZ_min_coronal) to (0, 0).
     noncoronal_cooling_rate = (

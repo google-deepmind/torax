@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Collisional radiative model for charge states and cooling rates.
+"""Collisional radiative cooling-rate integrals for the extended Lengyel model.
 
 From A. A. Mavrin (2017):
 Radiative Cooling Rates for Low-Z Impurities in Non-coronal Equilibrium State.
@@ -20,96 +20,14 @@ J Fusion Energ (2017) 36:161-172
 DOI 10.1007/s10894-017-0136-z
 """
 
-from typing import Mapping
+from collections.abc import Mapping
 import jax
 from jax import numpy as jnp
 from torax._src import array_typing
 from torax._src.edge.extended_lengyel import extended_lengyel_defaults
-from torax._src.edge.extended_lengyel import mavrin_2017_charge_states_data
-from torax._src.physics.radiation import radiation
+from torax._src.physics.atomic import radiation
 
 # pylint: disable=invalid-name
-_N_E_TAU_CORONAL_LIMIT = 1e19
-
-
-# TODO(b/479521524): Similarly to radiation, create a new package for
-# charge_states and move this function, acommpanying data, and
-# physics/charge_states.py there.
-@jax.jit(static_argnames=['ion_symbol'])
-def calculate_mavrin_noncoronal_charge_state(
-    T_e: array_typing.FloatVector,
-    n_e_tau: array_typing.FloatScalar,
-    ion_symbol: str,
-) -> jax.Array:
-  """Calculates the average charge state of an impurity based on a polynomial fit.
-
-  Polynomial fit range is ~1 eV-15 keV, which is within the typical
-  bounds of tokamak edge plasmas. For safety, inputs are clipped to avoid
-  polynomial extrapolation outside the precise per-species ranges.
-
-  Args:
-    T_e: Electron temperature [keV].
-    n_e_tau: The non-coronal parameter, being the product of electron density
-      and impurity residence time [m^-3 s]. High values of n_e_tau correspond to
-      the coronal limit.
-    ion_symbol: Species to calculate average charge state for.
-
-  Returns:
-    Average charge state of the impurity.
-  """
-
-  # Alias He3 and He4 to He as they are chemically identical
-  if ion_symbol in ('He3', 'He4'):
-    ion_symbol_lookup = 'He'
-  else:
-    ion_symbol_lookup = ion_symbol
-
-  if ion_symbol_lookup not in mavrin_2017_charge_states_data.COEFFS.keys():
-    # If the ion is not supported by the edge radiation model, we assume it
-    # negligibly contributes to the edge physics (radiation or Z_eff/dilution in
-    # the divertor). This is a good assumption for heavy impurities like W,
-    # which this case covers. This behaviour is silent to avoid log spam.
-    return jnp.zeros_like(T_e)
-
-  # Mavrin 2017 formulas are constructed for [eV] temperature input
-  T_e_ev = T_e * 1e3
-
-  # Avoid extrapolating fitted polynomial out of bounds.
-  min_temp = mavrin_2017_charge_states_data.MIN_TEMPERATURES[ion_symbol_lookup]
-  max_temp = mavrin_2017_charge_states_data.MAX_TEMPERATURES[ion_symbol_lookup]
-  T_e_ev = jnp.clip(T_e_ev, min_temp, max_temp)
-  # Residence parameter capped at 10^19, which is the coronal limit.
-  n_e_tau = jnp.clip(n_e_tau, max=_N_E_TAU_CORONAL_LIMIT)
-
-  # Gather coefficients for each temperature
-  interval_indices = jnp.searchsorted(
-      mavrin_2017_charge_states_data.TEMPERATURE_INTERVALS[ion_symbol_lookup],
-      T_e_ev,
-  )
-  coeffs_in_range = jnp.take(
-      mavrin_2017_charge_states_data.COEFFS[ion_symbol_lookup],
-      interval_indices,
-      axis=1,
-  )
-
-  X = jnp.log10(T_e_ev)
-  Y = jnp.log10(n_e_tau / _N_E_TAU_CORONAL_LIMIT)
-
-  # 2D polynomial from Mavrin 2017, Eq. 8
-  log10_variable = (
-      coeffs_in_range[0]
-      + coeffs_in_range[1] * X
-      + coeffs_in_range[2] * Y
-      + coeffs_in_range[3] * X**2
-      + coeffs_in_range[4] * X * Y
-      + coeffs_in_range[5] * Y**2
-      + coeffs_in_range[6] * X**3
-      + coeffs_in_range[7] * X**2 * Y
-      + coeffs_in_range[8] * X * Y**2
-      + coeffs_in_range[9] * Y**3
-  )
-
-  return 10**log10_variable
 
 
 def _calculate_L_INT(

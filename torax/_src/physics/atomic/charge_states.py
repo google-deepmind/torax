@@ -12,80 +12,21 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Routines for calculating impurity charge states."""
+"""Routines for calculating coronal and non-coronal impurity charge states."""
 
 from collections.abc import Mapping
 from typing import Final
 
-import immutabledict
+import jax
 from jax import numpy as jnp
-import numpy as np
 from torax._src import array_typing
 from torax._src import constants
+from torax._src.physics.atomic.mavrin import coronal_charge_states as mavrin_coronal_charge_states
+from torax._src.physics.atomic.mavrin import noncoronal_charge_states as mavrin_noncoronal_charge_states
 
 # pylint: disable=invalid-name
 
-# Polynomial fit coefficients from A. A. Mavrin (2018):
-# Improved fits of coronal radiative cooling rates for high-temperature plasmas,
-# Radiation Effects and Defects in Solids, 173:5-6, 388-398,
-# DOI: 10.1080/10420150.2018.1462361
-_MAVRIN_Z_COEFFS: Final[Mapping[str, array_typing.FloatVector]] = (
-    immutabledict.immutabledict({
-        'C': np.array([  # Carbon
-            [-7.2007e00, -1.2217e01, -7.3521e00, -1.7632e00, 5.8588e00],
-            [0.0000e00, 0.0000e00, 0.0000e00, 0.0000e00, 6.0000e00],
-        ]),
-        'N': np.array([  # Nitrogen
-            [0.0000e00, 3.3818e00, 1.8861e00, 1.5668e-01, 6.9728e00],
-            [0.0000e00, 0.0000e00, 0.0000e00, 0.0000e00, 7.0000e00],
-        ]),
-        'O': np.array([  # Oxygen
-            [0.0000e00, -1.8560e01, -3.8664e01, -2.2093e01, 4.0451e00],
-            [-4.3092e00, -4.6261e-01, -3.7050e-02, 8.0180e-02, 7.9878e00],
-            [0.0000e00, 0.0000e00, 0.0000e00, 0.0000e00, 8.0000e00],
-        ]),
-        'Ne': np.array([  # Neon
-            [-2.5303e01, -6.4696e01, -5.3631e01, -1.3242e01, 8.9737e00],
-            [-7.0678e00, 3.6868e00, -8.0723e-01, 2.1413e-01, 9.9532e00],
-            [0.0000e00, 0.0000e00, 0.0000e00, 0.0000e00, 1.0000e01],
-        ]),
-        'Ar': np.array([  # Argon
-            [6.8717e00, -1.1595e01, -4.3776e01, -2.0781e01, 1.3171e01],
-            [-4.8830e-02, 1.8455e00, 2.5023e00, 1.1413e00, 1.5986e01],
-            [-5.9213e-01, 3.5667e00, -8.0048e00, 7.9986e00, 1.4948e01],
-        ]),
-        'Kr': np.array([  # Krypton
-            [1.3630e02, 4.6320e02, 5.6890e02, 3.0638e02, 7.7040e01],
-            [-1.0279e02, 6.8446e01, 1.5744e01, 1.5186e00, 2.4728e01],
-            [-2.4682e00, 1.3215e01, -2.5703e01, 2.3443e01, 2.5368e01],
-        ]),
-        'Xe': np.array([  # Xenon
-            [5.8178e02, 1.9967e03, 2.5189e03, 1.3973e03, 3.0532e02],
-            [8.6824e01, -2.9061e01, -4.8384e01, 1.6271e01, 3.2616e01],
-            [4.0756e02, -9.0008e02, 6.6739e02, -1.7259e02, 4.8066e01],
-            [-1.0019e01, 7.3261e01, -1.9931e02, 2.4056e02, -5.7527e01],
-        ]),
-        'W': np.array([  # Tungsten
-            [1.6823e01, 3.4582e01, 2.1027e01, 1.6518e01, 2.6703e01],
-            [-2.5887e02, -1.0577e01, 2.5532e02, -7.9611e01, 3.6902e01],
-            [1.5119e01, -8.4207e01, 1.5985e02, -1.0011e02, 6.3795e01],
-        ]),
-    })
-)
-
-# Temperature boundaries in keV, separating the rows for the fit coefficients.
-_TEMPERATURE_INTERVALS: Final[Mapping[str, array_typing.FloatVector]] = (
-    immutabledict.immutabledict({
-        'C': np.array([0.7]),
-        'N': np.array([0.7]),
-        'O': np.array([0.3, 1.5]),
-        'Ne': np.array([0.5, 2.0]),
-        'Ar': np.array([0.6, 3.0]),
-        'Kr': np.array([0.447, 4.117]),
-        'Xe': np.array([0.3, 1.5, 8.0]),
-        'W': np.array([1.5, 4.0]),
-    })
-)
+_N_E_TAU_CORONAL_LIMIT: Final[float] = 1e19
 
 
 def calculate_average_charge_state_single_species(
@@ -118,24 +59,103 @@ def calculate_average_charge_state_single_species(
         f' {constants.ION_SYMBOLS}'
     )
   # Return the Z value for light ions that are fully ionized for T > 0.1 keV.
-  if ion_symbol not in _MAVRIN_Z_COEFFS:
+  if ion_symbol not in mavrin_coronal_charge_states.COEFFS:
     return jnp.ones_like(T_e) * constants.ION_PROPERTIES_DICT[ion_symbol].Z
 
   # Avoid extrapolating fitted polynomial out of bounds.
-  T_e_allowed_range = (0.1, 100.0)
-  T_e = jnp.clip(T_e, *T_e_allowed_range)
+  T_e = jnp.clip(
+      T_e,
+      mavrin_coronal_charge_states.MIN_TEMPERATURE,
+      mavrin_coronal_charge_states.MAX_TEMPERATURE,
+  )
 
-  # Gather coefficients for each temperature
-  interval_indices = jnp.searchsorted(_TEMPERATURE_INTERVALS[ion_symbol], T_e)
+  # Gather coefficients for each temperature.
+  interval_indices = jnp.searchsorted(
+      mavrin_coronal_charge_states.TEMPERATURE_INTERVALS[ion_symbol], T_e
+  )
   Zavg_coeffs_in_range = jnp.take(
-      _MAVRIN_Z_COEFFS[ion_symbol], interval_indices, axis=0
-  ).transpose()
+      mavrin_coronal_charge_states.COEFFS[ion_symbol], interval_indices, axis=1
+  )
 
   # Calculate Zavg from the polynomial fit.
   X = jnp.log10(T_e)
-  Zavg = jnp.polyval(Zavg_coeffs_in_range, X)
+  return jnp.polyval(Zavg_coeffs_in_range, X)
 
-  return Zavg
+
+@jax.jit(static_argnames=['ion_symbol'])
+def calculate_mavrin_noncoronal_charge_state(
+    T_e: array_typing.FloatVector,
+    n_e_tau: array_typing.FloatScalar,
+    ion_symbol: str,
+) -> jax.Array:
+  """Calculates the average charge state of an impurity via the Mavrin 2017 fit.
+
+  Polynomial fit range is ~1 eV-15 keV, which is within the typical
+  bounds of tokamak edge plasmas. For safety, inputs are clipped to avoid
+  polynomial extrapolation outside the precise per-species ranges.
+
+  Args:
+    T_e: Electron temperature [keV].
+    n_e_tau: The non-coronal parameter, being the product of electron density
+      and impurity residence time [m^-3 s]. High values of n_e_tau correspond to
+      the coronal limit.
+    ion_symbol: Species to calculate average charge state for.
+
+  Returns:
+    Average charge state of the impurity.
+  """
+  # Alias He3 and He4 to He as they are chemically identical.
+  if ion_symbol in ('He3', 'He4'):
+    ion_symbol_lookup = 'He'
+  else:
+    ion_symbol_lookup = ion_symbol
+
+  if ion_symbol_lookup not in mavrin_noncoronal_charge_states.COEFFS:
+    # If the ion is not supported by the edge radiation model, we assume it
+    # negligibly contributes to the edge physics (radiation or Z_eff/dilution in
+    # the divertor). This is a good assumption for heavy impurities like W,
+    # which this case covers. This behaviour is silent to avoid log spam.
+    return jnp.zeros_like(T_e)
+
+  # Mavrin 2017 formulas are constructed for [eV] temperature input.
+  T_e_ev = T_e * 1e3
+
+  # Avoid extrapolating fitted polynomial out of bounds.
+  min_temp = mavrin_noncoronal_charge_states.MIN_TEMPERATURES[ion_symbol_lookup]
+  max_temp = mavrin_noncoronal_charge_states.MAX_TEMPERATURES[ion_symbol_lookup]
+  T_e_ev = jnp.clip(T_e_ev, min_temp, max_temp)
+  # Residence parameter capped at 10^19, which is the coronal limit.
+  n_e_tau = jnp.clip(n_e_tau, max=_N_E_TAU_CORONAL_LIMIT)
+
+  # Gather coefficients for each temperature.
+  interval_indices = jnp.searchsorted(
+      mavrin_noncoronal_charge_states.TEMPERATURE_INTERVALS[ion_symbol_lookup],
+      T_e_ev,
+  )
+  coeffs_in_range = jnp.take(
+      mavrin_noncoronal_charge_states.COEFFS[ion_symbol_lookup],
+      interval_indices,
+      axis=1,
+  )
+
+  X = jnp.log10(T_e_ev)
+  Y = jnp.log10(n_e_tau / _N_E_TAU_CORONAL_LIMIT)
+
+  # 2D polynomial from Mavrin 2017, Eq. 8.
+  log10_variable = (
+      coeffs_in_range[0]
+      + coeffs_in_range[1] * X
+      + coeffs_in_range[2] * Y
+      + coeffs_in_range[3] * X**2
+      + coeffs_in_range[4] * X * Y
+      + coeffs_in_range[5] * Y**2
+      + coeffs_in_range[6] * X**3
+      + coeffs_in_range[7] * X**2 * Y
+      + coeffs_in_range[8] * X * Y**2
+      + coeffs_in_range[9] * Y**3
+  )
+
+  return 10**log10_variable
 
 
 def get_average_charge_state_per_species(

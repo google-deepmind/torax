@@ -16,10 +16,9 @@
 from absl.testing import absltest
 from absl.testing import parameterized
 import numpy as np
-from torax._src.physics.radiation import mavrin_coronal_cooling_rate
-from torax._src.physics.radiation import mavrin_noncoronal_cooling_rate
-from torax._src.physics.radiation import radiation
-
+from torax._src.physics.atomic import radiation
+from torax._src.physics.atomic.mavrin import coronal_cooling_rate as mavrin_coronal_cooling_rate
+from torax._src.physics.atomic.mavrin import noncoronal_cooling_rate as mavrin_noncoronal_cooling_rate
 
 # pylint: disable=invalid-name
 
