@@ -562,50 +562,81 @@ class InterpolatedParam2dTest(parameterized.TestCase):
         interpolated.get_value(t=0.0, grid_type='face_right'),
     )
 
+  def _build_test_time_varying_array(
+      self,
+  ) -> interpolated_param_2d.TimeVaryingArray:
+    time_rho_interpolated_input = (
+        np.array([0.0, 1.0]),  # time
+        np.array([0.0, 1.0]),  # rho_norm
+        np.array([[1.0, 2.0], [3.0, 7.0]]),  # values
+    )
+    tva = interpolated_param_2d.TimeVaryingArray.model_validate(
+        time_rho_interpolated_input
+    )
+    grid = interpolated_param_2d.Grid1D.uniform_from_n_rho(4)
+    interpolated_param_2d.set_grid(tva, grid=grid)
+    return tva
+
   def test_time_varying_array_update_validations_value_only(self):
+    tva = self._build_test_time_varying_array()
     with self.assertRaisesRegex(
         ValueError,
         'Either both or neither of rho_norm and value must be provided.',
     ):
-      interpolated_param_2d.TimeVaryingArrayUpdate(
-          value=np.array([[1.0]]), rho_norm=None  # pyrefly: ignore[bad-argument-type]
+      tva.update(
+          interpolated_param_2d.TimeVaryingArrayUpdate(
+              value=np.array([[1.0]]), rho_norm=None  # pyrefly: ignore[bad-argument-type]
+          )
       )
 
   def test_time_varying_array_update_validations_rhonorm_only(self):
+    tva = self._build_test_time_varying_array()
     with self.assertRaisesRegex(
         ValueError,
         'Either both or neither of rho_norm and value must be provided.',
     ):
-      interpolated_param_2d.TimeVaryingArrayUpdate(
-          value=None, rho_norm=np.array([1.0])  # pyrefly: ignore[bad-argument-type]
+      tva.update(
+          interpolated_param_2d.TimeVaryingArrayUpdate(
+              value=None, rho_norm=np.array([1.0])  # pyrefly: ignore[bad-argument-type]
+          )
       )
 
   def test_time_varying_array_update_validations_shape_mismatch(self):
+    tva = self._build_test_time_varying_array()
     with self.assertRaisesRegex(
         ValueError,
         'rho_norm and value must have the same trailing dimension.',
     ):
-      interpolated_param_2d.TimeVaryingArrayUpdate(
-          value=np.array([[1.0, 2.0], [3.0, 4.0]]), rho_norm=np.array([1.0])  # pyrefly: ignore[bad-argument-type]
+      tva.update(
+          interpolated_param_2d.TimeVaryingArrayUpdate(
+              value=np.array([[1.0, 2.0], [3.0, 4.0]]), rho_norm=np.array([1.0])  # pyrefly: ignore[bad-argument-type]
+          )
       )
 
   def test_time_varying_array_update_validations_time_dimension_mismatch(self):
+    tva = self._build_test_time_varying_array()
     with self.assertRaisesRegex(
         ValueError,
         'value and time arrays must have same leading dimension.',
     ):
-      interpolated_param_2d.TimeVaryingArrayUpdate(
-          value=np.array([[1.0, 2.0], [3.0, 4.0]]),  # pyrefly: ignore[bad-argument-type]
-          rho_norm=np.array([0.0, 1.0]),  # pyrefly: ignore[bad-argument-type]
-          time=np.array([0.0]),  # pyrefly: ignore[bad-argument-type]
+      tva.update(
+          interpolated_param_2d.TimeVaryingArrayUpdate(
+              value=np.array([[1.0, 2.0], [3.0, 4.0]]),  # pyrefly: ignore[bad-argument-type]
+              rho_norm=np.array([0.0, 1.0]),  # pyrefly: ignore[bad-argument-type]
+              time=np.array([0.0]),  # pyrefly: ignore[bad-argument-type]
+          )
       )
 
   def test_allowed_mix_of_numpy_and_jax_arrays_for_update(self):
-    interpolated_param_2d.TimeVaryingArrayUpdate(
-        value=jnp.array([[1.0, 2.0], [3.0, 4.0]]),
-        rho_norm=np.array([0.0, 1.0]),  # pyrefly: ignore[bad-argument-type]
-        time=np.array([0.0, 1.0]),  # pyrefly: ignore[bad-argument-type]
+    tva = self._build_test_time_varying_array()
+    new_tva = tva.update(
+        interpolated_param_2d.TimeVaryingArrayUpdate(
+            value=jnp.array([[1.0, 2.0], [3.0, 4.0]]),
+            rho_norm=np.array([0.0, 1.0]),  # pyrefly: ignore[bad-argument-type]
+            time=np.array([0.0, 1.0]),  # pyrefly: ignore[bad-argument-type]
+        )
     )
+    np.testing.assert_allclose(new_tva.get_value(0.0, 'face_right'), 2.0)
 
   @parameterized.named_parameters(
       dict(
@@ -709,6 +740,64 @@ class InterpolatedParam2dTest(parameterized.TestCase):
     np.testing.assert_allclose(face_right, 15.0)
     np.testing.assert_allclose(cell, [8.0, 10.0, 12.0, 14.0])
     self.assertEqual(jax_utils.get_number_of_compiles(f), 1)
+
+  def test_update_under_vmap(self):
+    tva = self._build_test_time_varying_array()
+    base_values = jnp.array(
+        [[1.0, 2.0, 3.0, 4.0, 5.0], [6.0, 7.0, 8.0, 9.0, 10.0]]
+    )
+    scales = jnp.array([1.0, 2.0, 3.0])
+    batched_values = scales[:, None, None] * base_values[None, :, :]
+    rho_grid = jnp.linspace(0.0, 1.0, 5)
+    batched_rho_grid = jnp.broadcast_to(rho_grid, (3, 5))
+
+    def eval_updated(
+        base_tva: interpolated_param_2d.TimeVaryingArray,
+        replacements: interpolated_param_2d.TimeVaryingArrayUpdate,
+        t: chex.Numeric,
+    ):
+      new_tva = base_tva.update(replacements)
+      return (
+          new_tva.get_value(t, 'cell'),
+          new_tva.get_value(t, 'face'),
+          new_tva.get_value(t, 'face_right'),
+      )
+
+    # Batch size (3) != time dimension (2), exercising batched construction.
+    vmapped_all = jax.jit(jax.vmap(eval_updated, in_axes=(None, 0, None)))
+    batched_replacements = interpolated_param_2d.TimeVaryingArrayUpdate(
+        value=batched_values,
+        rho_norm=batched_rho_grid,
+    )
+    cell, face, face_right = vmapped_all(tva, batched_replacements, 0.5)
+    np.testing.assert_allclose(
+        face, scales[:, None] * np.array([3.5, 4.5, 5.5, 6.5, 7.5])
+    )
+    np.testing.assert_allclose(face_right, scales * 7.5)
+    np.testing.assert_allclose(
+        cell, scales[:, None] * np.array([4.0, 5.0, 6.0, 7.0])
+    )
+    self.assertEqual(jax_utils.get_number_of_compiles(vmapped_all), 1)
+
+    # Also support sharing unbatched rho_norm via PyTree in_axes.
+    update_in_axes = interpolated_param_2d.TimeVaryingArrayUpdate(
+        value=0,  # pyrefly: ignore[bad-argument-type]
+        rho_norm=None,
+        time=None,
+    )
+    vmapped_shared_rho = jax.jit(
+        jax.vmap(eval_updated, in_axes=(None, update_in_axes, None))
+    )
+    shared_rho_replacements = interpolated_param_2d.TimeVaryingArrayUpdate(
+        value=batched_values,
+        rho_norm=rho_grid,
+    )
+    cell_s, face_s, face_right_s = vmapped_shared_rho(
+        tva, shared_rho_replacements, 0.5
+    )
+    np.testing.assert_allclose(cell_s, cell)
+    np.testing.assert_allclose(face_s, face)
+    np.testing.assert_allclose(face_right_s, face_right)
 
 
 class SparseTimeVaryingArrayTest(parameterized.TestCase):

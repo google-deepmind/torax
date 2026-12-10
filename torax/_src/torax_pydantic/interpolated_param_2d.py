@@ -116,31 +116,6 @@ class TimeVaryingArrayUpdate:
   rho_norm: jt.Float[jax.Array, 'rhon'] | None = None
   time: jt.Float[jax.Array, 't'] | None = None
 
-  def __post_init__(self):
-    """Consistency checks for the provided values."""
-    if (self.rho_norm is None and self.value is not None) or (
-        self.rho_norm is not None and self.value is None
-    ):
-      raise ValueError(
-          'Either both or neither of rho_norm and value must be provided.'
-      )
-
-    if self.rho_norm is not None and self.value is not None:
-      rho_norm_shape = self.rho_norm.shape
-      if rho_norm_shape[0] != self.value.shape[1]:
-        raise ValueError(
-            'rho_norm and value must have the same trailing dimension. '
-            f'Got rho_norm shape: {rho_norm_shape} and value shape: '
-            f'{self.value.shape}'
-        )
-
-    if self.value is not None and self.time is not None:
-      if self.value.shape[0] != self.time.shape[0]:
-        raise ValueError(
-            'value and time arrays must have same leading dimension.'
-            f'Got time: {self.time.shape}, value: {self.value.shape}'
-        )
-
 
 _vmap_interp = jax.jit(jax.vmap(jnp.interp, in_axes=(None, None, 0)))
 
@@ -256,8 +231,36 @@ class TimeVaryingArray(config_base.ConfigBase):
 
     Returns:
       A new `TimeVaryingArray` with updated cached interpolation parameters.
+
+    Raises:
+      ValueError: If `replace_value` provides only one of `rho_norm` or `value`,
+        or if replacement array dimensions are inconsistent.
     """
     assert self.grid is not None, 'grid must be set to update.'
+
+    if (replace_value.rho_norm is None and replace_value.value is not None) or (
+        replace_value.rho_norm is not None and replace_value.value is None
+    ):
+      raise ValueError(
+          'Either both or neither of rho_norm and value must be provided.'
+      )
+
+    if replace_value.rho_norm is not None and replace_value.value is not None:
+      rho_norm_shape = replace_value.rho_norm.shape
+      if rho_norm_shape[0] != replace_value.value.shape[1]:
+        raise ValueError(
+            'rho_norm and value must have the same trailing dimension. '
+            f'Got rho_norm shape: {rho_norm_shape} and value shape: '
+            f'{replace_value.value.shape}'
+        )
+
+    if replace_value.value is not None and replace_value.time is not None:
+      if replace_value.value.shape[0] != replace_value.time.shape[0]:
+        raise ValueError(
+            'value and time arrays must have same leading dimension.'
+            f'Got time: {replace_value.time.shape}, value:'
+            f' {replace_value.value.shape}'
+        )
 
     time = (
         replace_value.time
