@@ -24,8 +24,10 @@ from collections.abc import Mapping
 from typing import Final
 
 import immutabledict
+import jax
 import numpy as np
 from torax._src import array_typing
+from torax._src.physics.atomic.mavrin import mavrin_fit
 
 # Each array literal lists one polynomial row per temperature interval as
 # published in Mavrin (2018) and is transposed to shape `(5, num_intervals)` to
@@ -104,3 +106,21 @@ TEMPERATURE_INTERVALS: Final[Mapping[str, array_typing.FloatVector]] = (
 
 MIN_TEMPERATURE: Final[float] = 0.1  # [keV]
 MAX_TEMPERATURE: Final[float] = 100.0  # [keV]
+
+# pylint: disable=invalid-name
+
+
+def evaluate(
+    T_e: array_typing.Array,
+    ion_symbol: str,
+) -> jax.Array:
+  """Evaluates the Mavrin (2018) coronal average charge state at `T_e` [keV]."""
+  return mavrin_fit.evaluate_mavrin_2018_fit(
+      T_e,
+      ion_symbol,
+      coeffs=COEFFS,
+      min_temperatures=MIN_TEMPERATURE,
+      max_temperatures=MAX_TEMPERATURE,
+      temperature_intervals=TEMPERATURE_INTERVALS,
+      log10_output=False,
+  )

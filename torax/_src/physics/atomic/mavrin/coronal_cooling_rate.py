@@ -19,14 +19,14 @@ Radiation Effects and Defects in Solids, 173:5-6, 388-398,
 DOI: 10.1080/10420150.2018.1462361
 """
 
-from typing import Final, Mapping
+from collections.abc import Mapping
+from typing import Final
 
-import chex
 import immutabledict
-import jax.numpy as jnp
-import jaxtyping as jt
+import jax
 import numpy as np
 from torax._src import array_typing
+from torax._src.physics.atomic.mavrin import mavrin_fit
 
 # pylint: disable=invalid-name
 
@@ -157,22 +157,17 @@ MAX_TEMPERATURES: Final[Mapping[str, float]] = immutabledict.immutabledict({
 })
 
 
-def evaluate_polynomial_fit(
-    T_e: array_typing.FloatVector,
-    unused_n_e_tau_fraction: array_typing.FloatScalar,
-    coeffs: jt.Float[array_typing.Array, '5 _'],
-) -> array_typing.FloatVector:
-  """Evaluate the polynomial fit for the cooling rate."""
-  # Check shape
-  T_e = jnp.asarray(T_e)
-  if T_e.ndim == 0:
-    expected_shape = (5,)
-  elif T_e.ndim == 1:
-    expected_shape = (5, T_e.shape[0])
-  else:
-    raise ValueError(f'Unsupported T_e shape: {T_e.shape}')
-  chex.assert_shape(coeffs, expected_shape)
-
-  X = jnp.log10(T_e)
-  log10_cooling_rate = jnp.polyval(coeffs, X)
-  return 10**log10_cooling_rate
+def evaluate(
+    T_e: array_typing.Array,
+    ion_symbol: str,
+) -> jax.Array:
+  """Evaluates the Mavrin (2018) coronal cooling rate [W m^3] at `T_e` [keV]."""
+  return mavrin_fit.evaluate_mavrin_2018_fit(
+      T_e,
+      ion_symbol,
+      coeffs=COEFFS,
+      min_temperatures=MIN_TEMPERATURES,
+      max_temperatures=MAX_TEMPERATURES,
+      temperature_intervals=TEMPERATURE_INTERVALS,
+      log10_output=True,
+  )

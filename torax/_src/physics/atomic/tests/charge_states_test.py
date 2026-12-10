@@ -17,6 +17,7 @@ from absl.testing import parameterized
 import numpy as np
 from torax._src import constants
 from torax._src.physics.atomic import charge_states
+from torax._src.physics.atomic.mavrin import mavrin_fit
 from torax._src.physics.atomic.mavrin import noncoronal_charge_states as mavrin_noncoronal_charge_states
 
 
@@ -238,7 +239,7 @@ class ChargeStatesTest(parameterized.TestCase):
     ion_symbol = 'C'
     T_e = np.array([1.0])
     n_e_tau_high = 2e19
-    n_e_tau_limit = charge_states._N_E_TAU_CORONAL_LIMIT  # pylint: disable=protected-access
+    n_e_tau_limit = mavrin_fit.N_E_TAU_CORONAL_LIMIT
 
     val_high = charge_states.calculate_mavrin_noncoronal_charge_state(
         T_e, n_e_tau_high, ion_symbol
@@ -257,7 +258,7 @@ class ChargeStatesTest(parameterized.TestCase):
   )
   def test_noncoronal_coronal_limit_vs_2018_model(self, ion_symbol):
     """Compares noncoronal model in coronal limit to 2018 coronal model."""
-    n_e_tau = charge_states._N_E_TAU_CORONAL_LIMIT  # pylint: disable=protected-access
+    n_e_tau = mavrin_fit.N_E_TAU_CORONAL_LIMIT
     T_e_keV = np.array([0.1, 0.2, 0.5, 0.9, 1.5, 9.0])
 
     z_edge_model = charge_states.calculate_mavrin_noncoronal_charge_state(

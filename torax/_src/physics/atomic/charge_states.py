@@ -15,7 +15,6 @@
 """Routines for calculating coronal and non-coronal impurity charge states."""
 
 from collections.abc import Mapping
-from typing import Final
 
 import jax
 from jax import numpy as jnp
@@ -25,8 +24,6 @@ from torax._src.physics.atomic.mavrin import coronal_charge_states as mavrin_cor
 from torax._src.physics.atomic.mavrin import noncoronal_charge_states as mavrin_noncoronal_charge_states
 
 # pylint: disable=invalid-name
-
-_N_E_TAU_CORONAL_LIMIT: Final[float] = 1e19
 
 
 def calculate_average_charge_state_single_species(
@@ -62,24 +59,7 @@ def calculate_average_charge_state_single_species(
   if ion_symbol not in mavrin_coronal_charge_states.COEFFS:
     return jnp.ones_like(T_e) * constants.ION_PROPERTIES_DICT[ion_symbol].Z
 
-  # Avoid extrapolating fitted polynomial out of bounds.
-  T_e = jnp.clip(
-      T_e,
-      mavrin_coronal_charge_states.MIN_TEMPERATURE,
-      mavrin_coronal_charge_states.MAX_TEMPERATURE,
-  )
-
-  # Gather coefficients for each temperature.
-  interval_indices = jnp.searchsorted(
-      mavrin_coronal_charge_states.TEMPERATURE_INTERVALS[ion_symbol], T_e
-  )
-  Zavg_coeffs_in_range = jnp.take(
-      mavrin_coronal_charge_states.COEFFS[ion_symbol], interval_indices, axis=1
-  )
-
-  # Calculate Zavg from the polynomial fit.
-  X = jnp.log10(T_e)
-  return jnp.polyval(Zavg_coeffs_in_range, X)
+  return mavrin_coronal_charge_states.evaluate(T_e, ion_symbol)
 
 
 @jax.jit(static_argnames=['ion_symbol'])
@@ -117,45 +97,9 @@ def calculate_mavrin_noncoronal_charge_state(
     # which this case covers. This behaviour is silent to avoid log spam.
     return jnp.zeros_like(T_e)
 
-  # Mavrin 2017 formulas are constructed for [eV] temperature input.
-  T_e_ev = T_e * 1e3
-
-  # Avoid extrapolating fitted polynomial out of bounds.
-  min_temp = mavrin_noncoronal_charge_states.MIN_TEMPERATURES[ion_symbol_lookup]
-  max_temp = mavrin_noncoronal_charge_states.MAX_TEMPERATURES[ion_symbol_lookup]
-  T_e_ev = jnp.clip(T_e_ev, min_temp, max_temp)
-  # Residence parameter capped at 10^19, which is the coronal limit.
-  n_e_tau = jnp.clip(n_e_tau, max=_N_E_TAU_CORONAL_LIMIT)
-
-  # Gather coefficients for each temperature.
-  interval_indices = jnp.searchsorted(
-      mavrin_noncoronal_charge_states.TEMPERATURE_INTERVALS[ion_symbol_lookup],
-      T_e_ev,
+  return mavrin_noncoronal_charge_states.evaluate(
+      T_e, ion_symbol_lookup, n_e_tau
   )
-  coeffs_in_range = jnp.take(
-      mavrin_noncoronal_charge_states.COEFFS[ion_symbol_lookup],
-      interval_indices,
-      axis=1,
-  )
-
-  X = jnp.log10(T_e_ev)
-  Y = jnp.log10(n_e_tau / _N_E_TAU_CORONAL_LIMIT)
-
-  # 2D polynomial from Mavrin 2017, Eq. 8.
-  log10_variable = (
-      coeffs_in_range[0]
-      + coeffs_in_range[1] * X
-      + coeffs_in_range[2] * Y
-      + coeffs_in_range[3] * X**2
-      + coeffs_in_range[4] * X * Y
-      + coeffs_in_range[5] * Y**2
-      + coeffs_in_range[6] * X**3
-      + coeffs_in_range[7] * X**2 * Y
-      + coeffs_in_range[8] * X * Y**2
-      + coeffs_in_range[9] * Y**3
-  )
-
-  return 10**log10_variable
 
 
 def get_average_charge_state_per_species(

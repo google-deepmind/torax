@@ -19,14 +19,14 @@ J Fusion Energ (2017) 36:161-172
 DOI 10.1007/s10894-017-0136-z
 """
 
-from typing import Final, Mapping
+from collections.abc import Mapping
+from typing import Final
 
-import chex
 import immutabledict
-import jax.numpy as jnp
-import jaxtyping as jt
+import jax
 import numpy as np
 from torax._src import array_typing
+from torax._src.physics.atomic.mavrin import mavrin_fit
 
 # Tables 1, 3, 5, 7, 9, 11, 13, 15
 # Note: these coefficients are given for T_e in [eV]. Make sure to convert
@@ -179,39 +179,18 @@ MAX_TEMPERATURES: Final[Mapping[str, float]] = immutabledict.immutabledict({
 # pylint: disable=invalid-name
 
 
-def evaluate_polynomial_fit(
-    T_e: array_typing.FloatVector,
-    n_e_tau_fraction: array_typing.FloatScalar,
-    coeffs: jt.Float[array_typing.Array, '10 _'],
-) -> array_typing.FloatVector:
-  """Evaluate the polynomial fit for the cooling rate."""
-  # Check shape
-  T_e = jnp.asarray(T_e)
-  if T_e.ndim == 0:
-    expected_shape = (10,)
-  elif T_e.ndim == 1:
-    expected_shape = (10, T_e.shape[0])
-  else:
-    raise ValueError(f'Unsupported T_e shape: {T_e.shape}')
-  chex.assert_shape(coeffs, expected_shape)
-
-  # Formulas are constructed for T_e in eV
-  T_e_eV = T_e * 1e3
-  X = jnp.log10(T_e_eV)
-  Y = jnp.log10(n_e_tau_fraction)
-
-  # 2D polynomial from Mavrin 2017, Eq. 8
-  log10_cooling_rate = (
-      coeffs[0]
-      + coeffs[1] * X
-      + coeffs[2] * Y
-      + coeffs[3] * X**2
-      + coeffs[4] * X * Y
-      + coeffs[5] * Y**2
-      + coeffs[6] * X**3
-      + coeffs[7] * X**2 * Y
-      + coeffs[8] * X * Y**2
-      + coeffs[9] * Y**3
+def evaluate(
+    T_e: array_typing.Array,
+    ion_symbol: str,
+    n_e_tau: array_typing.FloatScalar = mavrin_fit.N_E_TAU_CORONAL_LIMIT,
+) -> jax.Array:
+  """Evaluates the Mavrin (2017) non-coronal cooling rate [W m^3]."""
+  return mavrin_fit.evaluate_mavrin_2017_fit(
+      T_e,
+      ion_symbol,
+      n_e_tau,
+      coeffs=COEFFS,
+      min_temperatures=MIN_TEMPERATURES,
+      max_temperatures=MAX_TEMPERATURES,
+      temperature_intervals=TEMPERATURE_INTERVALS,
   )
-
-  return 10**log10_cooling_rate
