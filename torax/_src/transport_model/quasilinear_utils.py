@@ -206,6 +206,7 @@ def calculate_particle_diffusive_convective_split(
     An_min: array_typing.FloatScalar,
     DV_effective_smooth_width: array_typing.FloatScalar,
     two_point_mask: array_typing.BoolVectorFace | None = None,
+    D_e_min: array_typing.FloatScalar = 0.0,
 ) -> tuple[array_typing.FloatVectorFace, array_typing.FloatVectorFace]:
   """Splits electron particle flux into effective diffusivity and convectivity.
 
@@ -221,6 +222,10 @@ def calculate_particle_diffusive_convective_split(
       width over which down-gradient transport transitions from convection to
       diffusion. If 0.0, uses a sharp step transition.
     two_point_mask: Optional boolean mask for 2-point face gradients.
+    D_e_min: Smooth flux-conserving lower floor on `d_face_el` [m^2/s]. When
+      positive, diffusivity is smoothly lifted to at least `D_e_min` and the
+      extra diffusive flux is compensated in `v_face_el` so total flux remains
+      equal to `particle_flux_SI`.
 
   Returns:
     Tuple of (d_face_el [m^2/s], v_face_el [m/s]).
@@ -235,6 +240,7 @@ def calculate_particle_diffusive_convective_split(
       flux_smooth_width=DV_effective_smooth_width,
       flux_prefactor=1.0,
       two_point_mask=two_point_mask,
+      diffusivity_min=D_e_min,
   )
 
 
@@ -292,6 +298,7 @@ def _calculate_diffusive_convective_split(
     flux_smooth_width: array_typing.FloatScalar,
     flux_prefactor: array_typing.FloatVectorFace | array_typing.FloatScalar,
     two_point_mask: array_typing.BoolVectorFace | None = None,
+    diffusivity_min: array_typing.FloatScalar = 0.0,
 ) -> tuple[array_typing.FloatVectorFace, array_typing.FloatVectorFace]:
   """Splits a turbulent flux into effective diffusivity and convectivity.
 
@@ -323,6 +330,17 @@ def _calculate_diffusive_convective_split(
        slope across `downgrad_flux = 0` since `D_eff` and `V_eff` are linear in
        flux).
 
+  When `diffusivity_min > 0.0`, `diffusivity` is floored smoothly to at least
+  `diffusivity_min` over `[0, 2 * diffusivity_min]` with compensating
+  counter-convection in `convectivity` so total flux equals `flux_SI` before
+  transport smoothing. Keeping `diffusivity >= diffusivity_min` avoids both
+  uncompensated clipping in `TransportModel._apply_clipping` and the high-Péclet
+  (`D -> 0`) Scharfetter-Gummel limit, where convective face weighting produces
+  a C0 `|V|` Jacobian corner at sign reversals and O(dr) upwind numerical
+  diffusion. The `2 * diffusivity_min` transition width is uniquely fixed by
+  integrating the symmetric C1 smoothstep slope `3u^2 - 2u^3` from
+  `diffusivity_min` to the identity.
+
   Args:
     flux_SI: Channel flux density in SI units (`[m^-2 s^-1]` or `[W/m^2]`).
     normalized_flux: Dimensionless GyroBohm-normalized flux (positive outward).
@@ -336,6 +354,12 @@ def _calculate_diffusive_convective_split(
     flux_prefactor: Prefactor relating `[var] * m/s` to `flux_SI` (`1.0` for
       particles; `n * keV_to_J` for heat).
     two_point_mask: Optional boolean mask for 2-point face gradients.
+    diffusivity_min: Optional smooth flux-conserving lower floor on
+      `diffusivity` [m^2/s]. When positive, `diffusivity` is lifted by a C2
+      quartic spline on `[0, 2 * diffusivity_min]` so `diffusivity >=
+      diffusivity_min` everywhere (and unchanged above `2 * diffusivity_min`),
+      with a matching counter-convection term added to `convectivity` so total
+      flux remains equal to `flux_SI`.
 
   Returns:
     Tuple `(diffusivity [m^2/s], convectivity [m/s])`.
@@ -389,8 +413,37 @@ def _calculate_diffusive_convective_split(
       sharp_diffusion_mask,
       grad_weight * flux_weight,
   )
-  diffusivity = diffusion_weight * D_eff
-  convectivity = (1.0 - diffusion_weight) * V_eff
+  raw_diffusivity = jnp.maximum(diffusion_weight * D_eff, 0.0)
+  # Smooth flux-conserving lower floor on diffusivity when diffusivity_min > 0.
+  # Without this floor, TransportModel._apply_clipping would clamp small
+  # diffusivities up to diffusivity_min without adjusting convectivity, adding
+  # uncompensated diffusive flux and a C0 Jacobian corner at diffusivity_min.
+  #
+  # Lift raw_diffusivity over [0, 2 * diffusivity_min] by the C2 quartic offset
+  # floor_lift = diffusivity_min * (1 - u)^3 * (1 + u), where
+  # u = clip(raw_diffusivity / (2 * diffusivity_min), 0, 1). Its slope is
+  # d(diffusivity)/d(raw) = u^2 * (3 - 2 * u) (standard C1 smoothstep), so:
+  #   - at u = 0 (raw = 0): diffusivity = diffusivity_min with 1st and 2nd
+  #     derivatives equal to 0;
+  #   - at u = 1 (raw = 2 * diffusivity_min): floor_lift = 0 with 1st and 2nd
+  #     derivatives matching raw_diffusivity (identity above
+  #     2 * diffusivity_min);
+  #   - for u in (0, 1): diffusivity increases strictly monotonically.
+  d_min_safe = jnp.where(diffusivity_min > 0.0, diffusivity_min, 1.0)
+  u = jnp.clip(raw_diffusivity / (2.0 * d_min_safe), 0.0, 1.0)
+  floor_lift = jnp.where(
+      diffusivity_min > 0.0,
+      diffusivity_min * (1.0 - u) ** 3 * (1.0 + u),
+      0.0,
+  )
+  diffusivity = raw_diffusivity + floor_lift
+  # Compensate the added diffusive flux (-floor_lift * dvar_drhon * g1/vpr^2)
+  # with counter-convection delta_V satisfying
+  #   delta_V * var_face * (g0 / vpr) = floor_lift * dvar_drhon * (g1 / vpr^2)
+  # so total flux equals flux_SI identically before transport smoothing.
+  convectivity = (1.0 - diffusion_weight) * V_eff + floor_lift * (
+      dvar_drhon / var_face
+  ) * (geo.g1_over_vpr2_face / geo.g0_over_vpr_face)
   return diffusivity, convectivity
 
 

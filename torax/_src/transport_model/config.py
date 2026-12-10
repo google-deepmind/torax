@@ -442,7 +442,10 @@ class TransportConfig(torax_pydantic.ConfigBase):
     chi_max: Upper allowed bound for heat conductivities $chi$ across all models
       [m^2/s].
     D_e_min: Lower allowed bound for electron particle diffusivity $D_e$ across
-      all models [m^2/s].
+      all models [m^2/s]. For quasilinear models with `DV_effective=True`, this
+      floor is enforced smoothly with compensating counter-convection in $V_e$
+      so net turbulent particle flux is conserved before transport smoothing;
+      other models (and `DV_effective=False`) clip $D_e$ directly.
     D_e_max: Upper allowed bound for electron particle diffusivity $D_e$ across
       all models [m^2/s].
     V_e_min: Lower allowed bound for electron particle convection $V_e$ across

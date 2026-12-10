@@ -611,6 +611,7 @@ class TGLFBasedTransportModel(component.ComponentTransportModel):
       geo: geometry.Geometry,
       core_profiles: core_profiles_lib.CoreProfiles,
       two_point_mask: array_typing.BoolVectorFace,
+      D_e_min: array_typing.FloatScalar = 0.0,
   ) -> transport_coeffs.TransportCoeffs:
     # Denormalised TGLF output fluxes are <F · ∇r> on the r_mid grid, which
     # close with dV/dr. TORAX closes fluxes with dV/dρ (where ρ = rho_face), so
@@ -660,6 +661,7 @@ class TGLFBasedTransportModel(component.ComponentTransportModel):
               An_min=transport.An_min,
               DV_effective_smooth_width=transport.DV_effective_smooth_width,
               two_point_mask=two_point_mask,
+              D_e_min=D_e_min,
           )
       )
     else:

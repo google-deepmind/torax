@@ -162,6 +162,7 @@ class TGLFNNukaeaTransportModel(
             geo=geo,
             core_profiles=core_profiles,
             two_point_mask=two_point_mask,
+            D_e_min=runtime_params.transport.D_e_min,
         ),
         component_state,
     )

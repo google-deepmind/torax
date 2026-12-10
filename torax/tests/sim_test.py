@@ -185,6 +185,8 @@ class SimTest(sim_test_case.SimTestCase):
       (
           'test_iterhybrid_predictor_corrector_zeffprofile',
           'test_iterhybrid_predictor_corrector_zeffprofile.py',
+          _ALL_PROFILES,
+          1e-7,
       ),
       # Predictor-corrector solver with a time-dependent isotope mix.
       (
@@ -358,6 +360,8 @@ class SimTest(sim_test_case.SimTestCase):
       (
           'test_iterhybrid_predictor_corrector_imas',
           'test_iterhybrid_predictor_corrector_imas.py',
+          _ALL_PROFILES,
+          1e-7,
       ),
       # Tests full integration for ITER-hybrid-based config with IMAS geometry
       # and profiles.

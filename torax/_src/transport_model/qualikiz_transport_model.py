@@ -132,6 +132,7 @@ class QualikizTransportModel(
         geo,
         core_profiles,
         two_point_mask,
+        D_e_min,
     ):
       # Qualikiz expects numpy arrays, but the callback passes jax.Array.
       (
@@ -140,6 +141,7 @@ class QualikizTransportModel(
           geo,
           core_profiles,
           two_point_mask,
+          D_e_min,
       ) = jax.tree.map(
           np.asarray,
           (
@@ -148,6 +150,7 @@ class QualikizTransportModel(
               geo,
               core_profiles,
               two_point_mask,
+              D_e_min,
           ),
       )
       # Generate nested ordered dict that will correspond to the input
@@ -165,6 +168,7 @@ class QualikizTransportModel(
           geo=geo,
           core_profiles=core_profiles,
           two_point_mask=two_point_mask,
+          D_e_min=D_e_min,
       )
       zeros = np.zeros_like(core_transport.chi_face_ion)
       return dataclasses.replace(
@@ -197,6 +201,7 @@ class QualikizTransportModel(
         geo,
         core_profiles,
         two_point_mask,
+        runtime_params.transport.D_e_min,
     )
 
     return core_transport, component_state
@@ -262,6 +267,7 @@ class QualikizTransportModel(
       geo: geometry.Geometry,
       core_profiles: core_profiles_lib.CoreProfiles,
       two_point_mask: array_typing.BoolVectorFace,
+      D_e_min: array_typing.FloatScalar = 0.0,
   ) -> transport_coeffs.TransportCoeffs:
     """Extracts QuaLiKiz run data from runpath."""
 
@@ -279,6 +285,7 @@ class QualikizTransportModel(
         geo=geo,
         core_profiles=core_profiles,
         two_point_mask=two_point_mask,
+        D_e_min=D_e_min,
     )
 
   def __hash__(self) -> int:

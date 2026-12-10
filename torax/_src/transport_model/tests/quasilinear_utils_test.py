@@ -62,6 +62,8 @@ class QuasilinearUtilsTest(parameterized.TestCase):
       A_n_and_pfe=[
           # Zero density gradient (singular point for 1/A_n; purely convective).
           (0.0, 0.5),
+          # Null flux on a peaked profile (diffusivity sits at D_e_min).
+          (0.5, 0.0),
           # Down-gradient within both |A_n| < An_min and pfe < smooth_width
           # transition zones (blended D and V in smooth mode).
           (0.02, 0.01),
@@ -71,9 +73,10 @@ class QuasilinearUtilsTest(parameterized.TestCase):
           (0.5, 0.5),
       ],
       DV_effective_smooth_width=[0.0, 0.02],
+      D_e_min=[0.0, 0.05],
   )
   def test_dv_effective_conserves_flux_and_non_negative_d(
-      self, A_n_and_pfe, DV_effective_smooth_width
+      self, A_n_and_pfe, DV_effective_smooth_width, D_e_min
   ):
     A_n_target, pfe_val = A_n_and_pfe
     torax_config = config.ToraxConfig.from_dict(
@@ -107,31 +110,36 @@ class QuasilinearUtilsTest(parameterized.TestCase):
             An_min=An_min,
             DV_effective_smooth_width=DV_effective_smooth_width,
             two_point_mask=two_point_mask,
+            D_e_min=D_e_min,
         )
     )
-    reconstructed_flux = (
+    diffusive_flux = (
         -d_face_el
         * n_e.face_grad(two_point_mask=two_point_mask)
         * geo.g1_over_vpr2_face
         * geo.rho_b
-        + v_face_el * n_e.face_value() * geo.g0_over_vpr_face * geo.rho_b
     )
+    convective_flux = (
+        v_face_el * n_e.face_value() * geo.g0_over_vpr_face * geo.rho_b
+    )
+    reconstructed_flux = diffusive_flux + convective_flux
+    flux_scale = max(float(np.max(np.abs(diffusive_flux))), 1.0)
     np.testing.assert_allclose(
-        reconstructed_flux, pfe_SI, rtol=1e-12, atol=1e-8
+        reconstructed_flux, pfe_SI, rtol=1e-12, atol=1e-12 * flux_scale
     )
-    self.assertTrue(np.all(d_face_el >= 0.0))
+    self.assertTrue(np.all(d_face_el >= D_e_min))
     if A_n_target * pfe_val <= 0.0:
-      np.testing.assert_allclose(d_face_el, 0.0, atol=1e-15)
+      np.testing.assert_allclose(d_face_el, D_e_min, rtol=1e-12, atol=1e-15)
+    elif A_n_target == 0.5 and pfe_val == 0.5:
+      # Well above 2 * D_e_min: floor is inactive and transport is pure D_eff.
+      np.testing.assert_allclose(v_face_el, 0.0, atol=1e-15)
 
-  @parameterized.named_parameters(
-      # Outward (down-gradient) flux on a peaked n_e profile takes the
-      # DV_effective diffusive pathway.
-      dict(testcase_name='outward_flux', pfe_value=1.6),
-      # Inward (up-gradient) flux takes the DV_effective convective pathway.
-      dict(testcase_name='inward_flux', pfe_value=-1.6),
+  @parameterized.product(
+      pfe_value=[1.6, -1.6],
+      D_e_min=[0.0, 0.05],
   )
   def test_scaled_d_matches_dv_effective_flux_in_chease_geometry(
-      self, pfe_value: float
+      self, pfe_value: float, D_e_min: float
   ):
     config_dict = default_configs.get_default_config_dict()
     config_dict['geometry'] = {
@@ -168,6 +176,7 @@ class QuasilinearUtilsTest(parameterized.TestCase):
             An_min=0.05,
             DV_effective_smooth_width=0.0,
             two_point_mask=two_point_mask,
+            D_e_min=D_e_min,
         )
     )
     np.testing.assert_allclose(d_scaled, chi_face_el)
@@ -175,10 +184,10 @@ class QuasilinearUtilsTest(parameterized.TestCase):
     # Check that DV_effective took the expected pathway away from the axis
     # face (where dn_e/drho_norm = 0 always gives pure convection).
     if pfe_value > 0.0:
-      self.assertTrue(np.all(d_dv_eff[1:] > 0.0))
+      self.assertTrue(np.all(d_dv_eff[1:] > D_e_min))
       np.testing.assert_allclose(v_dv_eff[1:], 0.0, atol=1e-15)
     else:
-      np.testing.assert_allclose(d_dv_eff, 0.0, atol=1e-15)
+      np.testing.assert_allclose(d_dv_eff, D_e_min, rtol=1e-12, atol=1e-15)
       self.assertTrue(np.all(v_dv_eff[1:] != 0.0))
 
     dn_drhon = n_e.face_grad(two_point_mask=two_point_mask)
@@ -587,6 +596,61 @@ class QuasilinearUtilsTest(parameterized.TestCase):
         eval_pair(lo), eval_pair(hi), rtol=1e-5, atol=1e-7
     )
     np.testing.assert_allclose(jac(lo), jac(hi), rtol=1e-4, atol=1e-4)
+
+  @parameterized.named_parameters(
+      ('floor_zero', 0.0),
+      ('floor_upper_seam', 0.1),
+  )
+  def test_dv_effective_d_e_min_floor_c1_across_seams(
+      self, target_d_eff: float
+  ):
+    geo = (
+        circular_geometry.CircularConfig(n_rho=4)
+        .build_runtime_params(0.0)
+        .geometry
+    )
+    face_idx = 2
+    n_e_0 = 1.0e20
+    slope = -1.0 * n_e_0 * geo.rho_b / geo.R_major
+    n_e = cell_variable.CellVariable(
+        value=n_e_0 + slope * (geo.rho_norm - geo.rho_face_norm[face_idx]),
+        face_centers=geo.rho_face_norm,
+        left_face_grad_constraint=jnp.asarray(slope),
+        right_face_constraint=(
+            n_e_0 + slope * (1.0 - geo.rho_face_norm[face_idx])
+        ),
+        right_face_grad_constraint=None,
+    )
+    d_to_flux_SI = -(
+        n_e.face_grad()[face_idx] * geo.g1_over_vpr2_face[face_idx] * geo.rho_b
+    )
+    D_e_min = 0.05
+
+    def eval_pair(d_target):
+      flux_SI = jnp.full_like(geo.rho_face_norm, d_target * d_to_flux_SI)
+      # Use normalized flux well above smooth width so flux_weight = 1 at 2*m.
+      norm_flux = jnp.full_like(geo.rho_face_norm, d_target * 10.0)
+      d_el, v_el = (
+          quasilinear_utils.calculate_particle_diffusive_convective_split(
+              particle_flux_SI=flux_SI,
+              normalized_particle_flux=norm_flux,
+              n_e=n_e,
+              geo=geo,
+              gradient_reference_length=geo.R_major,
+              An_min=0.2,
+              DV_effective_smooth_width=0.01,
+              D_e_min=D_e_min,
+          )
+      )
+      return jnp.array([d_el[face_idx], v_el[face_idx]])
+
+    jac = jax.jacfwd(eval_pair)
+    eps = 1e-8
+    lo, hi = jnp.array(target_d_eff - eps), jnp.array(target_d_eff + eps)
+    np.testing.assert_allclose(
+        eval_pair(lo), eval_pair(hi), rtol=1e-6, atol=1e-8
+    )
+    np.testing.assert_allclose(jac(lo), jac(hi), rtol=1e-4, atol=1e-5)
 
 
 if __name__ == '__main__':

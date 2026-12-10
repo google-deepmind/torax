@@ -285,6 +285,7 @@ class QLKNNTransportModel(
             geo,
             core_profiles,
             two_point_mask,
+            D_e_min=runtime_params.transport.D_e_min,
         ),
         component_state,
     )
@@ -295,6 +296,7 @@ class QLKNNTransportModel(
       geo: geometry.Geometry,
       core_profiles: core_profiles_lib.CoreProfiles,
       two_point_mask: array_typing.BoolVectorFace,
+      D_e_min: array_typing.FloatScalar = 0.0,
   ) -> transport_coeffs.TransportCoeffs:
     """Actual implementation of `__call__`.
 
@@ -305,6 +307,7 @@ class QLKNNTransportModel(
       two_point_mask: Boolean mask on the face grid indicating where to use
         2-point central differencing instead of 3-point polynomial interpolation
         for gradients.
+      D_e_min: Flux-conserving lower floor on `d_face_el` [m^2/s].
 
     Returns:
       chi_face_ion: Chi for ion temperature, along faces.
@@ -387,6 +390,7 @@ class QLKNNTransportModel(
         geo=geo,
         core_profiles=core_profiles,
         two_point_mask=two_point_mask,
+        D_e_min=D_e_min,
     )
 
     def add_mode_contributions() -> (

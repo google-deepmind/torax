@@ -341,6 +341,7 @@ class QualikizBasedTransportModel(component.ComponentTransportModel):
       geo: geometry.Geometry,
       core_profiles: core_profiles_lib.CoreProfiles,
       two_point_mask: array_typing.BoolVectorFace,
+      D_e_min: array_typing.FloatScalar = 0.0,
   ) -> transport_coeffs.TransportCoeffs:
     """Converts QuaLiKiz GyroBohm fluxes to TORAX `TransportCoeffs`.
 
@@ -364,6 +365,7 @@ class QualikizBasedTransportModel(component.ComponentTransportModel):
       geo: Torus geometry.
       core_profiles: Core plasma profiles.
       two_point_mask: Boolean mask for 2-point face gradients.
+      D_e_min: Flux-conserving lower floor on `d_face_el` [m^2/s].
 
     Returns:
       `TransportCoeffs` on the face grid.
@@ -445,6 +447,7 @@ class QualikizBasedTransportModel(component.ComponentTransportModel):
               An_min=transport.An_min,
               DV_effective_smooth_width=transport.DV_effective_smooth_width,
               two_point_mask=two_point_mask,
+              D_e_min=D_e_min,
           )
       )
     else:
