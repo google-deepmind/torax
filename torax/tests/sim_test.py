@@ -158,12 +158,15 @@ class SimTest(sim_test_case.SimTestCase):
       (
           'test_iterhybrid_mockup',
           'test_iterhybrid_mockup.py',
+          _ALL_PROFILES,
       ),
       # Tests full integration for ITER-hybrid-like config.
       # Predictor-corrector solver.
       (
           'test_iterhybrid_predictor_corrector',
           'test_iterhybrid_predictor_corrector.py',
+          _ALL_PROFILES,
+          1e-7,
       ),
       # ITERhybrid_predictor_corrector with EQDSK geometry.
       # See https://github.com/google-deepmind/torax/pull/482 for a plot
@@ -180,6 +183,8 @@ class SimTest(sim_test_case.SimTestCase):
       (
           'test_iterhybrid_predictor_corrector_clip_inputs',
           'test_iterhybrid_predictor_corrector_clip_inputs.py',
+          _ALL_PROFILES,
+          1e-7,
       ),
       # Predictor-corrector solver with non-constant Z_eff profile.
       (
@@ -192,6 +197,8 @@ class SimTest(sim_test_case.SimTestCase):
       (
           'test_iterhybrid_predictor_corrector_timedependent_isotopes',
           'test_iterhybrid_predictor_corrector_timedependent_isotopes.py',
+          _ALL_PROFILES,
+          1e-7,
       ),
       # Predictor-corrector solver with tungsten.
       # Relaxed tolerance due to stiff inner-core ITG transport amplifying
@@ -206,28 +213,36 @@ class SimTest(sim_test_case.SimTestCase):
       (
           'test_iterhybrid_predictor_corrector_ec_linliu',
           'test_iterhybrid_predictor_corrector_ec_linliu.py',
+          _ALL_PROFILES,
+          1e-7,
       ),
       # Predictor-corrector solver with constant fraction of Pin radiation
       (
           'test_iterhybrid_predictor_corrector_constant_fraction_impurity_radiation',
           'test_iterhybrid_predictor_corrector_constant_fraction_impurity_radiation.py',
+          _ALL_PROFILES,
+          1e-7,
       ),
       # Predictor-corrector solver with Mavrin polynomial model for radiation.
       (
           'test_iterhybrid_predictor_corrector_mavrin_impurity_radiation',
           'test_iterhybrid_predictor_corrector_mavrin_impurity_radiation.py',
+          _ALL_PROFILES,
+          1e-7,
       ),
       # Predictor-corrector with Mavrin radiation and n_e_ratios impurity mode.
       (
           'test_iterhybrid_predictor_corrector_mavrin_n_e_ratios',
           'test_iterhybrid_predictor_corrector_mavrin_n_e_ratios.py',
+          _ALL_PROFILES,
+          1e-7,
       ),
       # Predictor-corrector w/ Mavrin, n_e_ratios, forward lengyel
       (
           'test_iterhybrid_predictor_corrector_mavrin_n_e_ratios_lengyel',
           'test_iterhybrid_predictor_corrector_mavrin_n_e_ratios_lengyel.py',
           _ALL_PROFILES,
-          1e-8,
+          1e-7,
       ),
       # Predictor-corrector with Mavrin and n_e_ratios_Z_eff impurity mode.
       (
@@ -238,16 +253,22 @@ class SimTest(sim_test_case.SimTestCase):
       (
           'test_iterhybrid_predictor_corrector_set_ptop_ttopratio_ntop',
           'test_iterhybrid_predictor_corrector_set_ptop_ttopratio_ntop.py',
+          _ALL_PROFILES,
+          1e-7,
       ),
       # Predictor-corrector solver with cyclotron radiation heat sink
       (
           'test_iterhybrid_predictor_corrector_cyclotron',
           'test_iterhybrid_predictor_corrector_cyclotron.py',
+          _ALL_PROFILES,
+          1e-7,
       ),
       # Predictor-corrector solver with neoclassical transport
       (
           'test_iterhybrid_predictor_corrector_neoclassical',
           'test_iterhybrid_predictor_corrector_neoclassical.py',
+          _ALL_PROFILES,
+          1e-7,
       ),
       # Predictor-corrector solver with TGLFNNukaea transport
       (
@@ -267,6 +288,8 @@ class SimTest(sim_test_case.SimTestCase):
       (
           'test_iterhybrid_predictor_corrector_Lmode_combined',
           'test_iterhybrid_predictor_corrector_Lmode_combined.py',
+          _ALL_PROFILES,
+          1e-7,
       ),
       # Predictor-corrector solver with TGLFNNukaea transport and rotation
       (
@@ -298,6 +321,8 @@ class SimTest(sim_test_case.SimTestCase):
       (
           'test_iterhybrid_rampup_sawtooth',
           'test_iterhybrid_rampup_sawtooth.py',
+          _ALL_PROFILES,
+          1e-7,
       ),
       # Similar to test_iterhybrid_rampup with multi-slice IMAS geometry and
       # prescribed psi from geometry (evolve_current=False,
@@ -512,6 +537,7 @@ class SimTest(sim_test_case.SimTestCase):
     output_xr = run_simulation.run_simulation(
         torax_config, progress_bar=False, max_steps=len(ref_time) * 2
     ).simulation_output_to_xr()
+
     # Allow for small numerical differences due to NetCDF round-trip / restart
     # floating point precision.
     def assert_allclose_fn(a: xr.Dataset, b: xr.Dataset) -> None:

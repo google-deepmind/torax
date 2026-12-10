@@ -16,7 +16,7 @@
 from collections.abc import Mapping
 import dataclasses
 import functools
-from typing import Self
+from typing import Final, Self
 import chex
 from fusion_surrogates.fast_ion_stabilization import fast_ion_model
 from fusion_surrogates.fast_ion_stabilization.models import registry as fi_registry
@@ -29,6 +29,15 @@ from torax._src.core_profiles import core_profiles as core_profiles_lib
 from torax._src.fvm import cell_variable
 from torax._src.geometry import geometry
 from torax._src.transport_model import runtime_params as transport_runtime_params
+
+# Default DV_effective_smooth_width in QuaLiKiz GyroBohm units. TGLF normalizes
+# using B_unit and deuterium mass rather than B_0 and main-ion mass, making its
+# GyroBohm particle flux ~2-3x smaller in shaped plasmas, so the TGLF default
+# scales this value by 2.5x for rough equivalence in SI units.
+DEFAULT_QUALIKIZ_DV_EFFECTIVE_SMOOTH_WIDTH: Final[float] = 0.02
+DEFAULT_TGLF_DV_EFFECTIVE_SMOOTH_WIDTH: Final[float] = (
+    2.5 * DEFAULT_QUALIKIZ_DV_EFFECTIVE_SMOOTH_WIDTH
+)
 
 
 @jax.tree_util.register_dataclass

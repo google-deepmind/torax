@@ -51,13 +51,14 @@
 'x' = 'x'
 
 # Subscripted and primed quantities
+'B_0' = 'B_0'
+'B_unit' = 'B_{\text{unit}}'
 'D_e' = 'D_e'
 'D_eff' = 'D_{\text{eff}}'
 'D_neo' = 'D_{\text{neo}}'
 'I_p' = 'I_p'
 'P_LH' = 'P_{\text{LH}}'
 'P_SOL' = 'P_{\text{SOL}}'
-'R_major' = 'R_{\text{major}}'
 'R_over_L_Tfi' = 'R/L_{T_{\text{fi}}}'
 'R_over_L_Ti' = 'R/L_{T_i}'
 'T_e' = 'T_e'

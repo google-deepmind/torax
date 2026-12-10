@@ -71,9 +71,10 @@ class TGLFBasedTransportModelConfig(config_base.ComponentTransportConfigBase):
     DV_effective_smooth_width: Width [$Gamma_e / Gamma_GB$] (dimensionless
       GyroBohm-normalized particle flux) over which down-gradient transport
       transitions smoothly from $V_eff$ to $D_eff$. If `0.0`, uses a sharp step
-      transition. Because TGLF normalizes using minor radius $a$ rather than
-      $R_major$, the default (`0.001`) corresponds roughly to the QuaLiKiz
-      default (`0.01`) in SI units.
+      transition. Because TGLF normalizes using $B_unit$ and deuterium mass
+      rather than $B_0$ and main-ion mass, its GyroBohm particle flux is
+      typically ~2-3x smaller than QuaLiKiz's in shaped plasmas, so the default
+      is 2.5x larger than QuaLiKiz's for rough equivalence in SI units.
     heat_flux_smooth_width: Width [$Q / Q_GB$] (dimensionless
       GyroBohm-normalized heat flux) over which down-gradient turbulent heat
       flux transitions smoothly from heat convection ($V_heat$) to diffusivity
@@ -95,7 +96,9 @@ class TGLFBasedTransportModelConfig(config_base.ComponentTransportConfigBase):
   At_min: pydantic.PositiveFloat = 0.2
   # TODO(b/590388748): In V3, rename DV_effective_smooth_width to
   # particle_flux_smooth_width for symmetry with heat_flux_smooth_width.
-  DV_effective_smooth_width: pydantic.NonNegativeFloat = 0.001
+  DV_effective_smooth_width: pydantic.NonNegativeFloat = (
+      quasilinear_utils.DEFAULT_TGLF_DV_EFFECTIVE_SMOOTH_WIDTH
+  )
   heat_flux_smooth_width: pydantic.PositiveFloat = 1e-5
   use_rotation: Annotated[bool, torax_pydantic.JAX_STATIC] = False
   rotation_multiplier: pydantic.NonNegativeFloat = 1.0
