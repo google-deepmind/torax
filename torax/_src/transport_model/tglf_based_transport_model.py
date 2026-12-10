@@ -22,10 +22,8 @@ from jax import numpy as jnp
 import pydantic
 from torax._src import array_typing
 from torax._src import constants
-from torax._src import jax_utils
 from torax._src import math_utils
 from torax._src.core_profiles import core_profiles as core_profiles_lib
-from torax._src.fvm import cell_variable
 from torax._src.geometry import geometry
 from torax._src.physics import psi_calculations
 from torax._src.physics import rotation
@@ -503,6 +501,7 @@ class TGLFBasedTransportModel(component.ComponentTransportModel):
           poloidal_velocity=core_profiles.poloidal_velocity,
           pressure_total_i=core_profiles.pressure_total_i,
           geo=geo,
+          two_point_mask=two_point_mask,
       )
       # On the magnetic axis (index 0), both E_r and B_pol vanish (0/0), so
       # evaluate omega_0 on the off-axis faces [1:] and reuse the first
@@ -518,18 +517,9 @@ class TGLFBasedTransportModel(component.ComponentTransportModel):
       )
       omega_0_off_axis = rotation_output.Er[1:] / R_B_pol_off_axis
       omega_0_face = jnp.concatenate([omega_0_off_axis[:1], omega_0_off_axis])
-      cv = cell_variable.CellVariable(
-          value=geometry.face_to_cell(omega_0_face),
-          face_centers=geo.rho_face_norm,
-          right_face_constraint=omega_0_face[-1],
-          right_face_grad_constraint=None,
-          left_face_constraint=None,
-          left_face_grad_constraint=jnp.array(0.0, dtype=jax_utils.get_dtype()),
-      )
-      grad = cv.face_grad(
-          x=geo.r_mid,
-          x_left=r[0],
-          x_right=r[-1],
+      grad = rotation.calculate_face_gradient(
+          omega_0_face,
+          r,
           two_point_mask=two_point_mask,
       )
       v_ExB_shear = -(

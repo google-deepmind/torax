@@ -43,6 +43,7 @@ CONFIG = copy.deepcopy(test_iterhybrid_predictor_corrector.CONFIG)
 CONFIG["geometry"] = {
     "model_name": "imas",
     "imas_filepath": "ITERhybrid_COCOS17_IDS_ddv4.nc",
+    "trapped_fraction_source": "file",
 }
 # Dump all profile_conditions from the first IDS loaded.
 CONFIG["profile_conditions"] = {
@@ -64,4 +65,7 @@ CONFIG["plasma_composition"] = {
         "impurity_mode": "n_e_ratios_Z_eff",
     },
     "Z_eff": 1.6,  # sets impurity density
+}
+CONFIG["sources"]["impurity_radiation"] = {
+    "model_name": "mavrin_fit",
 }
