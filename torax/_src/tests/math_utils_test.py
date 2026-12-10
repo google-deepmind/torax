@@ -563,6 +563,197 @@ class MathUtilsTest(parameterized.TestCase):
         (matrix @ rho_face)[idx], rho_face[idx], atol=5e-4
     )
 
+  def test_smooth_lower_and_upper_clip_inner_c2_values(self):
+    xs = jnp.array([-1.0, 0.0, 0.05, 0.1, 0.5, 0.9, 0.95, 1.0, 2.0])
+    # At t = 0.5 inside the transition band: t^3 * (6 - 8t + 3t^2) = 11 / 32.
+    mid_offset = (11.0 / 32.0) * 0.1
+    np.testing.assert_allclose(
+        math_utils.smooth_lower_clip_inner_c2(xs, min_val=0.0, margin=0.1),
+        jnp.array([0.0, 0.0, mid_offset, 0.1, 0.5, 0.9, 0.95, 1.0, 2.0]),
+    )
+    np.testing.assert_allclose(
+        math_utils.smooth_upper_clip_inner_c2(xs, max_val=1.0, margin=0.1),
+        jnp.array([-1.0, 0.0, 0.05, 0.1, 0.5, 0.9, 1.0 - mid_offset, 1.0, 1.0]),
+    )
+
+  def test_smooth_clip_inner_c2_values_and_asymmetric_margins(self):
+    xs = jnp.array([-1.0, 0.0, 0.05, 0.1, 5.0, 9.0, 9.5, 10.0, 12.0])
+    clipped = math_utils.smooth_clip_inner_c2(
+        xs, min_val=0.0, max_val=10.0, lower_margin=0.1, upper_margin=1.0
+    )
+    expected = jnp.array([
+        0.0,
+        0.0,
+        (11.0 / 32.0) * 0.1,
+        0.1,
+        5.0,
+        9.0,
+        10.0 - (11.0 / 32.0) * 1.0,
+        10.0,
+        10.0,
+    ])
+    np.testing.assert_allclose(clipped, expected)
+
+  def test_smooth_clip_inner_c2_is_monotone(self):
+    fn = lambda x: math_utils.smooth_clip_inner_c2(
+        x, min_val=0.0, max_val=1.0, lower_margin=0.1, upper_margin=0.1
+    )
+    grid = jnp.linspace(-0.1, 1.1, 501)
+    slopes = jax.vmap(jax.grad(fn))(grid)
+    self.assertGreaterEqual(float(jnp.min(slopes)), -1e-12)
+    self.assertLessEqual(float(jnp.max(slopes)), 1.512 + 1e-6)
+
+  @parameterized.parameters(
+      (0.0, 0.0),
+      (0.1, 1.0),
+      (0.9, 1.0),
+      (1.0, 0.0),
+  )
+  def test_smooth_clip_inner_c2_is_c2_at_seam(self, pt, expected_slope):
+    fn = lambda x: math_utils.smooth_clip_inner_c2(
+        x, min_val=0.0, max_val=1.0, lower_margin=0.1, upper_margin=0.1
+    )
+    grad_fn = jax.grad(fn)
+    hess_fn = jax.grad(grad_fn)
+    np.testing.assert_allclose(
+        grad_fn(jnp.array(pt)), expected_slope, atol=1e-7
+    )
+    np.testing.assert_allclose(
+        hess_fn(jnp.array(pt - 1e-9)), hess_fn(jnp.array(pt + 1e-9)), atol=1e-5
+    )
+
+  @parameterized.parameters(-jnp.inf, jnp.inf, 0.5)
+  def test_smooth_clip_inner_c2_finite_ad_with_infinite_x(self, x_val):
+    def fn(x, m):
+      return math_utils.smooth_clip_inner_c2(
+          x, 0.0, 1.0, lower_margin=m, upper_margin=m
+      )
+
+    args = (jnp.array(x_val), jnp.array(0.1))
+    grads = jax.grad(fn, argnums=(0, 1))(*args)
+    self.assertTrue(all(np.isfinite(float(g)) for g in grads))
+    _, tangent = jax.jvp(fn, args, (jnp.array(1.0), jnp.array(1.0)))
+    self.assertTrue(np.isfinite(float(tangent)))
+
+  @parameterized.named_parameters(
+      dict(
+          testcase_name='nan_min',
+          min_val=jnp.nan,
+          max_val=1.0,
+          lower_margin=0.1,
+          upper_margin=0.1,
+      ),
+      dict(
+          testcase_name='nan_max',
+          min_val=0.0,
+          max_val=jnp.nan,
+          lower_margin=0.1,
+          upper_margin=0.1,
+      ),
+      dict(
+          testcase_name='nan_lower_margin',
+          min_val=0.0,
+          max_val=1.0,
+          lower_margin=jnp.nan,
+          upper_margin=0.1,
+      ),
+      dict(
+          testcase_name='nan_upper_margin',
+          min_val=0.0,
+          max_val=1.0,
+          lower_margin=0.1,
+          upper_margin=jnp.nan,
+      ),
+  )
+  def test_smooth_clip_inner_c2_nan_propagates(
+      self, min_val, max_val, lower_margin, upper_margin
+  ):
+    xs = jnp.array([-5.0, 0.5, 5.0])
+    self.assertTrue(
+        np.all(
+            np.isnan(
+                math_utils.smooth_clip_inner_c2(
+                    xs,
+                    min_val,
+                    max_val,
+                    lower_margin=lower_margin,
+                    upper_margin=upper_margin,
+                )
+            )
+        )
+    )
+
+  def test_smooth_clip_inner_c2_zero_margin_reduces_to_hard_clip(self):
+    xs = jnp.array([-1.0, 0.0, 0.05, 0.5, 0.9, 1.0, 2.0])
+    np.testing.assert_allclose(
+        math_utils.smooth_clip_inner_c2(
+            xs, 0.0, 1.0, lower_margin=0.0, upper_margin=0.0
+        ),
+        jnp.clip(xs, 0.0, 1.0),
+    )
+    expected_one_sided = jnp.array(
+        [0.0, 0.0, 0.05, 0.5, 1.0 - (11.0 / 32.0) * 0.2, 1.0, 1.0]
+    )
+    np.testing.assert_allclose(
+        math_utils.smooth_clip_inner_c2(
+            xs, 0.0, 1.0, lower_margin=0.0, upper_margin=0.2
+        ),
+        expected_one_sided,
+    )
+
+  @parameterized.named_parameters(
+      dict(
+          testcase_name='negative_lower_margin',
+          min_val=0.0,
+          max_val=1.0,
+          lower_margin=-0.1,
+          upper_margin=0.1,
+      ),
+      dict(
+          testcase_name='negative_upper_margin',
+          min_val=0.0,
+          max_val=1.0,
+          lower_margin=0.1,
+          upper_margin=-0.1,
+      ),
+      dict(
+          testcase_name='inverted_bounds',
+          min_val=2.0,
+          max_val=1.0,
+          lower_margin=0.1,
+          upper_margin=0.1,
+      ),
+      dict(
+          testcase_name='overlapping_bands',
+          min_val=0.0,
+          max_val=0.5,
+          lower_margin=0.3,
+          upper_margin=0.3,
+      ),
+  )
+  def test_smooth_clip_inner_c2_invalid_args_raise(
+      self, min_val, max_val, lower_margin, upper_margin
+  ):
+    with self.assertRaises(RuntimeError):
+      math_utils.smooth_clip_inner_c2(
+          jnp.array([0.25]),
+          min_val,
+          max_val,
+          lower_margin=lower_margin,
+          upper_margin=upper_margin,
+      )
+
+  @parameterized.parameters(jnp.float32, jnp.bfloat16)
+  def test_smooth_clip_inner_c2_preserves_dtype(self, dtype):
+    out = math_utils.smooth_clip_inner_c2(
+        jnp.array([0.05, 0.5], dtype=dtype),
+        0.0,
+        1.0,
+        lower_margin=0.1,
+        upper_margin=0.1,
+    )
+    self.assertEqual(out.dtype, dtype)
+
 
 if __name__ == '__main__':
   absltest.main()
