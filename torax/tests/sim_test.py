@@ -273,6 +273,13 @@ class SimTest(sim_test_case.SimTestCase):
           _ALL_PROFILES,
           1e-5,
       ),
+      # Newton-Raphson with TGLFNNukaea and off-axis heating (hollow T_e)
+      (
+          'test_iterhybrid_newton_tglfnn_ukaea_hollow_te',
+          'test_iterhybrid_newton_tglfnn_ukaea_hollow_te.py',
+          _ALL_PROFILES,
+          1e-5,
+      ),
       # Tests current and density rampup for ITER-hybrid-like-config
       # using Newton-Raphson. Only case which reverts to coarse_tol for several
       # timesteps (with negligible impact on results compared to full tol).
