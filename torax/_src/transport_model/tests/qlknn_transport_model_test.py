@@ -12,10 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import dataclasses
 from unittest import mock
 
 from absl.testing import absltest
 from absl.testing import parameterized
+import jax
 import jax.numpy as jnp
 import numpy.testing as npt
 from torax._src.geometry import geometry
@@ -425,6 +427,41 @@ class ShearSuppressionModelTest(parameterized.TestCase):
           rtol=1e-5,
           err_msg=f'Zero gamma_E_GB should give no suppression for {key}',
       )
+
+  def test_rotation_rule_is_smooth_across_quench_and_zero_shear(self):
+    n_rho = 4
+    model_output = _make_mock_model_output(n_rho)
+    base_inputs = _make_mock_qualikiz_inputs_poloidal_only(n_rho)
+    geo = _make_mock_geometry(n_rho)
+
+    def _flux_at_gamma_e(gamma_e_val):
+      inputs = dataclasses.replace(
+          base_inputs,
+          x=jnp.linspace(0.1, 1.0, n_rho),
+          gamma_E_GB_poloidal_and_pressure=jnp.full(n_rho, gamma_e_val),
+      )
+      out = qlknn_transport_model._maybe_apply_rotation_rule(
+          model_output=model_output,
+          qualikiz_inputs=inputs,
+          rotation_mode=qualikiz_based_transport_model.RotationMode.FULL_RADIUS,
+          shear_suppression_alpha=1.0,
+          geo=geo,
+      )
+      return out['qi_itg'][1, 0]
+
+    grad_fn = jax.grad(_flux_at_gamma_e)
+    # Continuous finite negative derivative across raw_scaling = 0
+    # (gamma_e = gamma_max = 0.5; smooth_lower_clip slope is 0.5 -> d/dgE = -1).
+    g_left = float(grad_fn(jnp.array(0.5 - 1e-4)))
+    g_right = float(grad_fn(jnp.array(0.5 + 1e-4)))
+    self.assertTrue(jnp.isfinite(g_left))
+    self.assertLess(g_left, -0.5)
+    npt.assert_allclose(g_left, g_right, rtol=1e-2)
+    # Zero derivative at gamma_e = 0 and exact quench well past threshold.
+    npt.assert_allclose(float(grad_fn(jnp.array(0.0))), 0.0, atol=1e-12)
+    npt.assert_allclose(
+        float(_flux_at_gamma_e(jnp.array(1.0))), 0.0, atol=1e-12
+    )
 
 
 if __name__ == '__main__':
