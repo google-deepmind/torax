@@ -77,9 +77,7 @@ CONFIG['transport'] = {
     'chi_min': 0.05,
     'chi_max': 100.0,
     'D_e_min': 0.05,
-    # Temporarily 0.1 to avoid Forge float32 backtracking flakiness until
-    # At_min=0.5 removes the remaining heat-channel backtracks.
-    'smoothing_width': 0.1,
+    'smoothing_width': 0.05,
 }
 
 CONFIG['solver'] = {

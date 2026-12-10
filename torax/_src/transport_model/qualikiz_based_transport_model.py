@@ -218,7 +218,10 @@ class QualikizBasedTransportModelConfig(
   q_sawtooth_proxy: bool = True
   DV_effective: Annotated[bool, torax_pydantic.JAX_STATIC] = False
   An_min: pydantic.PositiveFloat = 0.2
-  At_min: pydantic.PositiveFloat = 0.2
+  # Higher than An_min because temperature profiles are typically more peaked
+  # than density profiles; avoids stiff chi jumps across hollow or flat
+  # temperature-profile seams while leaving standard peaked profiles unchanged.
+  At_min: pydantic.PositiveFloat = 0.5
   # TODO(b/590388748): In V3, rename DV_effective_smooth_width to
   # particle_flux_smooth_width for symmetry with heat_flux_smooth_width.
   DV_effective_smooth_width: pydantic.NonNegativeFloat = (
