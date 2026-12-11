@@ -387,17 +387,19 @@ class CoreTransport:
 
   Attributes:
     total: Combined net transport coefficients (turbulent + neoclassical +
-      pereverzev).
+      mhd + pereverzev).
     turbulent: Turbulent transport output containing total and per-model
       outputs.
     neoclassical: Neoclassical transport output.
     pereverzev: Pereverzev-Corrigan transport output.
+    mhd: Optional additive MHD transport output (e.g. continuous sawteeth).
   """
 
   total: TransportCoeffs
   turbulent: TurbulentTransport
   neoclassical: NeoclassicalTransport
   pereverzev: PereverzevTransport | None = None
+  mhd: TransportCoeffs | None = None
 
   @classmethod
   def zeros(cls, geo: geometry.Geometry) -> Self:
@@ -407,6 +409,7 @@ class CoreTransport:
         turbulent=TurbulentTransport.zeros(geo),
         neoclassical=NeoclassicalTransport.zeros(geo),
         pereverzev=None,
+        mhd=None,
     )
 
   def to_output_dict(

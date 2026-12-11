@@ -495,6 +495,8 @@ class AdaptiveTransportPedestalModelOutput(PedestalModelOutput):
     # (full_v_heat_face, v_face) must remain exactly balanced so their net flux
     # vanishes at convergence.
     coeffs_to_sum = [modified_turbulent.total, core_transport.neoclassical]
+    if core_transport.mhd is not None:
+      coeffs_to_sum.append(core_transport.mhd)
     if core_transport.pereverzev is not None:
       coeffs_to_sum.append(core_transport.pereverzev)
     total = transport_coeffs.sum_transport_coeffs(*coeffs_to_sum)
@@ -503,4 +505,5 @@ class AdaptiveTransportPedestalModelOutput(PedestalModelOutput):
         turbulent=modified_turbulent,
         neoclassical=core_transport.neoclassical,
         pereverzev=core_transport.pereverzev,
+        mhd=core_transport.mhd,
     )
