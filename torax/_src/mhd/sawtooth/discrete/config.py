@@ -14,6 +14,8 @@
 
 """Pydantic config for sawtooth configuration."""
 
+from typing import Annotated, Literal
+
 import chex
 import pydantic
 from torax._src.mhd.sawtooth.discrete import models as discrete_models
@@ -27,6 +29,7 @@ class DiscreteSawtoothConfig(torax_pydantic.ConfigBase):
   """Pydantic config for discrete sawtooth configuration.
 
   Attributes:
+    sawtooth_type: Sawtooth formulation type, set to `'discrete'`.
     trigger_model: Configuration for the sawtooth trigger model. Currently only
       the `'simple'` model is supported.
     redistribution_model: Configuration for the sawtooth profile redistribution
@@ -37,6 +40,10 @@ class DiscreteSawtoothConfig(torax_pydantic.ConfigBase):
       separation between the sawtooth crash and the transport timescale,
       otherwise issues may arise regarding conservation properties.
   """
+
+  sawtooth_type: Annotated[Literal['discrete'], torax_pydantic.JAX_STATIC] = (
+      'discrete'
+  )
 
   trigger_model: simple_trigger.SimpleTriggerConfig = pydantic.Field(
       discriminator='model_name'

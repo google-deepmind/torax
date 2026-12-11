@@ -15,7 +15,7 @@
 """Unit tests for the `torax.torax_pydantic.config_base` module."""
 
 import functools
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from absl.testing import absltest
 from absl.testing import parameterized
@@ -438,6 +438,27 @@ class PydanticBaseTest(parameterized.TestCase):
     _, tangent = jax.jvp(eval_squared, (3.0,), (1.0,))
     self.assertAlmostEqual(float(tangent), 6.0)
     self.assertAlmostEqual(float(jax.jit(jax.grad(eval_squared))(3.0)), 6.0)
+
+  def test_update_fields_default_discriminator_value(self):
+    class VariantA(config_base.ConfigBase):
+      kind: Annotated[Literal['a'], config_base.JAX_STATIC] = 'a'
+      x: float = 1.0
+
+    class VariantB(config_base.ConfigBase):
+      kind: Annotated[Literal['b'], config_base.JAX_STATIC] = 'b'
+      y: float = 2.0
+
+    class Container(config_base.ConfigBase):
+      item: VariantA | VariantB | None = pydantic.Field(
+          default=None,
+          discriminator='kind',
+          json_schema_extra={'default_discriminator_value': 'a'},
+      )
+
+    m = Container()
+    m._update_fields({'item': {'x': 5.0}})
+    assert isinstance(m.item, VariantA)
+    self.assertEqual(m.item.x, 5.0)
 
 
 if __name__ == '__main__':
