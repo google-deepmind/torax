@@ -24,8 +24,8 @@ from torax._src import array_typing
 from torax._src.config import runtime_params as runtime_params_lib
 from torax._src.core_profiles import core_profiles as core_profiles_lib
 from torax._src.geometry import geometry
-from torax._src.mhd.sawtooth import runtime_params as sawtooth_runtime_params
-from torax._src.mhd.sawtooth import trigger_base
+from torax._src.mhd.sawtooth.discrete import runtime_params as sawtooth_runtime_params
+from torax._src.mhd.sawtooth.discrete import trigger_base
 from torax._src.torax_pydantic import torax_pydantic
 
 
@@ -51,7 +51,7 @@ class SimpleTrigger(trigger_base.TriggerModel):
         radius of q=1 surface (set to 0.0 if no surface exists))
     """
     # Extract necessary parameters
-    sawtooth_params = runtime_params.mhd.sawtooth
+    sawtooth_params = runtime_params.mhd.discrete_sawtooth
     assert isinstance(sawtooth_params, sawtooth_runtime_params.RuntimeParams)
     assert isinstance(sawtooth_params.trigger_params, RuntimeParams)
     minimum_radius = sawtooth_params.trigger_params.minimum_radius

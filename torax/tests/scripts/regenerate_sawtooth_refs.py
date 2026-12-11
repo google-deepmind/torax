@@ -209,6 +209,7 @@ def get_references_path() -> pathlib.Path:
       / '_src'
       / 'mhd'
       / 'sawtooth'
+      / 'discrete'
       / 'tests'
       / REFERENCES_FILE
   )

@@ -192,7 +192,7 @@ circular_references), you can specify it with the --case flag.
 Regenerating Sawtooth Test References
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 Sawtooth model tests use separate reference values stored in
-``torax/_src/mhd/sawtooth/tests/sawtooth_references.json``. If you make a
+``torax/_src/mhd/sawtooth/discrete/tests/sawtooth_references.json``. If you make a
 change that alters sawtooth crash profiles, regenerate this file with:
 
 .. code-block:: console

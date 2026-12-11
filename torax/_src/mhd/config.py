@@ -18,7 +18,7 @@ import chex
 import pydantic
 from torax._src.mhd import base
 from torax._src.mhd import runtime_params as mhd_runtime_params
-from torax._src.mhd.sawtooth import config as sawtooth_config
+from torax._src.mhd.sawtooth.discrete import config as discrete_sawtooth_config
 from torax._src.torax_pydantic import torax_pydantic
 
 
@@ -30,24 +30,39 @@ class MHDConfig(torax_pydantic.ConfigBase):
       sawtooth model is disabled.
   """
 
-  sawtooth: sawtooth_config.SawtoothConfig | None = pydantic.Field(
-      default=None
+  sawtooth: discrete_sawtooth_config.DiscreteSawtoothConfig | None = (
+      pydantic.Field(default=None)
   )
 
   def build_mhd_models(self) -> base.MHDModels:
     """Builds and returns a container with instantiated MHD model objects."""
-    sawtooth_model = (
-        None if self.sawtooth is None else self.sawtooth.build_models()
+    return base.MHDModels(
+        discrete_sawtooth=(
+            self.discrete_sawtooth.build_models()
+            if self.discrete_sawtooth is not None
+            else None
+        ),
     )
-    return base.MHDModels(sawtooth_models=sawtooth_model)
+
+  @property
+  def discrete_sawtooth(
+      self,
+  ) -> discrete_sawtooth_config.DiscreteSawtoothConfig | None:
+    """Returns the discrete sawtooth config if configured, else None."""
+    if isinstance(
+        self.sawtooth, discrete_sawtooth_config.DiscreteSawtoothConfig
+    ):
+      return self.sawtooth
+    return None
 
   def build_runtime_params(
       self, t: chex.Numeric
   ) -> mhd_runtime_params.RuntimeParams:
     """Builds and returns a container with runtime params for MHD models."""
-
-    return mhd_runtime_params.RuntimeParams(**{
-        mhd_model_name: mhd_model_config.build_runtime_params(t)
-        for mhd_model_name, mhd_model_config in self.__dict__.items()
-        if mhd_model_config is not None
-    })
+    return mhd_runtime_params.RuntimeParams(
+        discrete_sawtooth=(
+            self.discrete_sawtooth.build_runtime_params(t)
+            if self.discrete_sawtooth is not None
+            else None
+        ),
+    )

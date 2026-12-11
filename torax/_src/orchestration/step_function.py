@@ -30,7 +30,7 @@ from torax._src.core_profiles import updaters
 from torax._src.edge import base as edge_base
 from torax._src.geometry import geometry
 
-from torax._src.mhd.sawtooth import sawtooth_solver as sawtooth_solver_lib
+from torax._src.mhd.sawtooth.discrete import sawtooth_solver as sawtooth_solver_lib
 from torax._src.orchestration import adaptive_step
 from torax._src.orchestration import explicit_model_outputs as explicit_model_outputs_lib
 from torax._src.orchestration import sawtooth_step
@@ -98,7 +98,7 @@ class SimulationStepFn:
         which may change from time step to time step or simulation run to run.
     """
     self._solver = solver
-    if self._solver.models.mhd_models.sawtooth_models is not None:
+    if self._solver.models.mhd_models.discrete_sawtooth is not None:
       self._sawtooth_solver = sawtooth_solver_lib.SawtoothSolver(
           models=self._solver.models,
       )
@@ -436,10 +436,10 @@ class SimulationStepFn:
       post_processing.PostProcessedOutputs,
   ]:
     """Performs a simulation step if a sawtooth crash is triggered."""
-    sawtooth_params = runtime_params_t.mhd.sawtooth
-    # Sawtooth params should always be provided if a sawtooth model is
-    # provided.
-    assert sawtooth_params is not None, 'Sawtooth params are None'
+    sawtooth_params = runtime_params_t.mhd.discrete_sawtooth
+    # Discrete sawtooth params are always provided if a discrete sawtooth
+    # model is active.
+    assert sawtooth_params is not None
 
     def _sawtooth_step_fn():
       assert self._sawtooth_solver is not None

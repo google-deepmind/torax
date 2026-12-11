@@ -27,9 +27,9 @@ from torax._src.core_profiles import core_profiles
 from torax._src.core_profiles import ion_composition as ion_composition_lib
 from torax._src.core_profiles import kinetic_profiles
 from torax._src.geometry import geometry
-from torax._src.mhd.sawtooth import flatten_profile
-from torax._src.mhd.sawtooth import redistribution_base
-from torax._src.mhd.sawtooth import runtime_params as sawtooth_runtime_params
+from torax._src.mhd.sawtooth.discrete import flatten_profile
+from torax._src.mhd.sawtooth.discrete import redistribution_base
+from torax._src.mhd.sawtooth.discrete import runtime_params as sawtooth_runtime_params
 from torax._src.physics import psi_calculations
 from torax._src.torax_pydantic import torax_pydantic
 
@@ -73,12 +73,10 @@ class SimpleRedistribution(
     if not runtime_params.numerics.evolve_current:
       return core_profiles_t
 
-    assert runtime_params.mhd.sawtooth is not None
-    assert isinstance(
-        runtime_params.mhd.sawtooth.redistribution_params,
-        RuntimeParams,
-    )
-    redistribution_params = runtime_params.mhd.sawtooth.redistribution_params
+    sawtooth_params = runtime_params.mhd.discrete_sawtooth
+    assert sawtooth_params is not None
+    redistribution_params = sawtooth_params.redistribution_params
+    assert isinstance(redistribution_params, RuntimeParams)
 
     mixing_radius = redistribution_params.mixing_radius_multiplier * rho_norm_q1
 

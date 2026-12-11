@@ -24,7 +24,7 @@ from torax._src import static_dataclass
 from torax._src.config import runtime_params as runtime_params_lib
 from torax._src.core_profiles import core_profiles as core_profiles_lib
 from torax._src.geometry import geometry
-from torax._src.mhd.sawtooth import runtime_params as sawtooth_runtime_params
+from torax._src.mhd.sawtooth.discrete import runtime_params as sawtooth_runtime_params
 from torax._src.torax_pydantic import torax_pydantic
 
 

@@ -24,9 +24,9 @@ from torax._src.config import runtime_params as runtime_params_lib
 from torax._src.core_profiles import core_profiles as core_profiles_lib
 from torax._src.geometry import circular_geometry
 from torax._src.mhd import runtime_params as mhd_runtime_params
-from torax._src.mhd.sawtooth import runtime_params as sawtooth_runtime_params
-from torax._src.mhd.sawtooth import simple_trigger
-from torax._src.mhd.sawtooth import trigger_base
+from torax._src.mhd.sawtooth.discrete import runtime_params as sawtooth_runtime_params
+from torax._src.mhd.sawtooth.discrete import simple_trigger
+from torax._src.mhd.sawtooth.discrete import trigger_base
 from torax._src.test_utils import core_profile_helpers
 
 jax.config.update('jax_enable_x64', True)
@@ -132,7 +132,7 @@ class SimpleTriggerTest(parameterized.TestCase):
         runtime_params_lib.RuntimeParams,
         instance=True,
         mhd=mhd_runtime_params.RuntimeParams(
-            sawtooth=mock.create_autospec(
+            discrete_sawtooth=mock.create_autospec(
                 sawtooth_runtime_params.RuntimeParams,
                 instance=True,
                 trigger_params=simple_trigger.RuntimeParams(

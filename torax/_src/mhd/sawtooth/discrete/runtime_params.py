@@ -47,7 +47,7 @@ class RedistributionRuntimeParams:
 @jax.tree_util.register_dataclass
 @dataclasses.dataclass(frozen=True)
 class RuntimeParams:
-  """Runtime params for sawtooth model.
+  """Runtime params for discrete sawtooth model.
 
   Attributes:
     trigger_params: Runtime params for trigger models.

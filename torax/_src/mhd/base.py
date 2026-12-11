@@ -17,7 +17,7 @@
 import dataclasses
 
 from torax._src import static_dataclass
-from torax._src.mhd.sawtooth import sawtooth_models as sawtooth_models_lib
+from torax._src.mhd.sawtooth.discrete import models as discrete_sawtooth_models
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
@@ -28,4 +28,6 @@ class MHDModels(static_dataclass.StaticDataclass):
   functions, so it is immutable and supports comparison and hashing by value.
   """
 
-  sawtooth_models: sawtooth_models_lib.SawtoothModels | None
+  discrete_sawtooth: (
+      discrete_sawtooth_models.DiscreteSawtoothModels | None
+  ) = None

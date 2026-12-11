@@ -40,6 +40,7 @@ class RegenerateSawtoothRefsTest(absltest.TestCase):
         / '_src'
         / 'mhd'
         / 'sawtooth'
+        / 'discrete'
         / 'tests'
         / regenerate_sawtooth_refs.REFERENCES_FILE
     )
@@ -55,6 +56,7 @@ class RegenerateSawtoothRefsTest(absltest.TestCase):
         / '_src'
         / 'mhd'
         / 'sawtooth'
+        / 'discrete'
         / 'tests'
         / regenerate_sawtooth_refs.REFERENCES_FILE
     )
