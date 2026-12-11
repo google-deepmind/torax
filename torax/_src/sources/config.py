@@ -58,7 +58,7 @@ def _source_field(
       discriminator='model_name',
       default=None,
       json_schema_extra={
-          'default_model_name': (
+          'default_discriminator_value': (
               default_config_if_enabled.model_fields['model_name'].default
           )
       },
@@ -168,7 +168,9 @@ class SourcesConfig(torax_pydantic.ConfigBase):
         field = cls.model_fields.get(k)
         if field is not None and isinstance(field.json_schema_extra, Mapping):
           constructor_data[k] = {
-              'model_name': field.json_schema_extra['default_model_name'],
+              'model_name': field.json_schema_extra[
+                  'default_discriminator_value'
+              ],
               **v,
           }
     return constructor_data
