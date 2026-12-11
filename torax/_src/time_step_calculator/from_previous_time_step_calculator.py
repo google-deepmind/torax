@@ -45,6 +45,7 @@ class FromPreviousTimeStepCalculatorState(
   is_first_step: jax.Array
 
 
+@dataclasses.dataclass(frozen=True, eq=False)
 class FromPreviousTimeStepCalculator(time_step_calculator.TimeStepCalculator):
   """TimeStepCalculator based on the previous time step."""
 
@@ -128,9 +129,3 @@ class FromPreviousTimeStepCalculator(time_step_calculator.TimeStepCalculator):
     )
     dt = jnp.clip(dt, max=runtime_params.max_dt)
     return dt
-
-  def __eq__(self, other) -> bool:
-    return isinstance(other, type(self))
-
-  def __hash__(self) -> int:
-    return hash(type(self))

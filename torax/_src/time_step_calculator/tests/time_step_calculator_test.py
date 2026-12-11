@@ -210,6 +210,43 @@ class TimeStepCalculatorTest(parameterized.TestCase):
     )
     self.assertAlmostEqual(float(dt_after_later_crash), 0.75)
 
+  @parameterized.parameters(
+      fixed_time_step_calculator.FixedTimeStepCalculator,
+      chi_time_step_calculator.ChiTimeStepCalculator,
+      from_previous_time_step_calculator.FromPreviousTimeStepCalculator,
+  )
+  def test_equality_and_hashing_same_type(self, calculator_cls):
+    calc_a = calculator_cls()
+    calc_b = calculator_cls()
+    self.assertEqual(calc_a, calc_b)
+    self.assertEqual(hash(calc_a), hash(calc_b))
+
+  def test_inequality_across_types(self):
+    self.assertNotEqual(
+        fixed_time_step_calculator.FixedTimeStepCalculator(),
+        chi_time_step_calculator.ChiTimeStepCalculator(),
+    )
+
+  def test_parameterized_subclass_hashes_by_field_value(self):
+    @dataclasses.dataclass(frozen=True, eq=False)
+    class ParameterizedCalculator(
+        fixed_time_step_calculator.FixedTimeStepCalculator
+    ):
+      scale: float = 1.0
+
+    self.assertEqual(
+        ParameterizedCalculator(scale=1.0),
+        ParameterizedCalculator(scale=1.0),
+    )
+    self.assertEqual(
+        hash(ParameterizedCalculator(scale=1.0)),
+        hash(ParameterizedCalculator(scale=1.0)),
+    )
+    self.assertNotEqual(
+        ParameterizedCalculator(scale=1.0),
+        ParameterizedCalculator(scale=2.0),
+    )
+
   def test_backtrack_dt(self):
     calculator = fixed_time_step_calculator.FixedTimeStepCalculator()
     config_dict = default_configs.get_default_config_dict()

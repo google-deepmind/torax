@@ -15,27 +15,30 @@
 """Time step calculator base class."""
 
 import abc
+import dataclasses
 
 import jax
 from jax import numpy as jnp
 from torax._src import array_typing
+from torax._src import static_dataclass
 from torax._src.config import runtime_params as runtime_params_lib
 from torax._src.orchestration import sim_state as sim_state_lib
 from torax._src.time_step_calculator import runtime_params as time_step_calculator_params
 from torax._src.time_step_calculator import time_step_calculator_state as time_step_calculator_state_lib
 
 
-class TimeStepCalculator(abc.ABC):
+@dataclasses.dataclass(frozen=True, eq=False)
+class TimeStepCalculator(static_dataclass.StaticDataclass, abc.ABC):
   """Iterates over time during simulation.
 
   Usage follows this pattern:
 
   ```
   ts = <TimeStepCalculator subclass constructor>
-  ts_state = ts.initial_state()
+  ts_state = ts.initial_state(runtime_params)
   t = 0.
-  while not ts.is_done(t):
-    dt, ts_state = ts.next_dt(geo, time_step_calculator_state)
+  while not ts.is_done(t, t_final, tolerance):
+    dt = ts.next_dt(runtime_params, sim_state)
     t += dt
     sim_state = <update sim_state with step of size dt>
   ```
@@ -116,11 +119,3 @@ class TimeStepCalculator(abc.ABC):
       sim_state: sim_state_lib.SimState,
   ) -> jax.Array:
     """Returns the next time step duration."""
-
-  @abc.abstractmethod
-  def __eq__(self, other) -> bool:
-    """Equality for the TimeStepCalculator, needed for JAX."""
-
-  @abc.abstractmethod
-  def __hash__(self) -> int:
-    """Hash for the TimeStepCalculator, needed for JAX."""
