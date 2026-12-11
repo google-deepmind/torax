@@ -54,7 +54,8 @@ from torax._src.output_tools import output_keys
 from torax._src.solver import jax_root_finding
 from torax._src.sources import core_sources as core_sources_lib
 from torax._src.sources import formulas
-from torax._src.test_utils import sim_test_case
+from torax._src.test_utils import default_configs
+from torax._src.torax_pydantic import config as torax_pydantic_config
 import xarray as xr
 
 # pylint: disable=invalid-name
@@ -1400,12 +1401,12 @@ class ExtendedLengyelModelValidationTest(parameterized.TestCase):
       )
 
 
-class ExtendedLengyelModelCouplingTest(sim_test_case.SimTestCase):
+class ExtendedLengyelModelCouplingTest(parameterized.TestCase):
 
   def test_edge_model_coupling_smoke(self):
     """Smoke test to ensure edge model is called and outputs are stored."""
-    torax_config = self._get_torax_config(
-        'test_iterhybrid_predictor_corrector.py'
+    torax_config = torax_pydantic_config.ToraxConfig.from_dict(
+        default_configs.get_fast_sim_config_dict(geometry='chease')
     )
     torax_config.update_fields({
         'plasma_composition.impurity': {
@@ -1425,13 +1426,6 @@ class ExtendedLengyelModelCouplingTest(sim_test_case.SimTestCase):
             'use_enrichment_model': False,
             'diverted': True,
         },
-    })
-
-    # Run for just a few steps
-    torax_config.update_fields({
-        'time_step_calculator.t_final': (
-            torax_config.time_step_calculator.t_initial + 0.5
-        )
     })
 
     state_history = run_simulation.run_simulation(torax_config, max_steps=100)
@@ -1449,112 +1443,109 @@ class ExtendedLengyelModelCouplingTest(sim_test_case.SimTestCase):
       # to near-zero values, which is a common failure mode.
       self.assertGreater(edge_output.T_e_separatrix, 1e-2)
 
-  @parameterized.named_parameters(
-      ('updates_enabled', True, True, 2.0),
-      ('updates_disabled', False, False, 2.0),
-      ('only_electron_temperature', True, False, 2.0),
-      ('only_ion_temperature', False, True, 2.0),
-      ('non_unity_ratio', True, True, 3.0),
-  )
-  def test_temperature_boundary_condition_updates(
-      self,
-      update_T_e,
-      update_T_i,
-      ion_to_electron_ratio,
-  ):
+  def test_temperature_boundary_condition_updates(self):
     """Tests that boundary conditions are correctly updated based on edge model."""
-
+    # Run all dynamic BC-update combinations in one test method so they execute
+    # on the same shard and reuse a single XLA compilation.
+    cases = (
+        ('updates_enabled', True, True, 2.0),
+        ('updates_disabled', False, False, 2.0),
+        ('only_electron_temperature', True, False, 2.0),
+        ('only_ion_temperature', False, True, 2.0),
+        ('non_unity_ratio', True, True, 3.0),
+    )
     initial_Te_bc = 0.5
     initial_Ti_bc = 0.5
 
-    torax_config = self._get_torax_config(
-        'test_iterhybrid_predictor_corrector.py'
-    )
-    torax_config.update_fields({
-        'plasma_composition.impurity': {
-            'impurity_mode': 'n_e_ratios',
-            'species': {'Ne': 0.01},
-        },
-        'profile_conditions.T_e_right_bc': initial_Te_bc,
-        'profile_conditions.T_i_right_bc': initial_Ti_bc,
-        'edge': {
-            'model_name': 'extended_lengyel',
-            'computation_mode': extended_lengyel_enums.ComputationMode.FORWARD,
-            'fixed_impurity_concentrations': {'Ne': 5e-2},
-            'enrichment_factor': {'Ne': 1.0},
-            'connection_length_target': 50.0,
-            'connection_length_divertor': 10.0,
-            'toroidal_flux_expansion': 4.0,
-            'angle_of_incidence_target': 3.0,
-            'ratio_bpol_omp_to_bpol_avg': 4.0 / 3.0,
-            # Test parameters
-            'update_T_e': update_T_e,
-            'update_T_i': update_T_i,
-            'T_i_T_e_ratio_separatrix': ion_to_electron_ratio,
-            'T_i_T_e_ratio_target': 1.5,
-            'use_enrichment_model': False,
-            'diverted': True,
-        },
-    })
-
-    # Run for a few steps to allow updates to happen
-    torax_config.update_fields({
-        'time_step_calculator.t_final': (
-            torax_config.time_step_calculator.t_initial + 0.3
+    for case_name, update_T_e, update_T_i, ion_to_electron_ratio in cases:
+      with self.subTest(case_name):
+        torax_config = torax_pydantic_config.ToraxConfig.from_dict(
+            default_configs.get_fast_sim_config_dict(geometry='chease')
         )
-    })
+        torax_config.update_fields({
+            'plasma_composition.impurity': {
+                'impurity_mode': 'n_e_ratios',
+                'species': {'Ne': 0.01},
+            },
+            'profile_conditions.T_e_right_bc': initial_Te_bc,
+            'profile_conditions.T_i_right_bc': initial_Ti_bc,
+            'edge': {
+                'model_name': 'extended_lengyel',
+                'computation_mode': (
+                    extended_lengyel_enums.ComputationMode.FORWARD
+                ),
+                'solver_mode': extended_lengyel_enums.SolverMode.FIXED_POINT,
+                'fixed_impurity_concentrations': {'Ne': 5e-2},
+                'enrichment_factor': {'Ne': 1.0},
+                'connection_length_target': 50.0,
+                'connection_length_divertor': 10.0,
+                'toroidal_flux_expansion': 4.0,
+                'angle_of_incidence_target': 3.0,
+                'ratio_bpol_omp_to_bpol_avg': 4.0 / 3.0,
+                # Test parameters
+                'update_T_e': update_T_e,
+                'update_T_i': update_T_i,
+                'T_i_T_e_ratio_separatrix': ion_to_electron_ratio,
+                'T_i_T_e_ratio_target': 1.5,
+                'use_enrichment_model': False,
+                'diverted': True,
+            },
+        })
 
-    state_history = run_simulation.run_simulation(torax_config, max_steps=100)
-    self.assertEqual(state_history.sim_error, sim_error.SimError.NO_ERROR)
+        state_history = run_simulation.run_simulation(
+            torax_config, max_steps=100
+        )
+        self.assertEqual(state_history.sim_error, sim_error.SimError.NO_ERROR)
 
-    # Check the last time step
-    final_state = state_history.core_profiles[-1]
-    final_edge_output = state_history._edge_outputs[-1]
-    assert isinstance(
-        final_edge_output, extended_lengyel_standalone.ExtendedLengyelOutputs
-    )
-    assert final_edge_output.T_e_right_bc is not None
-    assert final_edge_output.T_i_right_bc is not None
-    np.testing.assert_allclose(
-        final_edge_output.T_i_right_bc,
-        final_edge_output.T_e_right_bc * ion_to_electron_ratio,
-        rtol=1e-5,
-    )
-
-    if update_T_e:
-      expected_Te_bc = final_edge_output.T_e_right_bc
-      np.testing.assert_allclose(  # pyrefly: ignore[no-matching-overload]
-          final_state.kinetic.T_e.right_face_constraint,
-          expected_Te_bc,
-          rtol=1e-5,
-      )
-      # Sanity check that it actually changed from initial
-      with self.assertRaises(AssertionError):
-        np.testing.assert_allclose(  # pyrefly: ignore[no-matching-overload]
-            final_state.kinetic.T_e.right_face_constraint,
-            initial_Te_bc,
+        # Check the last time step
+        final_state = state_history.core_profiles[-1]
+        final_edge_output = state_history._edge_outputs[-1]
+        assert isinstance(
+            final_edge_output,
+            extended_lengyel_standalone.ExtendedLengyelOutputs,
+        )
+        assert final_edge_output.T_e_right_bc is not None
+        assert final_edge_output.T_i_right_bc is not None
+        np.testing.assert_allclose(
+            final_edge_output.T_i_right_bc,
+            final_edge_output.T_e_right_bc * ion_to_electron_ratio,
             rtol=1e-5,
         )
-    else:
-      np.testing.assert_allclose(  # pyrefly: ignore[no-matching-overload]
-          final_state.kinetic.T_e.right_face_constraint,
-          initial_Te_bc,
-          rtol=1e-5,
-      )
 
-    if update_T_i:
-      expected_Ti_bc = final_edge_output.T_i_right_bc
-      np.testing.assert_allclose(  # pyrefly: ignore[no-matching-overload]
-          final_state.kinetic.T_i.right_face_constraint,
-          expected_Ti_bc,
-          rtol=1e-5,
-      )
-    else:
-      np.testing.assert_allclose(  # pyrefly: ignore[no-matching-overload]
-          final_state.kinetic.T_i.right_face_constraint,
-          initial_Ti_bc,
-          rtol=1e-5,
-      )
+        if update_T_e:
+          expected_Te_bc = final_edge_output.T_e_right_bc
+          np.testing.assert_allclose(  # pyrefly: ignore[no-matching-overload]
+              final_state.kinetic.T_e.right_face_constraint,
+              expected_Te_bc,
+              rtol=1e-5,
+          )
+          # Sanity check that it actually changed from initial
+          with self.assertRaises(AssertionError):
+            np.testing.assert_allclose(  # pyrefly: ignore[no-matching-overload]
+                final_state.kinetic.T_e.right_face_constraint,
+                initial_Te_bc,
+                rtol=1e-5,
+            )
+        else:
+          np.testing.assert_allclose(  # pyrefly: ignore[no-matching-overload]
+              final_state.kinetic.T_e.right_face_constraint,
+              initial_Te_bc,
+              rtol=1e-5,
+          )
+
+        if update_T_i:
+          expected_Ti_bc = final_edge_output.T_i_right_bc
+          np.testing.assert_allclose(  # pyrefly: ignore[no-matching-overload]
+              final_state.kinetic.T_i.right_face_constraint,
+              expected_Ti_bc,
+              rtol=1e-5,
+          )
+        else:
+          np.testing.assert_allclose(  # pyrefly: ignore[no-matching-overload]
+              final_state.kinetic.T_i.right_face_constraint,
+              initial_Ti_bc,
+              rtol=1e-5,
+          )
 
   def test_inverse_mode_updates_impurities(self):
     """Tests that INVERSE mode updates core impurity ratios with shape scaling."""
@@ -1576,8 +1567,8 @@ class ExtendedLengyelModelCouplingTest(sim_test_case.SimTestCase):
 
     enrichment = 5.0
 
-    torax_config = self._get_torax_config(
-        'test_iterhybrid_predictor_corrector.py'
+    torax_config = torax_pydantic_config.ToraxConfig.from_dict(
+        default_configs.get_fast_sim_config_dict(geometry='chease')
     )
 
     # Use n_e_ratios mode for impurities
@@ -1598,6 +1589,7 @@ class ExtendedLengyelModelCouplingTest(sim_test_case.SimTestCase):
         'edge': {
             'model_name': 'extended_lengyel',
             'computation_mode': extended_lengyel_enums.ComputationMode.INVERSE,
+            'solver_mode': extended_lengyel_enums.SolverMode.FIXED_POINT,
             'T_e_target': 2.5,
             'seed_impurity_weights': {'N': 1.0},
             'fixed_impurity_concentrations': {'He3': 0.06},
@@ -1610,13 +1602,6 @@ class ExtendedLengyelModelCouplingTest(sim_test_case.SimTestCase):
             'use_enrichment_model': False,
             'diverted': True,
         },
-    })
-
-    # Run for a few steps
-    torax_config.update_fields({
-        'time_step_calculator.t_final': (
-            torax_config.time_step_calculator.t_initial + 0.3
-        )
     })
 
     state_history = run_simulation.run_simulation(torax_config, max_steps=100)
@@ -1641,10 +1626,13 @@ class ExtendedLengyelModelCouplingTest(sim_test_case.SimTestCase):
         / n_e_final[1:-1]
     )
 
-    N_ratio_face = np.linspace(initial_N_ratio_axis, initial_N_ratio_lcfs, 26)
+    n_faces = state_history.geometries[-1].rho_face_norm.shape[0]
+    N_ratio_face = np.linspace(
+        initial_N_ratio_axis, initial_N_ratio_lcfs, n_faces
+    )
     N_ratio_cell = 0.5 * (N_ratio_face[:-1] + N_ratio_face[1:])
     He3_ratio_face = np.linspace(
-        initial_He3_ratio_axis, initial_He3_ratio_lcfs, 26
+        initial_He3_ratio_axis, initial_He3_ratio_lcfs, n_faces
     )
     He3_ratio_cell = 0.5 * (He3_ratio_face[:-1] + He3_ratio_face[1:])
 
@@ -1663,7 +1651,7 @@ class ExtendedLengyelModelCouplingTest(sim_test_case.SimTestCase):
     )
 
 
-class ExtendedLengyelEnrichmentFactorTest(sim_test_case.SimTestCase):
+class ExtendedLengyelEnrichmentFactorTest(parameterized.TestCase):
 
   def setUp(self):
     super().setUp()
@@ -1671,8 +1659,8 @@ class ExtendedLengyelEnrichmentFactorTest(sim_test_case.SimTestCase):
     self._N_E_VALUE = 3e18
     self._EDGE_NE_VALUE = 1.5e17
 
-    self.torax_config = self._get_torax_config(
-        'test_iterhybrid_predictor_corrector.py'
+    self.torax_config = torax_pydantic_config.ToraxConfig.from_dict(
+        default_configs.get_fast_sim_config_dict(geometry='chease')
     )
     self.torax_config.update_fields({
         'plasma_composition.impurity': {
@@ -1691,6 +1679,7 @@ class ExtendedLengyelEnrichmentFactorTest(sim_test_case.SimTestCase):
                 extended_lengyel_enums.FixedImpuritySourceOfTruth.EDGE
             ),
             'computation_mode': extended_lengyel_enums.ComputationMode.FORWARD,
+            'solver_mode': extended_lengyel_enums.SolverMode.FIXED_POINT,
             'fixed_impurity_concentrations': {
                 'Ne': self._EDGE_NE_VALUE / self._N_E_VALUE
             },
@@ -1705,114 +1694,115 @@ class ExtendedLengyelEnrichmentFactorTest(sim_test_case.SimTestCase):
         },
     })
 
-    # Run for just a few steps
-    self.torax_config.update_fields({
-        'time_step_calculator.t_final': (
-            self.torax_config.time_step_calculator.t_initial + 0.5
+  def test_use_model_diverted_and_limited(self):
+    """Enrichment from Kallenbach model for diverted and limited geometry."""
+    # Run diverted and limited in one test method so both dynamic `diverted`
+    # values execute on the same shard and reuse one XLA compilation.
+    with self.subTest('diverted'):
+      self.torax_config.update_fields({
+          'edge.use_enrichment_model': True,
+          'edge.diverted': True,
+      })
+      outputs = run_simulation.run_simulation(
+          self.torax_config, max_steps=100
+      ).simulation_output_to_xr()
+      calculated_enrichment = outputs.edge.calculated_enrichment.values[0]
+      core_impurity_value = outputs.profiles.n_impurity_total.values[:, -1]
+
+      for i in range(len(calculated_enrichment)):
+        if i == 0:
+          continue  # Skip the first time step due to initialization effects.
+        # Should be Kallenbach. We don't know exact value but it is > 1.0.
+        self.assertGreater(calculated_enrichment[i], 1.0)
+        # And not the config value as this output is physics-derived.
+        self.assertNotAlmostEqual(
+            calculated_enrichment[i], self._CONFIG_ENRICHMENT
         )
-    })
+        np.testing.assert_allclose(
+            core_impurity_value[i],
+            self._EDGE_NE_VALUE / calculated_enrichment[i],
+            rtol=1e-5,
+        )
 
-  def test_use_model_diverted(self):
-    """Enrichment from Kallenbach model for diverted geometry."""
-    self.torax_config.update_fields({
-        'edge.use_enrichment_model': True,
-        'edge.diverted': True,
-    })
-    outputs = run_simulation.run_simulation(
-        self.torax_config, max_steps=100
-    ).simulation_output_to_xr()
-    calculated_enrichment = outputs.edge.calculated_enrichment.values[0]
-    core_impurity_value = outputs.profiles.n_impurity_total.values[:, -1]
+    with self.subTest('limited'):
+      self.torax_config.update_fields({
+          'edge.use_enrichment_model': True,
+          'edge.diverted': False,
+      })
+      outputs = run_simulation.run_simulation(
+          self.torax_config, max_steps=100
+      ).simulation_output_to_xr()
+      calculated_enrichment = outputs.edge.calculated_enrichment.values[0]
+      edge_impurity_bc = outputs.edge.impurity_right_bc.sel(
+          impurity='Ne'
+      ).values
+      core_impurity_value = outputs.profiles.n_impurity_total.values[:, -1]
+      for i in range(len(calculated_enrichment)):
+        if i == 0:
+          continue
+        # Physics model sets 1.0 for limited
+        self.assertEqual(calculated_enrichment[i], 1.0)
+        np.testing.assert_allclose(
+            edge_impurity_bc[i],
+            self._EDGE_NE_VALUE / self._N_E_VALUE,
+            rtol=1e-4,
+        )
+        # Core impurity boundary condition is retained when diverted=False
+        np.testing.assert_allclose(
+            core_impurity_value[i],
+            0.01 * self._N_E_VALUE,
+            rtol=1e-3,
+        )
 
-    for i in range(len(calculated_enrichment)):
-      if i == 0:
-        continue  # Skip the first time step due to initialization effects.
-      # Should be Kallenbach. We don't know exact value but it is > 1.0.
-      self.assertGreater(calculated_enrichment[i], 1.0)
-      # And not the config value as this output is physics-derived.
-      self.assertNotAlmostEqual(
-          calculated_enrichment[i], self._CONFIG_ENRICHMENT
-      )
-      np.testing.assert_allclose(
-          core_impurity_value[i],
-          self._EDGE_NE_VALUE / calculated_enrichment[i],
-          rtol=1e-5,
-      )
+  def test_no_model_diverted_and_limited(self):
+    """Enrichment from config for diverted and limited geometry."""
+    # Run diverted and limited in one test method so both dynamic `diverted`
+    # values execute on the same shard and reuse one XLA compilation.
+    with self.subTest('diverted'):
+      self.torax_config.update_fields({
+          'edge.use_enrichment_model': False,
+          'edge.diverted': True,
+      })
+      outputs = run_simulation.run_simulation(
+          self.torax_config, max_steps=100
+      ).simulation_output_to_xr()
+      core_impurity_value = outputs.profiles.n_impurity_total.values[:, -1]
+      for i in range(len(core_impurity_value)):
+        if i == 0:
+          continue
+        # Takes enrichment factor from config.
+        np.testing.assert_allclose(
+            core_impurity_value[i],
+            self._EDGE_NE_VALUE / self._CONFIG_ENRICHMENT,
+            rtol=1e-5,
+        )
 
-  def test_no_model_diverted(self):
-    """Enrichment from config for diverted geometry."""
-    self.torax_config.update_fields({
-        'edge.use_enrichment_model': False,
-        'edge.diverted': True,
-    })
-    outputs = run_simulation.run_simulation(
-        self.torax_config, max_steps=100
-    ).simulation_output_to_xr()
-    core_impurity_value = outputs.profiles.n_impurity_total.values[:, -1]
-    for i in range(len(core_impurity_value)):
-      if i == 0:
-        continue
-      # Takes enrichment factor from config.
-      np.testing.assert_allclose(
-          core_impurity_value[i],
-          self._EDGE_NE_VALUE / self._CONFIG_ENRICHMENT,
-          rtol=1e-5,
-      )
-
-  def test_use_model_limited(self):
-    """Enrichment is 1.0 for limited geometry and core BCs are not updated."""
-    self.torax_config.update_fields({
-        'edge.use_enrichment_model': True,
-        'edge.diverted': False,
-    })
-    outputs = run_simulation.run_simulation(
-        self.torax_config, max_steps=100
-    ).simulation_output_to_xr()
-    calculated_enrichment = outputs.edge.calculated_enrichment.values[0]
-    edge_impurity_bc = outputs.edge.impurity_right_bc.sel(impurity='Ne').values
-    core_impurity_value = outputs.profiles.n_impurity_total.values[:, -1]
-    for i in range(len(calculated_enrichment)):
-      if i == 0:
-        continue
-      # Physics model sets 1.0 for limited
-      self.assertEqual(calculated_enrichment[i], 1.0)
-      np.testing.assert_allclose(
-          edge_impurity_bc[i],
-          self._EDGE_NE_VALUE / self._N_E_VALUE,
-          rtol=1e-4,
-      )
-      # Core impurity boundary condition is retained when diverted=False
-      np.testing.assert_allclose(
-          core_impurity_value[i],
-          0.01 * self._N_E_VALUE,
-          rtol=1e-3,
-      )
-
-  def test_no_model_limited(self):
-    """Enrichment from config for limited geometry and core BCs are not updated."""
-    self.torax_config.update_fields({
-        'edge.use_enrichment_model': False,
-        'edge.diverted': False,
-    })
-    outputs = run_simulation.run_simulation(
-        self.torax_config, max_steps=100
-    ).simulation_output_to_xr()
-    edge_impurity_bc = outputs.edge.impurity_right_bc.sel(impurity='Ne').values
-    core_impurity_value = outputs.profiles.n_impurity_total.values[:, -1]
-    for i in range(len(core_impurity_value)):
-      if i == 0:
-        continue
-      np.testing.assert_allclose(
-          edge_impurity_bc[i],
-          (self._EDGE_NE_VALUE / self._N_E_VALUE) / self._CONFIG_ENRICHMENT,
-          rtol=1e-4,
-      )
-      # Core impurity boundary condition is retained when diverted=False
-      np.testing.assert_allclose(
-          core_impurity_value[i],
-          0.01 * self._N_E_VALUE,
-          rtol=1e-3,
-      )
+    with self.subTest('limited'):
+      self.torax_config.update_fields({
+          'edge.use_enrichment_model': False,
+          'edge.diverted': False,
+      })
+      outputs = run_simulation.run_simulation(
+          self.torax_config, max_steps=100
+      ).simulation_output_to_xr()
+      edge_impurity_bc = outputs.edge.impurity_right_bc.sel(
+          impurity='Ne'
+      ).values
+      core_impurity_value = outputs.profiles.n_impurity_total.values[:, -1]
+      for i in range(len(core_impurity_value)):
+        if i == 0:
+          continue
+        np.testing.assert_allclose(
+            edge_impurity_bc[i],
+            (self._EDGE_NE_VALUE / self._N_E_VALUE) / self._CONFIG_ENRICHMENT,
+            rtol=1e-4,
+        )
+        # Core impurity boundary condition is retained when diverted=False
+        np.testing.assert_allclose(
+            core_impurity_value[i],
+            0.01 * self._N_E_VALUE,
+            rtol=1e-3,
+        )
 
   def _make_mock_core_profiles_and_sources(self, n_rho: int):
     mock_core_profiles = mock.MagicMock(spec=core_profiles_lib.CoreProfiles)
