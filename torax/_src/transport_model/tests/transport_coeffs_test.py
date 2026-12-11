@@ -247,7 +247,7 @@ class TransportCoeffsTest(parameterized.TestCase):
   def test_to_xr_datatree_empty(self):
     turb = transport_coeffs.TurbulentTransport.zeros(self.geo)
     tree = turb.to_xr_datatree(self.context)
-    self.assertEmpty(tree.children)
+    self.assertIsNone(tree)
 
   def test_to_xr_datatree_core_and_pedestal_overlapping_keys(self):
     core_prescribed = transport_coeffs.TransportCoeffs(
@@ -269,6 +269,7 @@ class TransportCoeffsTest(parameterized.TestCase):
         pedestal_components={'prescribed': pedestal_prescribed},
     )
     tree = turb.to_xr_datatree(self.context)
+    self.assertIsNotNone(tree)
     self.assertIn(output_keys.CORE, tree.children)
     self.assertIn(output_keys.PEDESTAL, tree.children)
     self.assertIn('prescribed', tree.children[output_keys.CORE].children)

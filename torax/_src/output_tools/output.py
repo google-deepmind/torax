@@ -388,19 +388,19 @@ class StateHistory:
     return self._output_grid_context.build_dataset(numerics_vars)
 
   def _build_auxiliary_datatree(self) -> xr.DataTree | None:
-    """Builds the auxiliary xr.DataTree if turbulent transport has children."""
-    turbulent_transport_tree = (
-        self._stacked_core_transport.turbulent.to_xr_datatree(
-            self._output_grid_context
-        )
-    )
-    if not turbulent_transport_tree.children:
-      return None
-    return xr.DataTree(
-        children={
-            output_keys.TURBULENT_TRANSPORT: turbulent_transport_tree,
-        },
-    )
+    """Builds the auxiliary DataTree from model-specific outputs, if any."""
+    grid = self._output_grid_context
+    candidates = {
+        output_keys.TURBULENT_TRANSPORT: (
+            self._stacked_core_transport.turbulent
+        ),
+    }
+    children: dict[str, xr.DataTree] = {
+        key: tree
+        for key, obj in candidates.items()
+        if (tree := obj.to_xr_datatree(grid)) is not None
+    }
+    return xr.DataTree(children=children) if children else None
 
   def simulation_output_to_xr(self) -> xr.DataTree:
     """Build an xr.DataTree of the simulation output.

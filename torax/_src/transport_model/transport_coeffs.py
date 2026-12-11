@@ -263,8 +263,16 @@ class TurbulentTransport:
   def to_xr_datatree(
       self,
       context: output_grid_context.OutputGridContext,
-  ) -> xr.DataTree:
-    """Builds an xr.DataTree of the per-model turbulent transport outputs."""
+  ) -> xr.DataTree | None:
+    """Builds an xr.DataTree of the per-model turbulent transport outputs.
+
+    Args:
+      context: Output grid context for building datasets.
+
+    Returns:
+      An xr.DataTree of per-model turbulent transport outputs, or None when no
+      components are present.
+    """
     children = {}
     if self.core_components:
       core_children = {
@@ -286,6 +294,8 @@ class TurbulentTransport:
           for model_name, model_output in self.pedestal_components.items()
       }
       children[output_keys.PEDESTAL] = xr.DataTree(children=pedestal_children)
+    if not children:
+      return None
     return xr.DataTree(children=children)
 
 
