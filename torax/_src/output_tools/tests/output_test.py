@@ -439,7 +439,8 @@ class StateHistoryTest(parameterized.TestCase):
             coords={
                 output_keys.TIME: [0.1, 0.2],
                 output_keys.RHO_CELL_NORM: rho_cell,
-            }
+            },
+            attrs={output_keys.CONFIG: '{"name": "resumed"}'},
         ),
         children={
             output_keys.NUMERICS: xr.DataTree(
