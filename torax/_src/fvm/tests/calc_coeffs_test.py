@@ -224,7 +224,6 @@ class CalcCoeffsTest(parameterized.TestCase):
   ):
     s = np.linspace(0.0, 1.0, 11)
     face_centers = s**mesh_power
-    sources_config = default_sources.get_default_source_config()
     base_cfg = dict(
         numerics=dict(),
         plasma_composition=dict(),
@@ -241,7 +240,7 @@ class CalcCoeffsTest(parameterized.TestCase):
             face_centers=face_centers,
         ),
         pedestal=dict(),
-        sources=sources_config,
+        sources=dict(),
         solver=dict(
             solver_type='linear',
             use_pereverzev=False,
@@ -261,57 +260,50 @@ class CalcCoeffsTest(parameterized.TestCase):
         ),
         time_step_calculator=dict(),
     )
-    per_cfg = copy.deepcopy(base_cfg)
-    per_cfg['solver'] = dict(
-        solver_type='linear',
-        use_pereverzev=True,
-        chi_pereverzev=30.0,
-        D_pereverzev=15.0,
+    torax_config = config.ToraxConfig.from_dict(base_cfg)
+    inputs = _make_calc_coeffs_inputs(torax_config)
+    core_profiles = inputs.core_profiles
+    if use_neumann_right_bc:
+      core_profiles = dataclasses.replace(
+          core_profiles,
+          kinetic=dataclasses.replace(
+              core_profiles.kinetic,
+              T_i=dataclasses.replace(
+                  core_profiles.kinetic.T_i,
+                  right_face_constraint=None,
+                  right_face_grad_constraint=jnp.array(-5.0),
+              ),
+              T_e=dataclasses.replace(
+                  core_profiles.kinetic.T_e,
+                  right_face_constraint=None,
+                  right_face_grad_constraint=jnp.array(-4.5),
+              ),
+          ),
+      )
+    evolving = ('T_i', 'T_e', 'n_e')
+    x_vars = (
+        core_profiles.kinetic.T_i,
+        core_profiles.kinetic.T_e,
+        core_profiles.kinetic.n_e,
     )
+    x_vec = jnp.stack([v.value for v in x_vars], axis=-1)
 
-    def _eval_rhs(config_dict):
-      torax_config = config.ToraxConfig.from_dict(config_dict)
-      inputs = _make_calc_coeffs_inputs(torax_config)
-      core_profiles = inputs.core_profiles
-      if use_neumann_right_bc:
-        core_profiles = dataclasses.replace(
-            core_profiles,
-            kinetic=dataclasses.replace(
-                core_profiles.kinetic,
-                T_i=dataclasses.replace(
-                    core_profiles.kinetic.T_i,
-                    right_face_constraint=None,
-                    right_face_grad_constraint=jnp.array(-5.0),
-                ),
-                T_e=dataclasses.replace(
-                    core_profiles.kinetic.T_e,
-                    right_face_constraint=None,
-                    right_face_grad_constraint=jnp.array(-4.5),
-                ),
-            ),
-        )
-      evolving = ('T_i', 'T_e', 'n_e')
+    def _eval_rhs(use_pereverzev: bool):
       coeffs = calc_coeffs.calc_coeffs(
           runtime_params=inputs.runtime_params,
           geo=inputs.geo,
           solver_state=core_profiles.to_solver_state(),
           explicit_model_outputs=inputs.explicit_model_outputs,
           evolving_names=evolving,
-          use_pereverzev=config_dict['solver']['use_pereverzev'],
+          use_pereverzev=use_pereverzev,
           models=inputs.models,
           model_state=inputs.model_state,
       )
-      x_vars = (
-          core_profiles.kinetic.T_i,
-          core_profiles.kinetic.T_e,
-          core_profiles.kinetic.n_e,
-      )
       c_mat, c_vec = discrete_system.calc_c(x_vars, coeffs)
-      x_vec = jnp.stack([v.value for v in x_vars], axis=-1)
       return np.asarray(c_mat.matvec(x_vec) + c_vec)
 
-    rhs_base = _eval_rhs(base_cfg)
-    rhs_per = _eval_rhs(per_cfg)
+    rhs_base = _eval_rhs(use_pereverzev=False)
+    rhs_per = _eval_rhs(use_pereverzev=True)
     for ch_idx in range(3):
       scale = np.max(np.abs(rhs_base[:, ch_idx]))
       np.testing.assert_allclose(
@@ -410,8 +402,6 @@ class CalcCoeffsTest(parameterized.TestCase):
         )
 
   def test_ware_pinch_responds_to_current_iterate_psidot(self):
-    sources_config = default_sources.get_default_source_config()
-    sources_config['ei_exchange']['Qei_multiplier'] = 0.0
     torax_config = config.ToraxConfig.from_dict(
         dict(
             numerics=dict(evolve_current=True),
@@ -423,7 +413,7 @@ class CalcCoeffsTest(parameterized.TestCase):
                 model_name='analytical',
                 transport=dict(model_name='angioni_sauter'),
             ),
-            sources=sources_config,
+            sources=dict(ei_exchange=dict(Qei_multiplier=0.0)),
             solver=dict(),
             transport=dict(
                 core_transport_models=dict(

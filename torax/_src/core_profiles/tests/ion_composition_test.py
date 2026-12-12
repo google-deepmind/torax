@@ -872,7 +872,12 @@ class IonCompositionTest(parameterized.TestCase):
             },
         },
         'numerics': {},
-        'time_step_calculator': {'t_final': 0.1},
+        'time_step_calculator': {
+            'calculator_type': 'fixed',
+            't_initial': 0.0,
+            't_final': 0.1,
+            'dt': 0.1,
+        },
         'geometry': {'model_name': 'circular', 'n_rho': 4},
         'sources': {},
         'solver': {},
