@@ -41,13 +41,13 @@ def vec_to_cell_variable_tuple(
     solver_state: solver_state_lib.SolverState,
     evolving_names: tuple[str, ...],
 ) -> tuple[cell_variable.CellVariable, ...]:
-  """Converts a flat array of core profile state vars to CellVariable tuple.
+  """Converts a flat array of solver state vars to CellVariable tuple.
 
   Requires an input SolverState to provide boundary condition information.
 
   Args:
-    x_vec: A flat array of evolving core profile state variables. The order of
-      the variables in the array must match the order of the evolving_names.
+    x_vec: A flat array of evolving solver state variables. The order of the
+      variables in the array must match the order of the evolving_names.
     solver_state: SolverState containing all CellVariables with appropriate
       boundary conditions.
     evolving_names: The names of the evolving cell variables.
@@ -57,8 +57,8 @@ def vec_to_cell_variable_tuple(
   """
   x_split = jnp.split(x_vec, len(evolving_names))
 
-  # First scale the core profiles to match the scaling in x_split, then
-  # update the values in the scaled core profiles with new values from x_split.
+  # First scale the solver state variables to match the scaling in x_split,
+  # then update their values with new values from x_split.
   scaled_evolving_cp_list = [
       convertors.apply_state_scaling(
           getattr(solver_state, name),

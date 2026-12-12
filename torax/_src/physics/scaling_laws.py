@@ -93,7 +93,7 @@ def _calculate_P_LH_high_density(
 
   Args:
     geo: Torus geometry.
-    core_profiles: Core plasma profiles.
+    core_profiles: SolverProfiles object.
     line_average_n_e: Line average electron density in m^-3.
     scaling_law: Scaling law to use.
     divertor_factor: Factor D to account for divertor configuration.
@@ -151,7 +151,7 @@ def calculate_P_LH(
 
   Args:
     geo: Torus geometry.
-    core_profiles: Core plasma profiles.
+    core_profiles: SolverProfiles object.
     scaling_law: Scaling law to use.
     divertor_configuration: Divertor configuration to use.
     prefactor: Prefactor to multiply the P_LH by.
@@ -227,7 +227,7 @@ def calculate_scaling_law_confinement_time(
 
   Args:
     geo: Torus geometry.
-    core_profiles: Core plasma profiles.
+    core_profiles: SolverProfiles object.
     P_loss: Plasma power loss in W.
     scaling_law: Scaling law to use.
 

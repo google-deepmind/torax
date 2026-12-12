@@ -13,7 +13,7 @@
 # limitations under the License.
 """Conversion, state scaling, and residual scaling utilities.
 
-Provides utilities to convert between CoreProfiles state variables and FVM
+Provides utilities to convert between SolverState state variables and FVM
 solver objects, including static state variable scaling and dynamic per-step
 channel scaling.
 

@@ -126,7 +126,7 @@ class SimState:
       _log_negative_profile_names(self.core_profiles)
       return sim_error.SimError.NEGATIVE_CORE_PROFILES
     if self.has_nan():
-      logging.info("NaNs detected in ToraxSimState:\n")
+      logging.info("NaNs detected in SimState:\n")
       _log_nans(self)
       return sim_error.SimError.NAN_DETECTED
     elif not self.core_profiles.quasineutrality_satisfied():

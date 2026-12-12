@@ -254,7 +254,7 @@ def calculate_greenwald_fraction(
 
   Args:
     n_e_avg: Averaged electron density [m^-3]
-    core_profiles: CoreProfiles object containing information on currents and
+    core_profiles: SolverProfiles object containing information on currents and
       densities.
     geo: Geometry object
 

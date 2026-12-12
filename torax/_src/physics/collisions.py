@@ -52,7 +52,7 @@ def coll_exchange(
   """Computes collisional ion-electron heat exchange coefficient (equipartion).
 
   Args:
-    core_profiles: Core plasma profiles.
+    core_profiles: SolverProfiles object.
     Qei_multiplier: multiplier for ion-electron heat exchange term
 
   Returns:
@@ -95,7 +95,7 @@ def calc_nu_star(
 
   Args:
     geo: Torus geometry.
-    core_profiles: Core plasma profiles.
+    core_profiles: SolverProfiles object.
     collisionality_multiplier: Collisionality multiplier in QLKNN for
       sensitivity testing.
 

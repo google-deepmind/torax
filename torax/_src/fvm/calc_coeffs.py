@@ -461,7 +461,7 @@ def _calc_coeffs_full(
   )
 
   # var_to_source ends up as a vector in the constructed PDE. Therefore any
-  # scalings from CoreProfiles state variables to x must be applied here too.
+  # scalings from SolverState state variables to x must be applied here too.
   var_to_source: dict[str, jax.Array] = {
       'T_i': jnp.asarray(source_i / convertors.STATE_SCALING_FACTORS['T_i']),
       'T_e': jnp.asarray(source_e / convertors.STATE_SCALING_FACTORS['T_e']),

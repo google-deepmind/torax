@@ -75,8 +75,8 @@ class SimulationStepFn:
   """Advances the TORAX simulation one time step.
 
   Unlike the Solver class, which updates certain parts of the state, a
-  SimulationStepFn takes in the ToraxSimState and outputs the updated
-  ToraxSimState, which contains not only the CoreProfiles but also extra
+  SimulationStepFn takes in the SimState and outputs the updated
+  SimState, which contains not only the CoreProfiles but also extra
   simulation state useful for stepping as well as extra outputs useful for
   inspection inside the main run loop in `run_simulation()`. It wraps calls to
   Solver with useful features to increase robustness for convergence, like
@@ -234,7 +234,7 @@ class SimulationStepFn:
         the runtime params provider.
 
     Returns:
-      ToraxSimState containing:
+      SimState containing:
         - the core profiles at the end of the time step.
         - time and time step calculator state info.
         - core_sources and core_transport at the end of the time step.
@@ -247,7 +247,6 @@ class SimulationStepFn:
       PostProcessedOutputs containing:
         - post-processed outputs at the end of the time step.
         - cumulative quantities.
-      SimError indicating if an error has occurred during simulation.
     """
     runtime_params_provider = (
         runtime_params_overrides or self.runtime_params_provider

@@ -51,6 +51,7 @@ def implicit_solve_block(
   Args:
     dt: Discrete time step.
     x_old: Tuple containing CellVariables for each channel with their values at
+      the start of the time step.
     x_new_guess: Tuple containing initial guess for x_new.
     coeffs_old: Coefficients defining the equation, computed for time t.
     coeffs_new: Coefficients defining the equation, computed for time t+dt.
