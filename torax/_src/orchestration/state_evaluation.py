@@ -276,14 +276,12 @@ def _build_core_profiles(
         **explicit_source_outputs,
         **basic_source_outputs,
     }
-  if runtime_params.numerics.enable_fast_ions:
-    fast_ions = profile_conditions.apply_prescribed_fast_ions(
-        core_sources_lib.extract_fast_ions(basic_source_outputs),
-        runtime_params.profile_conditions.prescribed_fast_ions,
-        geo.rho_face_norm,
-    )
-  else:
-    fast_ions = ()
+  fast_ions = profile_conditions.apply_prescribed_fast_ions(
+      core_sources_lib.extract_fast_ions(basic_source_outputs),
+      runtime_params.profile_conditions.prescribed_fast_ions,
+      geo.rho_face_norm,
+      enable_fast_ions=runtime_params.numerics.enable_fast_ions,
+  )
 
   # Evaluate neoclassical conductivity, bootstrap current, and poloidal
   # velocity. These depend on fast ions.

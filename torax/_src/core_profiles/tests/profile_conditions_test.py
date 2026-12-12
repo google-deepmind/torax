@@ -865,6 +865,7 @@ class ProfileConditionsTest(parameterized.TestCase):
         fi_list,
         prescribed,
         geo.rho_face_norm,
+        enable_fast_ions=True,
     )
     self.assertLen(result, 2)
     # He3 should be overridden
@@ -897,6 +898,7 @@ class ProfileConditionsTest(parameterized.TestCase):
         fi_list,
         (),
         geo.rho_face_norm,
+        enable_fast_ions=True,
     )
     self.assertLen(result, 1)
     np.testing.assert_allclose(result[0].n.value, 0.0, atol=1e-9)
@@ -921,6 +923,7 @@ class ProfileConditionsTest(parameterized.TestCase):
         (),
         prescribed,
         geo.rho_face_norm,
+        enable_fast_ions=True,
     )
     self.assertLen(result, 1)
     self.assertEqual(result[0].source, 'nbi')
@@ -970,6 +973,7 @@ class ProfileConditionsTest(parameterized.TestCase):
         fi_list,
         prescribed,
         geo.rho_face_norm,
+        enable_fast_ions=True,
     )
     self.assertLen(result, 2)
     self.assertEqual(result[0].source, 'icrh')
@@ -1009,6 +1013,7 @@ class ProfileConditionsTest(parameterized.TestCase):
         (),
         (p1, p2),
         geo.rho_face_norm,
+        enable_fast_ions=True,
     )
     self.assertLen(result, 1)
     self.assertEqual(result[0].source, 'icrh')
@@ -1035,7 +1040,30 @@ class ProfileConditionsTest(parameterized.TestCase):
           (),
           (p,),
           geo.rho_face_norm,
+          enable_fast_ions=True,
       )
+
+  def test_apply_prescribed_fast_ions_disabled_returns_empty(self):
+    geo = (
+        circular_geometry.CircularConfig(n_rho=4)
+        .build_runtime_params(0.0)
+        .geometry
+    )
+    p = core_profile_runtime_params.PrescribedFastIonData(
+        source='nbi',
+        species='D',
+        n=np.full(4, 2e19),
+        n_right_bc=np.float64(0.0),
+        T=np.full(4, 50.0),
+        T_right_bc=np.float64(0.0),
+    )
+    result = profile_conditions.apply_prescribed_fast_ions(
+        (),
+        (p,),
+        geo.rho_face_norm,
+        enable_fast_ions=False,
+    )
+    self.assertEmpty(result)
 
   def test_ne_bc_density_fraction_rejects_is_f_GW(self):
     with self.assertRaisesRegex(

@@ -647,8 +647,11 @@ def apply_prescribed_fast_ions(
     fast_ions: Sequence[fast_ion_lib.FastIon],
     prescribed: tuple[runtime_params_lib.PrescribedFastIonData, ...],
     face_centers: array_typing.FloatVectorFace,
+    enable_fast_ions: bool,
 ) -> tuple[fast_ion_lib.FastIon, ...]:
   """Overrides matching fast ions with prescribed data and appends unmatched.
+
+  If `enable_fast_ions` is False, returns `()` immediately.
 
   For each prescribed fast ion, if a matching (source, species) pair exists in
   `fast_ions`, it is replaced in-place with the prescribed values; otherwise
@@ -658,10 +661,13 @@ def apply_prescribed_fast_ions(
     fast_ions: Existing fast ion objects (e.g. from sources).
     prescribed: Prescribed fast ion data from profile_conditions.
     face_centers: Face-grid coordinates for building CellVariables.
+    enable_fast_ions: Whether fast ions are enabled.
 
   Returns:
     Updated tuple of FastIon objects with prescribed fast ions applied.
   """
+  if not enable_fast_ions:
+    return ()
   if not prescribed:
     return tuple(fast_ions)
   by_key = {(fi.source, fi.species): fi for fi in fast_ions}

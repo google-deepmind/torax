@@ -190,7 +190,7 @@ def _evolve_x_after_sawtooth(
     previous_post_processed_outputs: post_processing.PostProcessedOutputs,
     evolving_names: tuple[str, ...],
     dt_crash: array_typing.FloatScalar,
-    fast_ions_t: tuple[fast_ion_lib.FastIon, ...] = (),
+    fast_ions_t: tuple[fast_ion_lib.FastIon, ...],
 ) -> tuple[cell_variable.CellVariable, ...]:
   """Evolves the x_redistributed after the sawtooth redistribution."""
 

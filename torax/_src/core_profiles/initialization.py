@@ -285,14 +285,12 @@ def _iterate_psi_and_sources(
             calculate_anyway=True,
         )
     )
-    if runtime_params.numerics.enable_fast_ions:
-      fast_ions = profile_conditions_lib.apply_prescribed_fast_ions(
-          core_sources.extract_fast_ions(basic_source_outputs),
-          runtime_params.profile_conditions.prescribed_fast_ions,
-          geo.rho_face_norm,
-      )
-    else:
-      fast_ions = ()
+    fast_ions = profile_conditions_lib.apply_prescribed_fast_ions(
+        core_sources.extract_fast_ions(basic_source_outputs),
+        runtime_params.profile_conditions.prescribed_fast_ions,
+        geo.rho_face_norm,
+        enable_fast_ions=runtime_params.numerics.enable_fast_ions,
+    )
     _, bootstrap_current, _, _ = (
         neoclassical_model.calculate_conductivity_current_and_rotation(
             runtime_params, geo, base_profiles, fast_ions=fast_ions

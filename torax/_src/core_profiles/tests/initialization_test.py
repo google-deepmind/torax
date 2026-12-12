@@ -543,6 +543,7 @@ class InitializationTest(parameterized.TestCase):
           core_sources.extract_fast_ions(basic_source_outputs),
           runtime_params.profile_conditions.prescribed_fast_ions,
           geo.rho_face_norm,
+          enable_fast_ions=runtime_params.numerics.enable_fast_ions,
       )
       self.assertEqual(len(result.fast_ions), len(expected_fast_ions))
       for actual_fi, expected_fi in zip(
