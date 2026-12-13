@@ -25,6 +25,7 @@ from jax import numpy as jnp
 from torax._src import array_typing
 from torax._src import constants
 from torax._src import jax_utils
+from torax._src import math_utils
 from torax._src.config import runtime_params as runtime_params_lib
 from torax._src.core_profiles import core_profiles as core_profiles_lib
 from torax._src.geometry import geometry
@@ -65,6 +66,10 @@ _C1: Final[float] = 0.13
 _C2: Final[float] = 0.41
 _C3: Final[float] = 0.09
 _C4: Final[float] = 1.65
+
+# Smoothing parameters for the ExB shear suppression rule.
+_GAMMA_E_ABS_SMOOTH_EPS: Final[float] = 1e-6
+_ROTATION_SCALING_SMOOTH_MARGIN: Final[float] = 0.3
 
 
 # Memoize, but evict the old model if a new path is given.
@@ -204,12 +209,20 @@ def _maybe_apply_rotation_rule(
 
   lower_bound = 1e-4
   gamma_max = jnp.maximum(model_output['gamma_max'].squeeze(), lower_bound)
+  abs_gamma_E_pp = math_utils.smooth_abs(
+      gamma_E_GB_pp, eps=_GAMMA_E_ABS_SMOOTH_EPS
+  )
+  abs_gamma_E_tor = math_utils.smooth_abs(
+      gamma_E_GB_tor, eps=_GAMMA_E_ABS_SMOOTH_EPS
+  )
 
-  scaling_factor = jnp.clip(
+  raw_scaling = (
       1.0
-      + f_rot_waltz * jnp.abs(gamma_E_GB_pp) / gamma_max
-      + f_rot_victor * jnp.abs(gamma_E_GB_tor) / gamma_max,
-      0.0,
+      + f_rot_waltz * abs_gamma_E_pp / gamma_max
+      + f_rot_victor * abs_gamma_E_tor / gamma_max
+  )
+  scaling_factor = math_utils.smooth_lower_clip(
+      raw_scaling, 0.0, margin=_ROTATION_SCALING_SMOOTH_MARGIN
   )
   # Add an extra dimension to match model outputs.
   scaling_factor = scaling_factor[..., jnp.newaxis]
