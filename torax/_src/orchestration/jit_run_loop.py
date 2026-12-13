@@ -23,6 +23,7 @@ import jax.numpy as jnp
 from torax._src import array_typing
 from torax._src import jax_utils
 from torax._src.config import build_runtime_params
+from torax._src.mhd.sawtooth.discrete import prescribed_trigger
 from torax._src.orchestration import initial_state as initial_state_lib
 from torax._src.orchestration import sim_error as sim_error_lib
 from torax._src.orchestration import sim_state
@@ -278,10 +279,20 @@ def _get_max_steps(
   tsc_config = runtime_params_provider.time_step_calculator
   if tsc_config.max_steps is not None:
     return tsc_config.max_steps
+  discrete_sawtooth = runtime_params_provider.mhd.discrete_sawtooth
+  if discrete_sawtooth is not None and isinstance(
+      discrete_sawtooth.trigger_model,
+      prescribed_trigger.PrescribedTriggerConfig,
+  ):
+    t_min = tsc_config.t_initial - prescribed_trigger.CRASH_TIME_TOLERANCE
+    num_crashes = sum(
+        t_min <= t_c < tsc_config.t_final
+        for t_c in discrete_sawtooth.trigger_model.crash_times
+    )
+    # Budget up to 2 extra steps per in-window crash (1 clipped + 1 crash).
+    return tsc_config.default_max_steps() + 2 * num_crashes
   return tsc_config.default_max_steps(
-      dynamic_sawteeth_enabled=(
-          runtime_params_provider.mhd.discrete_sawtooth is not None
-      )
+      dynamic_sawteeth_enabled=discrete_sawtooth is not None
   )
 
 

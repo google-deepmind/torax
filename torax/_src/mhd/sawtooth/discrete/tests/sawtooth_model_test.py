@@ -17,6 +17,7 @@
 import dataclasses
 import json
 import pathlib
+from typing import Any
 
 from absl.testing import absltest
 from absl.testing import parameterized
@@ -24,6 +25,7 @@ import jax
 import numpy as np
 from torax._src.config import build_runtime_params
 from torax._src.orchestration import initial_state as initial_state_lib
+from torax._src.orchestration import run_simulation
 from torax._src.orchestration import sim_error as sim_error_lib
 from torax._src.orchestration import step_function
 from torax._src.solver import solver_numeric_outputs
@@ -252,6 +254,57 @@ class SawtoothModelTest(parameterized.TestCase):
         output_state.solver_numeric_outputs.sawtooth_crash, np.array(True)
     )
     np.testing.assert_allclose(output_state.dt, _CRASH_STEP_DURATION)
+
+
+class PrescribedSawtoothModelTest(absltest.TestCase):
+
+  def test_run_simulation_lands_on_prescribed_crash_times(self):
+    # 0.105 exercises look-ahead splitting (dt=0.1, 0.1 < 0.105 < 0.15) so no
+    # 0.005 sliver step is taken; 0.37 exercises direct capping.
+    crash_times = [0.105, 0.37]
+    cfg_dict: dict[str, Any] = dict(
+        regenerate_sawtooth_refs.get_sawtooth_test_config_dict()
+    )
+    # Keep q < 1 after the first crash so both closely spaced crashes fire.
+    cfg_dict['profile_conditions']['I_p'] = 16e6
+    cfg_dict['mhd']['sawtooth']['redistribution_model'][
+        'flattening_factor'
+    ] = 1.5
+    cfg_dict['mhd']['sawtooth']['trigger_model'] = {
+        'model_name': 'prescribed',
+        'crash_times': crash_times,
+        'minimum_radius': 0.05,
+    }
+    cfg_dict['time_step_calculator'] = {
+        'calculator_type': 'fixed',
+        't_initial': 0.0,
+        't_final': 0.5,
+        'dt': 0.1,
+        'allow_backtracking': False,
+        'exact_t_final': True,
+    }
+    history = run_simulation.run_simulation(
+        config.ToraxConfig.from_dict(cfg_dict), progress_bar=False
+    )
+    self.assertEqual(history.sim_error, sim_error_lib.SimError.NO_ERROR)
+
+    times = np.asarray(history.times)
+    crashes = np.asarray(
+        [bool(s.sawtooth_crash) for s in history.solver_numeric_outputs]
+    )
+    np.testing.assert_allclose(times[:-1][crashes[1:]], crash_times, atol=1e-7)
+    dts = np.diff(times)
+    np.testing.assert_allclose(
+        dts[crashes[1:]],
+        regenerate_sawtooth_refs.CRASH_STEP_DURATION,
+        atol=1e-7,
+    )
+    pre_crash_pde_dts = dts[
+        (~crashes[1:]) & (times[1:] <= crash_times[-1] + 1e-7)
+    ]
+    # Look-ahead splitting avoids tiny sliver PDE steps before prescribed
+    # crashes (e.g. 0.0525 + 0.0525 before 0.105 instead of 0.1 + 0.005).
+    self.assertGreaterEqual(float(np.min(pre_crash_pde_dts)), 0.05)
 
 
 if __name__ == '__main__':
