@@ -77,12 +77,16 @@ _LAMBDA_GRID_RESOLUTION: int = 101
 
 
 def calculate_bounce_averaged_trapped_fraction(
-    B: array_typing.Array,
-    dl_over_Bp: array_typing.Array,
-    flux_surf_avg_B2: array_typing.Array | float | None = None,
+    B: np.ndarray,
+    dl_over_Bp: np.ndarray,
+    flux_surf_avg_B2: float | None = None,
     n_lambda: int = _LAMBDA_GRID_RESOLUTION,
-) -> array_typing.Array:
+) -> float:
   r"""Effective trapped particle fraction of one flux surface.
+
+  Implemented in NumPy and used only during host-side equilibrium preprocessing
+  (not inside JAX-traced simulation steps), because poloidal contour lengths
+  vary across flux surfaces.
 
   Computed from the full bounce-averaged integral:
 
@@ -126,40 +130,42 @@ def calculate_bounce_averaged_trapped_fraction(
   Returns:
     The effective trapped particle fraction of this flux surface.
   """
-  B_max = jnp.max(B)
-  norm = jnp.sum(dl_over_Bp)
+  B_max = np.max(B)
+  norm = np.sum(dl_over_Bp)
   if flux_surf_avg_B2 is None:
-    flux_surf_avg_B2 = jnp.sum(B**2 * dl_over_Bp) / norm
+    flux_surf_avg_B2 = float(np.sum(B**2 * dl_over_Bp) / norm)
 
-  y = jnp.linspace(0.0, 1.0, n_lambda)
+  y = np.linspace(0.0, 1.0, n_lambda)
   one_minus_y2 = 1.0 - y**2
-  sqrt_term = jnp.sqrt(
-      jnp.clip(
-          1.0 - one_minus_y2[:, jnp.newaxis] * (B[jnp.newaxis, :] / B_max),
+  sqrt_term = np.sqrt(
+      np.clip(
+          1.0 - one_minus_y2[:, np.newaxis] * (B[np.newaxis, :] / B_max),
           0.0,
           None,
       )
   )
-  h_y = jnp.sum(sqrt_term * dl_over_Bp[jnp.newaxis, :], axis=1) / norm
-  integrand = jnp.where(
+  h_y = np.sum(sqrt_term * dl_over_Bp[np.newaxis, :], axis=1) / norm
+  integrand = np.where(
       h_y > 0.0,
-      y * one_minus_y2 / jnp.maximum(h_y, 1e-12),
+      y * one_minus_y2 / np.maximum(h_y, 1e-12),
       one_minus_y2,
   )
   bounce_integral = (
       (4.0 / (3.0 * B_max**2))
-      * jnp.trapezoid(integrand, y)
-      / jnp.trapezoid(one_minus_y2, y)
+      * np.trapezoid(integrand, y)
+      / np.trapezoid(one_minus_y2, y)
   )
-  return 1.0 - 0.75 * flux_surf_avg_B2 * bounce_integral
+  return float(1.0 - 0.75 * flux_surf_avg_B2 * bounce_integral)
 
 
 def extrapolate_exact_trapped_fraction_to_axis(
-    trapped_fraction: np.ndarray | array_typing.Array,
-    rhon: np.ndarray | array_typing.Array,
+    trapped_fraction: np.ndarray,
+    rhon: np.ndarray,
     sauter_trapped_fraction: np.ndarray | array_typing.Array | None = None,
 ) -> np.ndarray:
   """Smoothly regularizes exact trapped fraction by extrapolating to the axis.
+
+  Implemented in NumPy/SciPy for host-side equilibrium preprocessing.
 
   Numerical bounce-averaged integration can fail or produce unreliable
   (unphysical or NaN) values on flux surfaces very close to the magnetic axis
