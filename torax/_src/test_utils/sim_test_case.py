@@ -246,3 +246,4 @@ class SimTestCase(parameterized.TestCase):
         ds=output_xr,
         write_output=write_output,
     )
+    return output_xr
