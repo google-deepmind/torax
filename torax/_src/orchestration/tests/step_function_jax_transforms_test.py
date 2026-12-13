@@ -25,8 +25,8 @@ class StepFunctionTest(parameterized.TestCase):
   @parameterized.parameters([
       ('basic_config', 'rev'),
       ('basic_config', 'fwd'),
-      ('iterhybrid_predictor_corrector', 'rev'),
-      ('iterhybrid_predictor_corrector', 'fwd'),
+      ('iterhybrid_extended_physics', 'rev'),
+      ('iterhybrid_extended_physics', 'fwd'),
   ])
   def test_step_function_grad(
       self, config_name_no_py: config_loader.ExampleConfig, mode: str
@@ -36,7 +36,7 @@ class StepFunctionTest(parameterized.TestCase):
     torax_config = config_loader.build_torax_config_from_file(
         example_config_path
     )
-    if config_name_no_py == 'iterhybrid_predictor_corrector':
+    if config_name_no_py == 'iterhybrid_extended_physics':
       torax_config.update_fields({
           'geometry.n_rho': 10,
           'time_step_calculator.allow_backtracking': False,

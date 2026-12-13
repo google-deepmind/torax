@@ -43,11 +43,6 @@ _ALL_PROFILES: Final[Sequence[str]] = (
     output_keys.N_E,
 )
 
-# Some QLKNN configs amplify float32 rounding differences late in the run.
-# Results from different CPU and GPU types agree to about 1e-5 for most of the
-# run, and differ by up to 3e-2 by the end.
-_RTOL_STIFF: Final[float] = 5e-2
-
 # Solver diagnostics that depend on rounding, excluded from full-output checks.
 _SOLVER_DIAGNOSTICS: Final[Sequence[str]] = (
     'solver_iterations',
@@ -79,13 +74,16 @@ class SimTest(sim_test_case.SimTestCase):
           'test_implicit',
           'test_implicit.py',
       ),
-      # Circular-geometry combo: BgB + CGM + prescribed pedestal transport +
-      # smoothing_zones, prescribed generic_current and fast ions, relativistic
-      # bremsstrahlung with time-dependent Z_eff/Z_override, particle sources,
-      # and linear solver with D_pereverzev=0.
+      # Circular-geometry multi-feature test: BgB + CGM + overwrite edge
+      # particle patch + prescribed pedestal transport + smoothing_zones,
+      # prescribed generic_current and fast ions, fusion and relativistic
+      # bremsstrahlung with time-dependent D/T isotopes, radial Z_eff, and
+      # Z_override, set_p_top_n_top pedestal, j_ohmic psi initialization,
+      # sinusoidal v_loop BC, particle sources, and tolerance-based fixed-point
+      # linear solver with D_pereverzev=0.
       (
-          'test_circular_physics_combo',
-          'test_circular_physics_combo.py',
+          'test_circular_combined_features',
+          'test_circular_combined_features.py',
           (
               *_ALL_PROFILES,
               output_keys.n_fast_ion_key('nbi_D'),
@@ -103,181 +101,32 @@ class SimTest(sim_test_case.SimTestCase):
           'test_all_transport_fusion_qlknn',
           'test_all_transport_fusion_qlknn.py',
       ),
-      # Tests CHEASE geometry. Implicit solver. Heat transport only.
+      # Tests time-dependent pedestal, P_total, I_p, prescribed time-dependent
+      # n_e (tied to GW frac with evolving I_p), implicit pedestal evaluation,
+      # and internal boundary conditions on circular geometry.
       (
-          'test_chease',
-          'test_chease.py',
+          'test_circular_timedependence',
+          'test_circular_timedependence.py',
       ),
-      # Tests CHEASE geometry with psi initialized from prescribed jtot.
-      (
-          'test_psichease_prescribed_jtot',
-          'test_psichease_prescribed_jtot.py',
-      ),
-      # Tests CHEASE geometry with psi initialized from prescribed johm.
-      (
-          'test_psichease_prescribed_johm',
-          'test_psichease_prescribed_johm.py',
-      ),
-      # Tests time-dependent pedestal, P_total, I_p, and internal boundary
-      # conditions.
-      (
-          'test_timedependence',
-          'test_timedependence.py',
-      ),
-      # Tests prescribed time-dependent n_e (tied to GW frac with evolving I_p).
-      (
-          'test_prescribed_timedependent_ne',
-          'test_prescribed_timedependent_ne.py',
-      ),
-      # Tests full integration for ITER-baseline-like config. Linear solver.
-      (
-          'test_iterbaseline_mockup',
-          'test_iterbaseline_mockup.py',
-      ),
-      # Tests full integration for ITER-hybrid-like config. Linear solver.
-      (
-          'test_iterhybrid_mockup',
-          'test_iterhybrid_mockup.py',
-          _ALL_PROFILES,
-      ),
-      # Tests full integration for ITER-hybrid-like config.
-      # Predictor-corrector solver.
-      (
-          'test_iterhybrid_predictor_corrector',
-          'test_iterhybrid_predictor_corrector.py',
-          _ALL_PROFILES,
-          _RTOL_STIFF,
-      ),
-      # ITERhybrid_predictor_corrector with EQDSK geometry.
-      # See https://github.com/google-deepmind/torax/pull/482 for a plot
-      # of the CHEASE vs EQDSK sim test comparison.
-      # psi crosses zero in this geometry, so a purely relative check on it is
-      # ill-conditioned. Use the default rtol with an absolute tolerance.
-      (
-          'test_iterhybrid_predictor_corrector_eqdsk',
-          'test_iterhybrid_predictor_corrector_eqdsk.py',
-          _ALL_PROFILES,
-          None,
-          1e-3,
-      ),
-      # Predictor-corrector solver with clipped QLKNN inputs.
-      (
-          'test_iterhybrid_predictor_corrector_clip_inputs',
-          'test_iterhybrid_predictor_corrector_clip_inputs.py',
-          _ALL_PROFILES,
-          _RTOL_STIFF,
-      ),
-      # Predictor-corrector solver with non-constant Z_eff profile.
-      # Rounding can change the number of steps taken, so compare on the
-      # reference times rather than step by step.
+      # Extended-physics ITER-hybrid scenario with Newton-Raphson, QLKNN
+      # (clip_inputs), Lin-Liu ECRH/ECCD, cyclotron and Mavrin radiation
+      # (Ne+W via n_e_ratios), ExB rotation with Kim poloidal velocity,
+      # Angioni-Sauter neoclassical transport, and forward Extended Lengyel.
       dict(
-          testcase_name='test_iterhybrid_predictor_corrector_zeffprofile',
-          config_name='test_iterhybrid_predictor_corrector_zeffprofile.py',
-          rtol=_RTOL_STIFF,
+          testcase_name='test_iterhybrid_extended_physics',
+          config_name='test_iterhybrid_extended_physics.py',
           compare_on_time_grid=True,
       ),
-      # Predictor-corrector solver with a time-dependent isotope mix.
+      # Predictor-corrector solver with EQDSK geometry (I_p from geometry) and
+      # TGLFNNukaea transport with rotation. psi crosses zero in this geometry,
+      # so a purely relative check on it is ill-conditioned; use an absolute
+      # tolerance alongside rtol=1e-5.
       (
-          'test_iterhybrid_predictor_corrector_timedependent_isotopes',
-          'test_iterhybrid_predictor_corrector_timedependent_isotopes.py',
-      ),
-      # Predictor-corrector solver with tungsten.
-      (
-          'test_iterhybrid_predictor_corrector_tungsten',
-          'test_iterhybrid_predictor_corrector_tungsten.py',
-          _ALL_PROFILES,
-          _RTOL_STIFF,
-      ),
-      # Predictor-corrector solver with ECCD Lin Liu model.
-      (
-          'test_iterhybrid_predictor_corrector_ec_linliu',
-          'test_iterhybrid_predictor_corrector_ec_linliu.py',
-      ),
-      # Predictor-corrector solver with constant fraction of Pin radiation
-      # Float32 QLKNN rounding differences reach 4e-4.
-      (
-          'test_iterhybrid_predictor_corrector_constant_fraction_impurity_radiation',
-          'test_iterhybrid_predictor_corrector_constant_fraction_impurity_radiation.py',
-          _ALL_PROFILES,
-          1e-3,
-      ),
-      # Predictor-corrector solver with Mavrin polynomial model for radiation.
-      (
-          'test_iterhybrid_predictor_corrector_mavrin_impurity_radiation',
-          'test_iterhybrid_predictor_corrector_mavrin_impurity_radiation.py',
-          _ALL_PROFILES,
-          _RTOL_STIFF,
-      ),
-      # Predictor-corrector with Mavrin radiation and n_e_ratios impurity mode.
-      (
-          'test_iterhybrid_predictor_corrector_mavrin_n_e_ratios',
-          'test_iterhybrid_predictor_corrector_mavrin_n_e_ratios.py',
-          _ALL_PROFILES,
-          _RTOL_STIFF,
-      ),
-      # Predictor-corrector w/ Mavrin, n_e_ratios, forward lengyel
-      (
-          'test_iterhybrid_predictor_corrector_mavrin_n_e_ratios_lengyel',
-          'test_iterhybrid_predictor_corrector_mavrin_n_e_ratios_lengyel.py',
-          _ALL_PROFILES,
-          _RTOL_STIFF,
-      ),
-      # Predictor-corrector with Mavrin and n_e_ratios_Z_eff impurity mode.
-      (
-          'test_iterhybrid_predictor_corrector_mavrin_n_e_ratios_z_eff',
-          'test_iterhybrid_predictor_corrector_mavrin_n_e_ratios_z_eff.py',
-          _ALL_PROFILES,
-          _RTOL_STIFF,
-      ),
-      # Predictor-corrector solver with constant pressure pedestal model.
-      # Float32 QLKNN rounding differences reach 2e-4.
-      (
-          'test_iterhybrid_predictor_corrector_set_ptop_ttopratio_ntop',
-          'test_iterhybrid_predictor_corrector_set_ptop_ttopratio_ntop.py',
-          _ALL_PROFILES,
-          1e-3,
-      ),
-      # Predictor-corrector solver with cyclotron radiation heat sink
-      (
-          'test_iterhybrid_predictor_corrector_cyclotron',
-          'test_iterhybrid_predictor_corrector_cyclotron.py',
-          _ALL_PROFILES,
-          _RTOL_STIFF,
-      ),
-      # Predictor-corrector solver with neoclassical transport
-      (
-          'test_iterhybrid_predictor_corrector_neoclassical',
-          'test_iterhybrid_predictor_corrector_neoclassical.py',
-      ),
-      # Predictor-corrector solver with TGLFNNukaea transport
-      (
-          'test_iterhybrid_predictor_corrector_tglfnn_ukaea',
-          'test_iterhybrid_predictor_corrector_tglfnn_ukaea.py',
+          'test_iterhybrid_eqdsk_tglfnn_ukaea_rotation',
+          'test_iterhybrid_eqdsk_tglfnn_ukaea_rotation.py',
           _ALL_PROFILES,
           1e-5,
-      ),
-      # Predictor-corrector solver with rotation.
-      # Float32 QLKNN rounding across CPU types can flip the ITG threshold and
-      # change the adaptive chi step count, so compare on the reference times.
-      dict(
-          testcase_name='test_iterhybrid_predictor_corrector_rotation',
-          config_name='test_iterhybrid_predictor_corrector_rotation.py',
-          rtol=0.15,
-          compare_on_time_grid=True,
-      ),
-      # L-mode iterhybrid variant with combined transport model and overwrites
-      (
-          'test_iterhybrid_predictor_corrector_Lmode_combined',
-          'test_iterhybrid_predictor_corrector_Lmode_combined.py',
-          _ALL_PROFILES,
-          _RTOL_STIFF,
-      ),
-      # Predictor-corrector solver with TGLFNNukaea transport and rotation
-      (
-          'test_iterhybrid_predictor_corrector_tglfnn_ukaea_rotation',
-          'test_iterhybrid_predictor_corrector_tglfnn_ukaea_rotation.py',
-          _ALL_PROFILES,
-          1e-5,
+          1e-3,
       ),
       # Newton-Raphson with TGLFNNukaea and off-axis heating (hollow T_e)
       (
@@ -294,13 +143,6 @@ class SimTest(sim_test_case.SimTestCase):
           'test_iterhybrid_rampup_sawtooth',
           'test_iterhybrid_rampup_sawtooth.py',
       ),
-      # Similar to test_iterhybrid_rampup with multi-slice IMAS geometry and
-      # prescribed psi from geometry (evolve_current=False,
-      # psi_source='geometry').
-      (
-          'test_iterhybrid_rampup_imas_psi_from_geometry',
-          'test_iterhybrid_rampup_imas_psi_from_geometry.py',
-      ),
       # Tests LH transition with ADAPTIVE_TRANSPORT
       # TODO(b/331171303): Reinstate when fixed.
       # (
@@ -313,40 +155,20 @@ class SimTest(sim_test_case.SimTestCase):
           'test_iterhybrid_lh_transition_internal_boundary_condition',
           'test_iterhybrid_lh_transition_internal_boundary_condition.py',
       ),
-      # Tests current diffusion with vloop BC.
-      # Initial I_p from parameters and psi from CHEASE, varying vloop BC.
-      (
-          'test_psichease_ip_parameters_vloop_varying',
-          'test_psichease_ip_parameters_vloop_varying.py',
-      ),
-      # Tests current diffusion with vloop BC.
-      # Initial I_p and psi from CHEASE.
-      (
-          'test_psichease_ip_chease_vloop',
-          'test_psichease_ip_chease_vloop.py',
-      ),
-      # Tests current diffusion with vloop BC.
-      # Initial I_p from parameters and psi from current_profile_nu formula.
-      (
-          'test_psichease_prescribed_jtot_vloop',
-          'test_psichease_prescribed_jtot_vloop.py',
-      ),
       (
           'test_implicit_short_optimizer',
           'test_implicit_short_optimizer.py',
       ),
-      # Tests full integration for ITER-hybrid-like config with IMAS geometry.
-      (
-          'test_iterhybrid_predictor_corrector_imas',
-          'test_iterhybrid_predictor_corrector_imas.py',
-          _ALL_PROFILES,
-          _RTOL_STIFF,
-      ),
-      # Tests full integration for ITER-hybrid-based config with IMAS geometry
-      # and profiles.
+      # Tests full integration for ITER-hybrid-based config with multi-slice
+      # IMAS geometry (trapped_fraction_source='file', evolve_current=False,
+      # I_p_source='geometry', psi_source='geometry'), IMAS profiles,
+      # n_e_ratios_Z_eff, and Mavrin impurity radiation. Includes
+      # j_parallel_bootstrap to verify trapped_fraction_source='file' with
+      # current evolution disabled.
       (
           'test_imas_profiles_and_geo',
           'test_imas_profiles_and_geo.py',
+          (*_ALL_PROFILES, output_keys.J_PARALLEL_BOOTSTRAP),
       ),
       # Tests STEP scenario with Bohm-GyroBohm transport
       (
@@ -542,7 +364,7 @@ class SimTest(sim_test_case.SimTestCase):
     expected since the boundary condition numerics are different, but should be
     close. This is a strong test that the VLoop BC is working as expected.
     """
-    test_config = 'test_timedependence'
+    test_config = 'test_circular_timedependence'
 
     # Run the first sim with fixed dt so both runs share the exact same time
     # grid (avoiding adaptive-dt drift when replaying v_loop_lcfs).

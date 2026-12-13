@@ -26,8 +26,9 @@ completed.
 More involved examples in ``torax/examples`` include non-rigorous mockups of the
 ITER hybrid scenario:
 
-* ``iterhybrid_predictor_corrector.py``: flat-top phase with the linear solver
-  using predictor-corrector iterations.
+* ``iterhybrid_extended_physics.py``: flat-top phase with the nonlinear
+  Newton-Raphson solver, ECRH/ECCD, radiation, neoclassical transport,
+  rotation, and edge coupling.
 
 * ``iterhybrid_rampup.py``: time-dependent rampup phase with the nonlinear
   Newton-Raphson solver.

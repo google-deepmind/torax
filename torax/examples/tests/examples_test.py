@@ -25,7 +25,7 @@ class ExamplesTest(parameterized.TestCase):
 
   @parameterized.parameters([
       'basic_config',
-      'iterhybrid_predictor_corrector',
+      'iterhybrid_extended_physics',
       'iterhybrid_rampup',
       'step_flattop_bgb',
   ])

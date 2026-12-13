@@ -12,10 +12,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Identical to iterhybrid_predictor_corrector but with small fixed timestep."""
+"""Identical to iterhybrid_base but with small fixed timestep."""
 import copy
 
-from torax.examples import iterhybrid_predictor_corrector
+from torax.tests.test_data import iterhybrid_base
 
-CONFIG = copy.deepcopy(iterhybrid_predictor_corrector.CONFIG)
+CONFIG = copy.deepcopy(iterhybrid_base.CONFIG)
 CONFIG['time_step_calculator'] = {'calculator_type': 'fixed', 'dt': 1e-3}

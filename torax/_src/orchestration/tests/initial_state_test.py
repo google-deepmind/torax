@@ -190,8 +190,7 @@ class InitialStateTest(sim_test_case.SimTestCase):
 
   @parameterized.parameters(
       'test_psi_heat_dens',
-      'test_psichease_prescribed_jtot',
-      'test_psichease_prescribed_johm',
+      'test_circular_combined_features',
       'test_iterhybrid_rampup',
   )
   def test_core_profile_final_step(self, test_config):

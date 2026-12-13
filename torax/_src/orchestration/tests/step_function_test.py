@@ -365,9 +365,7 @@ class StepFunctionTest(parameterized.TestCase):
 
   def test_fixed_time_step_exits_if_min_dt_reached(self):
     torax_config = config_loader.build_torax_config_from_file(
-        os.path.join(
-            paths.test_data_dir(), 'test_iterhybrid_predictor_corrector.py'
-        )
+        os.path.join(paths.test_data_dir(), 'iterhybrid_base.py')
     )
     torax_config.update_fields({
         'time_step_calculator.min_dt': 0.1,

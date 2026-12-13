@@ -14,11 +14,14 @@
 
 """Combined circular-geometry integration test covering orthogonal features.
 
-Exercises combined transport (prescribed inner patch + Bohm-GyroBohm + CGM with
-chi_D_ratio and time-dependent VR_D_ratio + prescribed pedestal transport +
-explicit smoothing_zones), prescribed time-varying generic_current and fast
-ions, relativistic bremsstrahlung with time-dependent Z_eff and Z_override, all
-particle sources, bootstrap_multiplier=0, and linear solver with D_pereverzev=0.
+Exercises combined transport (prescribed inner patch, Bohm-GyroBohm, CGM with
+chi_D_ratio and time-dependent VR_D_ratio, overwrite edge particle patch,
+prescribed pedestal transport, and explicit smoothing_zones), prescribed
+time-varying generic_current and fast ions, fusion and relativistic
+bremsstrahlung with time-dependent D/T isotopes, time-varying radial Z_eff,
+and Z_override, set_p_top_n_top pedestal, psi initialized from j_ohmic,
+sinusoidal v_loop BC, all particle sources, bootstrap_multiplier=0, and
+tolerance-based fixed-point linear solver with D_pereverzev=0.
 """
 
 import numpy as np
@@ -38,10 +41,21 @@ _GENERIC_CURRENT_PROFILES = np.array([
 ])
 _FAST_ION_N = 1e18 * (1.0 - _GAUSS_R**2)
 _FAST_ION_T = 50.0 * (1.0 - _GAUSS_R**2)
+_ZEFF_PARABOLIC_T0 = 1.2 + 6.4 * _GAUSS_R * (1.0 - _GAUSS_R)
+_ZEFF_PARABOLIC_T1 = 2.0 + 8.0 * _GAUSS_R * (1.0 - _GAUSS_R)
+_VLOOP_TIMES = np.linspace(0.0, 2.0, 100)
+_VLOOP_LCFS = 0.087 + 0.1 * np.sin(2 * np.pi * _VLOOP_TIMES)
 
 CONFIG = {
     'plasma_composition': {
-        'Z_eff': {0: {0: 3.0, 1: 3.0}, 1: {0: 5.0, 1: 5.0}},
+        'main_ion': {
+            'D': {0.0: 0.5, 1.0: 0.25, 2.0: 0.5},
+            'T': {0.0: 0.5, 1.0: 0.75, 2.0: 0.5},
+        },
+        'Z_eff': {
+            0.0: (_GAUSS_R, _ZEFF_PARABOLIC_T0),
+            1.0: (_GAUSS_R, _ZEFF_PARABOLIC_T1),
+        },
         'impurity': {
             'impurity_mode': 'fractions',
             'Z_override': {0: 10.0, 1: 30.0},
@@ -51,12 +65,15 @@ CONFIG = {
         'I_p': 15e6,
         'I_p_source': 'profile_conditions',
         'psi_source': 'j',
+        'initial_j_is_total_current': False,
+        'psi_bc_source': 'v_loop',
+        'v_loop_lcfs': (_VLOOP_TIMES, _VLOOP_LCFS),
         'n_e_bar': 0.8,
         'n_e_right_bc': 0.5,
         'n_e_right_bc_is_f_GW': True,
         'n_e_bar_is_f_GW': True,
         'normalize_n_e': True,
-        'current_profile_nu': 0,
+        'current_profile_nu': 2,
         'fast_ions': [{
             'source': 'nbi',
             'species': 'D',
@@ -117,14 +134,18 @@ CONFIG = {
         'bremsstrahlung': {
             'use_relativistic_correction': True,
         },
+        'fusion': {},
         'ohmic': {},
         'ei_exchange': {},
     },
     'pedestal': {
         'structure_model': {
-            'model_name': 'set_T_top_n_top',
+            'model_name': 'set_p_top_n_top',
+            'T_i_T_e_ratio': 1.0,
+            'p_top': 89300.0,
             'n_e_top': 0.8,
             'n_e_top_is_f_GW': True,
+            'rho_norm_top': 0.9,
         },
     },
     'transport': {
@@ -149,6 +170,16 @@ CONFIG = {
                 'chi_D_ratio': 8,
                 'VR_D_ratio': {0: -3.0, 1: 0.0},
             },
+            'edge_particle_patch': {
+                'model_name': 'prescribed',
+                'rho_min': 0.8,
+                'rho_max': 0.9,
+                'merge_mode': 'overwrite',
+                'D_e': 0.1,
+                'V_e': -0.05,
+                'disable_chi_i': True,
+                'disable_chi_e': True,
+            },
         },
         'pedestal_transport_models': {
             'prescribed': {
@@ -165,7 +196,10 @@ CONFIG = {
     },
     'solver': {
         'solver_type': 'linear',
-        'use_fixed_point': False,
+        'use_fixed_point': True,
+        'n_fixed_point_iterations': 20,
+        'fixed_point_rtol': 1e-4,
+        'fixed_point_termination_criterion': 'tolerance',
         'use_pereverzev': True,
         'D_pereverzev': 0.0,
     },

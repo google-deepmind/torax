@@ -12,20 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Like test_iterhybrid_predictor_corrector but with set_p_top_n_top."""
+"""Extended-physics ITER hybrid scenario with Newton-Raphson solver."""
 
-import copy
+from torax.examples import iterhybrid_extended_physics
 
-from torax.tests.test_data import test_iterhybrid_predictor_corrector
-
-CONFIG = copy.deepcopy(test_iterhybrid_predictor_corrector.CONFIG)
-
-CONFIG['pedestal'] = {
-    'structure_model': {
-        'model_name': 'set_p_top_n_top',
-        'T_i_T_e_ratio': 1.0,
-        'p_top': 89300.0,
-        'n_e_top': 0.62e20,
-        'rho_norm_top': 0.9,  # set ped top location in normalized radius
-    },
-}
+CONFIG = iterhybrid_extended_physics.CONFIG

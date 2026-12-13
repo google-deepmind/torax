@@ -1,4 +1,4 @@
-# Copyright 2024 DeepMind Technologies Limited
+# Copyright 2026 DeepMind Technologies Limited
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""ITER hybrid scenario based (roughly) on van Mulders NF 2021."""
+"""Base ITER-hybrid config shared by ITER-hybrid integration test variants."""
 
 CONFIG = {
     'plasma_composition': {
