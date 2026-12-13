@@ -12,13 +12,20 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Tests plasma current obtained from CHEASE geometry file.
+"""Tests plasma current obtained from CHEASE geometry file with varying v_loop.
 
 * I_p from CHEASE
 * implicit
 * psi (current diffusion) only
-* v_loop boundary condition
+* varying v_loop boundary condition
 """
+
+import numpy as np
+
+times = np.linspace(0, 3, 100)
+# 1 Hz frequency. Physical loop voltage; psi BC is accelerated by
+# current_diffusion_time_reduction_factor.
+v_loop = 0.087 + 0.1 * np.sin(2 * np.pi * times)
 
 CONFIG = {
     'profile_conditions': {
@@ -26,9 +33,7 @@ CONFIG = {
         'psi_source': 'geometry',
         'n_e_right_bc': 0.5e20,
         'psi_bc_source': 'v_loop',
-        # Physical loop voltage; psi BC is accelerated by
-        # current_diffusion_time_reduction_factor.
-        'v_loop_lcfs': 0.075,
+        'v_loop_lcfs': (times, v_loop),
         'n_e_bar_is_f_GW': True,
         'normalize_n_e': True,
         'n_e_bar': 0.85,
