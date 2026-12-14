@@ -15,10 +15,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 import dataclasses
 from typing import Literal
 
 from fusion_surrogates.tglfnn_ukaea import tglfnn_ukaea_model
+import immutabledict
 import jax
 import jax.numpy as jnp
 from torax._src import array_typing
@@ -30,12 +32,62 @@ from torax._src.transport_model import transport_coeffs
 from torax._src.transport_model import transport_state as transport_state_lib
 
 
+# Training input bounds (min, max) of the `multimachine` model, ordered to match
+# `TGLFNNukaeaModel.input_labels`. The model was trained on a Latin hypercube;
+# bounds are the `param_space` of its training config (`XNUE` there is log10):
+# https://github.com/ukaea/tglfnn-ukaea/blob/main/MultiMachineHyper_1Aug25/config.yaml
+MULTIMACHINE_INPUT_RANGES: Mapping[str, tuple[float, float]] = (
+    immutabledict.immutabledict({
+        "RLNS_1": (-2.0, 15.0),
+        "RLTS_1": (0.0, 25.0),
+        "RLTS_2": (0.0, 25.0),
+        "TAUS_2": (0.25, 2.5),
+        "RMIN_LOC": (0.1, 1.0),
+        "DRMAJDX_LOC": (-0.3, 0.0),
+        "Q_LOC": (0.66, 8.0),
+        "SHAT": (-1.0, 5.0),
+        "XNUE": (1e-5, 5.0),
+        "KAPPA_LOC": (1.0, 1.5),
+        "DELTA_LOC": (-0.2, 0.3),
+        "ZEFF": (1.0, 3.0),
+        "VEXB_SHEAR": (-0.2, 0.2),
+    })
+)
+
+
+# TODO(b/595204059): Share this with the QLKNN `clip_inputs` as a common util
+# that looks up bounds by input label.
+def clip_inputs(
+    inputs: jax.Array,
+    input_ranges: Mapping[str, tuple[float, float]],
+) -> jax.Array:
+  """Clips TGLFNN input features to the training bounds.
+
+  Args:
+    inputs: Unnormalized input tensor of shape `(..., n_inputs)`, ordered to
+      match `input_ranges`.
+    input_ranges: Ordered mapping from input feature name to `(min, max)`
+      training bounds.
+
+  Returns:
+    Clipped input tensor with the same shape as `inputs`.
+  """
+  min_vals = jnp.asarray(
+      [bounds[0] for bounds in input_ranges.values()], dtype=inputs.dtype
+  )
+  max_vals = jnp.asarray(
+      [bounds[1] for bounds in input_ranges.values()], dtype=inputs.dtype
+  )
+  return jnp.clip(inputs, min_vals, max_vals)
+
+
 # pylint: disable=invalid-name
 @jax.tree_util.register_dataclass
 @dataclasses.dataclass(frozen=True)
 class RuntimeParams(tglf_based_transport_model.RuntimeParams):
-  # Left blank for future extension: bool
-  pass
+  """Runtime parameters for TGLFNN-ukaea transport model."""
+
+  clip_inputs: bool = jax.tree.static()
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
@@ -141,6 +193,7 @@ class TGLFNNukaeaTransportModel(
       transport_coeffs.TransportCoeffs,
       transport_state_lib.ComponentTransportState,
   ]:
+    assert isinstance(transport, RuntimeParams)
     tglf_inputs = self._prepare_tglf_inputs(
         transport=transport,
         geo=geo,
@@ -148,6 +201,17 @@ class TGLFNNukaeaTransportModel(
         two_point_mask=two_point_mask,
     )
     tglfnn_inputs = self._prepare_tglfnn_inputs(tglf_inputs)
+    if transport.clip_inputs:
+      if self.machine != "multimachine":
+        raise ValueError(
+            'clip_inputs is only supported for machine="multimachine", got'
+            f" machine={self.machine!r}."
+        )
+      # TODO(b/512476967): Report which inputs were clipped in the outputs.
+      tglfnn_inputs = clip_inputs(
+          tglfnn_inputs,
+          MULTIMACHINE_INPUT_RANGES,
+      )
     predictions = self.model.predict(tglfnn_inputs)
 
     # TODO(b/323504363): expose variance outputs

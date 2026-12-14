@@ -179,6 +179,9 @@ class TGLFNNukaeaTransportModelConfig(
       (trained specifically on the design space of UKAEA's Spherical Tokamak for
       Energy Production). See the |tglfnn_ukaea| repository for details.
       Currently only `'multimachine'` is publicly available.
+    clip_inputs: Whether to clip inputs to the TGLFNN training set boundaries.
+      Only supported for `machine='multimachine'`, which was trained on a
+      hypercube with well-defined bounds.
   """
 
   model_name: Annotated[Literal['tglfnn_ukaea'], torax_pydantic.JAX_STATIC] = (
@@ -187,6 +190,16 @@ class TGLFNNukaeaTransportModelConfig(
   machine: Annotated[
       Literal['step', 'multimachine'], torax_pydantic.JAX_STATIC
   ] = 'multimachine'
+  clip_inputs: Annotated[bool, torax_pydantic.JAX_STATIC] = False
+
+  @pydantic.model_validator(mode='after')
+  def _validate_clip_inputs(self) -> Self:
+    if self.clip_inputs and self.machine != 'multimachine':
+      raise ValueError(
+          'clip_inputs is only supported for machine="multimachine", got'
+          f' machine={self.machine!r}.'
+      )
+    return self
 
   def build_transport_model(
       self,
@@ -200,6 +213,7 @@ class TGLFNNukaeaTransportModelConfig(
   ) -> tglfnn_ukaea_transport_model.RuntimeParams:
     base_params = super().build_runtime_params(t)
     return tglfnn_ukaea_transport_model.RuntimeParams(
+        clip_inputs=self.clip_inputs,
         **vars(base_params),
     )
 
