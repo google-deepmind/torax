@@ -247,7 +247,14 @@ class JitRunLoopTest(parameterized.TestCase):
     # during gradient passes. For now, disable the coarse-tolerance fallback so
     # that every step backtracks until it converges to full tolerance (required
     # for implicit differentiation).
-    torax_config.update_fields({'solver.residual_coarse_tol': 1e-5})
+    # Use a coarser radial grid to keep the full 0->80s rampup trajectory fast
+    # while exercising Newton-Raphson implicit differentiation with backtracking
+    # and QLKNN.
+    torax_config.update_fields({
+        'solver.residual_coarse_tol': 1e-5,
+        'solver.vmap_linesearch': False,
+        'geometry.n_rho': 15,
+    })
     step_fn = torax_experimental.make_step_fn(torax_config)
     runtime_params_provider = step_fn.runtime_params_provider
     assert runtime_params_provider.profile_conditions.I_p is not None
@@ -258,7 +265,6 @@ class JitRunLoopTest(parameterized.TestCase):
     mid_time = (start_time + end_time) / 2
     I_p_new_times = jnp.array([start_time, mid_time, end_time])
 
-    @jax.jit
     def fun(I_p_override_values: jax.Array):
       I_p_overrides = torax_experimental.TimeVaryingScalarUpdate(
           time=I_p_new_times,
@@ -273,7 +279,11 @@ class JitRunLoopTest(parameterized.TestCase):
           runtime_params_overrides=runtime_overrides,
       )
       error_states = states.solver_numeric_outputs.solver_error_state
-      return post_processed_outputs.Q_fusion[final_i], (error_states, final_i)
+      return post_processed_outputs.Q_fusion[final_i], (
+          error_states,
+          final_i,
+          states.t[final_i],
+      )
 
     original_values = runtime_params_provider.profile_conditions.I_p.value
     start_I_p = original_values[0]
@@ -281,24 +291,28 @@ class JitRunLoopTest(parameterized.TestCase):
     mid_I_p = (start_I_p + end_I_p) / 2
     I_p_new_values = jnp.array([start_I_p, mid_I_p, end_I_p])
 
-    grad_vjp, aux = jax.jit(jax.grad(fun, has_aux=True))(I_p_new_values)
+    value_and_grad_fn = jax.jit(jax.value_and_grad(fun, has_aux=True))
+    (_, aux), grad_vjp = value_and_grad_fn(I_p_new_values)
 
     # jax.test_util.check_grads could be used here, but its very slow.
     # Scale the step to the I_p magnitude (~1e7 A): an absolute step of O(1e-6)
     # A changes Q_fusion by ~1e-13 relative, which is dominated by roundoff.
+    # Reuse the compiled value_and_grad executable to avoid a second XLA
+    # compilation of `fun`.
     index = 1
     eps = 1e-6 * I_p_new_values[index]
     eps_vec = (
         jax.nn.one_hot(index, len(I_p_new_values), dtype=jnp.float64) * eps
     )
-    Q_plus, aux_plus = fun(I_p_new_values + eps_vec)
-    Q_minus, aux_minus = fun(I_p_new_values - eps_vec)
+    (Q_plus, aux_plus), _ = value_and_grad_fn(I_p_new_values + eps_vec)
+    (Q_minus, aux_minus), _ = value_and_grad_fn(I_p_new_values - eps_vec)
     grad_diff = (Q_plus - Q_minus) / (2 * eps)
 
     # Gradients through the Newton-Raphson solver use implicit differentiation
     # (jax.lax.custom_root), which is only valid at a converged root, so every
     # step must converge to full tolerance (solver_error_state == 0).
-    for error_states, final_i in (aux, aux_plus, aux_minus):
+    for error_states, final_i, final_t in (aux, aux_plus, aux_minus):
+      chex.assert_trees_all_close(final_t, end_time)
       chex.assert_trees_all_equal(
           error_states[: final_i + 1],
           jnp.zeros_like(error_states[: final_i + 1]),
