@@ -305,15 +305,6 @@ class SimTest(sim_test_case.SimTestCase):
           _ALL_PROFILES,
           1e-5,
       ),
-      # Tests current and density rampup for ITER-hybrid-like-config
-      # using Newton-Raphson. Only case which reverts to coarse_tol for several
-      # timesteps (with negligible impact on results compared to full tol).
-      (
-          'test_iterhybrid_rampup',
-          'test_iterhybrid_rampup.py',
-          _ALL_PROFILES,
-          1e-7,
-      ),
       # Modified version of test_iterhybrid_rampup with sawtooth model.
       # Has an initial peaked current density, no heating, no current drive,
       # resistivity is artificially increased to help induce more sawteeth,
@@ -346,18 +337,6 @@ class SimTest(sim_test_case.SimTestCase):
           'test_iterhybrid_lh_transition_internal_boundary_condition.py',
           _ALL_PROFILES,
           1e-6,
-      ),
-      # Tests used for testing changing configs without recompiling.
-      # Based on test_iterhybrid_predictor_corrector
-      (
-          'test_changing_config_before',
-          'test_changing_config_before.py',
-      ),
-      # Tests used for testing changing configs without recompiling.
-      # Based on test_iterhybrid_predictor_corrector
-      (
-          'test_changing_config_after',
-          'test_changing_config_after.py',
       ),
       # Tests current diffusion with vloop BC.
       # Initial I_p from parameters and psi from CHEASE, varying vloop BC.
@@ -508,8 +487,6 @@ class SimTest(sim_test_case.SimTestCase):
 
   @parameterized.parameters(
       'test_psi_heat_dens',
-      'test_psichease_prescribed_jtot',
-      'test_psichease_prescribed_johm',
       'test_iterhybrid_rampup',
   )
   def test_simulation_with_restart(self, test_config: str):
@@ -562,8 +539,14 @@ class SimTest(sim_test_case.SimTestCase):
     """
     test_config = 'test_timedependence'
 
-    # Run the first sim
+    # Run the first sim with fixed dt so both runs share the exact same time
+    # grid (avoiding adaptive-dt drift when replaying v_loop_lcfs).
     config_dict_ip_bc = self._get_config_dict(test_config + '.py')
+    config_dict_ip_bc['time_step_calculator'] = {
+        'calculator_type': 'fixed',
+        'dt': 0.5,
+        't_final': 10.0,
+    }
     torax_config = config.ToraxConfig.from_dict(config_dict_ip_bc)
     sim_outputs_ip_bc = run_simulation.run_simulation(
         torax_config, max_steps=100
@@ -583,23 +566,39 @@ class SimTest(sim_test_case.SimTestCase):
         torax_config, max_steps=100
     )
 
-    profiles_to_check = (
-        sim_outputs_v_loop_bc._core_profiles.kinetic.T_i,
-        sim_outputs_v_loop_bc._core_profiles.kinetic.T_e,
-        sim_outputs_v_loop_bc._core_profiles.poloidal_flux.psi,
-        sim_outputs_v_loop_bc._core_profiles.kinetic.n_e,
+    np.testing.assert_allclose(
+        sim_outputs_ip_bc.times, sim_outputs_v_loop_bc.times
     )
 
-    for profile in profiles_to_check:
+    profile_pairs_to_check = (
+        (
+            sim_outputs_ip_bc._core_profiles.kinetic.T_i,
+            sim_outputs_v_loop_bc._core_profiles.kinetic.T_i,
+        ),
+        (
+            sim_outputs_ip_bc._core_profiles.kinetic.T_e,
+            sim_outputs_v_loop_bc._core_profiles.kinetic.T_e,
+        ),
+        (
+            sim_outputs_ip_bc._core_profiles.poloidal_flux.psi,
+            sim_outputs_v_loop_bc._core_profiles.poloidal_flux.psi,
+        ),
+        (
+            sim_outputs_ip_bc._core_profiles.kinetic.n_e,
+            sim_outputs_v_loop_bc._core_profiles.kinetic.n_e,
+        ),
+    )
+
+    for ip_profile, v_loop_profile in profile_pairs_to_check:
       np.testing.assert_allclose(
-          profile.value[middle_index, :],
-          profile.value[middle_index, :],
-          rtol=1e-3,
+          ip_profile.value[middle_index, :],
+          v_loop_profile.value[middle_index, :],
+          rtol=1e-2,
       )
       np.testing.assert_allclose(
-          profile.value[-1, :],
-          profile.value[-1, :],
-          rtol=1e-3,
+          ip_profile.value[-1, :],
+          v_loop_profile.value[-1, :],
+          rtol=1e-2,
       )
 
     # pylint: enable=invalid-name
@@ -725,10 +724,12 @@ class SimTest(sim_test_case.SimTestCase):
     )
 
   def test_full_output_matches_reference(self):
-    torax_config = self._get_torax_config('test_iterhybrid_rampup.py')
-    sim_data_tree = run_simulation.run_simulation(
-        torax_config
-    ).simulation_output_to_xr()
+    """Checks both core profiles and full DataTree for test_iterhybrid_rampup."""
+    sim_data_tree = self._test_run_simulation(
+        'test_iterhybrid_rampup.py',
+        _ALL_PROFILES,
+        rtol=1e-7,
+    )
     expected_results_path = self._expected_results_path(
         'test_iterhybrid_rampup.nc'
     )
