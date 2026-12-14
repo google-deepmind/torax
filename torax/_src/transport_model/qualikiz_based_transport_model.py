@@ -23,7 +23,6 @@ from jax import numpy as jnp
 import pydantic
 from torax._src import array_typing
 from torax._src import constants as constants_module
-from torax._src import jax_utils
 from torax._src.core_profiles import core_profiles as core_profiles_lib
 from torax._src.fvm import cell_variable
 from torax._src.geometry import geometry
@@ -621,6 +620,7 @@ class QualikizBasedTransportModel(component.ComponentTransportModel):
           poloidal_velocity=core_profiles.poloidal_velocity,
           pressure_total_i=core_profiles.pressure_total_i,
           geo=geo,
+          two_point_mask=two_point_mask,
       )
       v_ExB = rotation_output.v_ExB
       v_ExB_poloidal_and_pressure = rotation_output.v_ExB_poloidal_and_pressure
@@ -638,21 +638,12 @@ class QualikizBasedTransportModel(component.ComponentTransportModel):
       value_face = jnp.concatenate(
           [value_face_off_axis[:1], value_face_off_axis]
       )
-      cv = cell_variable.CellVariable(
-          value=geometry.face_to_cell(value_face),
-          face_centers=geo.rho_face_norm,
-          right_face_constraint=value_face[-1],
-          right_face_grad_constraint=None,
-          left_face_constraint=None,
-          left_face_grad_constraint=jnp.array(0.0, dtype=jax_utils.get_dtype()),
-      )
       gamma_E_SI = (
           rmid_face
           / q
-          * cv.face_grad(
-              x=rmid,
-              x_left=rmid_face[0],
-              x_right=rmid_face[-1],
+          * rotation.calculate_face_gradient(
+              value_face,
+              rmid_face,
               two_point_mask=two_point_mask,
           )
       )
