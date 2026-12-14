@@ -66,40 +66,24 @@ class SimTest(sim_test_case.SimTestCase):
           'test_implicit',
           'test_implicit.py',
       ),
-      # Tests BgB model heat transport only
+      # Circular-geometry combo: BgB + CGM + prescribed pedestal transport +
+      # smoothing_zones, prescribed generic_current and fast ions, relativistic
+      # bremsstrahlung with time-dependent Z_eff/Z_override, particle sources,
+      # and linear solver with D_pereverzev=0.
       (
-          'test_bohmgyrobohm_all',
-          'test_bohmgyrobohm_all.py',
-      ),
-      # Tests combined transport model
-      (
-          'test_combined_transport',
-          'test_combined_transport.py',
-      ),
-      # Tests fixed_dt timestep
-      (
-          'test_fixed_dt',
-          'test_fixed_dt.py',
-      ),
-      # Tests combined current diffusion + heat transport with QLKNN
-      (
-          'test_psi_and_heat',
-          'test_psi_and_heat.py',
+          'test_circular_physics_combo',
+          'test_circular_physics_combo.py',
+          (
+              *_ALL_PROFILES,
+              output_keys.n_fast_ion_key('nbi_D'),
+              output_keys.T_fast_ion_key('nbi_D'),
+              output_keys.PRESSURE_FAST_I,
+          ),
       ),
       # Tests heat+current-diffusion+particle transport with constant transport
       (
           'test_psi_heat_dens',
           'test_psi_heat_dens.py',
-      ),
-      # Tests all particle sources including particle source, with CGM transport
-      (
-          'test_particle_sources_cgm',
-          'test_particle_sources_cgm.py',
-      ),
-      # Tests specifying a prescribed time-varying arbitrary current profile
-      (
-          'test_prescribed_generic_current_source',
-          'test_prescribed_generic_current_source.py',
       ),
       # Tests fusion power. QLKNN transport, heat+particle+psi transport.
       (
@@ -110,12 +94,6 @@ class SimTest(sim_test_case.SimTestCase):
       (
           'test_chease',
           'test_chease.py',
-      ),
-      # Tests Bremsstrahlung heat sink with time dependent Zimp and Z_eff.
-      # CHEASE
-      (
-          'test_bremsstrahlung_time_dependent_Zimp',
-          'test_bremsstrahlung_time_dependent_Zimp.py',
       ),
       # Tests CHEASE geometry with psi initialized from prescribed jtot.
       (
@@ -137,17 +115,6 @@ class SimTest(sim_test_case.SimTestCase):
       (
           'test_prescribed_timedependent_ne',
           'test_prescribed_timedependent_ne.py',
-      ),
-      # Tests particle transport with QLKNN. De scaled from chie.
-      # CHEASE geometry
-      (
-          'test_ne_qlknn_defromchie',
-          'test_ne_qlknn_defromchie.py',
-      ),
-      # Tests particle transport with QLKNN. Deff+Veff model. CHEASE geometry.
-      (
-          'test_ne_qlknn_deff_veff',
-          'test_ne_qlknn_deff_veff.py',
       ),
       # Tests full integration for ITER-baseline-like config. Linear solver.
       (

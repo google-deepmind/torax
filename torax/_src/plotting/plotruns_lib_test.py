@@ -51,7 +51,7 @@ _REPRESENTATIVE_DATA_FILES: Final[tuple[str, ...]] = (
     'test_iterhybrid_predictor_corrector_eqdsk.nc',
     'test_imas_profiles_and_geo.nc',
     'test_iterhybrid_predictor_corrector_rotation.nc',
-    'test_particle_sources_cgm.nc',
+    'test_circular_physics_combo.nc',
 )
 
 _MAX_PLOT_TIMESTEPS: Final[int] = 3
