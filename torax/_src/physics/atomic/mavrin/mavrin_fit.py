@@ -58,12 +58,13 @@ def _clip_and_lookup_coeffs(
     T_e_arr = T_e_arr.astype(jnp.result_type(float))
   T_e_min = _resolve_bound(min_temperatures, ion_symbol)
   T_e_max = _resolve_bound(max_temperatures, ion_symbol)
-  T_e_clipped = math_utils.smooth_clip_inner_c2(
+  T_e_clipped = math_utils.smooth_clip(
       T_e_arr,
       T_e_min,
       T_e_max,
       lower_margin=BOUND_SMOOTH_FRAC * T_e_min,
       upper_margin=BOUND_SMOOTH_FRAC * T_e_max,
+      method=math_utils.SmoothClipMethod.INNER_C2,
   )
   coeffs_in_range = math_utils.smooth_piecewise_lookup(
       T_e_clipped,

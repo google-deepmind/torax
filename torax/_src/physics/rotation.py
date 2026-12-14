@@ -53,6 +53,7 @@ def _calculate_radial_electric_field(
     B_pol_face: array_typing.FloatVector,
     B_tor_face: array_typing.FloatVector,
     geo: geometry.Geometry,
+    two_point_mask: array_typing.BoolVectorFace | None = None,
 ) -> tuple[
     array_typing.FloatVectorFace,
     array_typing.FloatVectorFace,
@@ -82,6 +83,9 @@ def _calculate_radial_electric_field(
     B_pol_face: Flux-surface-averaged poloidal magnetic field on the face grid.
     B_tor_face: Flux-surface-averaged toroidal magnetic field on the face grid.
     geo: Geometry object.
+    two_point_mask: Optional boolean face mask indicating where to use a 2-point
+      stencil for `dpi/dr` so steep IBC/pedestal gradients do not leak across
+      the boundary on non-uniform grids.
 
   Returns:
     Er: Radial electric field [V/m] on the face grid.
@@ -91,7 +95,10 @@ def _calculate_radial_electric_field(
   """
   # Calculate dpi/dr with respect to a midplane-averaged radial coordinate.
   dpi_dr = pressure_total_i.face_grad(
-      x=geo.r_mid, x_left=geo.r_mid_face[0], x_right=geo.r_mid_face[-1]
+      x=geo.r_mid,
+      x_left=geo.r_mid_face[0],
+      x_right=geo.r_mid_face[-1],
+      two_point_mask=two_point_mask,
   )
 
   # Calculate Er
@@ -132,6 +139,7 @@ def calculate_rotation(
     poloidal_velocity: cell_variable.CellVariable,
     pressure_total_i: cell_variable.CellVariable,
     geo: geometry.Geometry,
+    two_point_mask: array_typing.BoolVectorFace | None = None,
 ) -> ExBRotationOutput:
   """Calculates quantities related to the rotation of the plasma.
 
@@ -143,6 +151,9 @@ def calculate_rotation(
     poloidal_velocity: Poloidal velocity profile as a cell variable.
     pressure_total_i: Total ion pressure (thermal + fast) as a cell variable.
     geo: Geometry object.
+    two_point_mask: Optional boolean face mask indicating where to use a 2-point
+      stencil for `dpi/dr` so steep IBC/pedestal gradients do not leak across
+      the boundary on non-uniform grids.
 
   Returns:
     ExBRotationOutput with v_ExB, separated v_ExB components, and the radial
@@ -162,17 +173,16 @@ def calculate_rotation(
   B_total_squared_face = B_pol_squared_face + B_tor_face**2
   B_total_face = jnp.sqrt(B_total_squared_face)
 
-  Er, Er_poloidal_and_pressure, Er_toroidal = (
-      _calculate_radial_electric_field(
-          pressure_total_i=pressure_total_i,
-          toroidal_angular_velocity=toroidal_angular_velocity,
-          poloidal_velocity=poloidal_velocity,
-          n_i=n_i,
-          Z_i_face=Z_i_face,
-          B_pol_face=B_pol_face,
-          B_tor_face=B_tor_face,
-          geo=geo,
-      )
+  Er, Er_poloidal_and_pressure, Er_toroidal = _calculate_radial_electric_field(
+      pressure_total_i=pressure_total_i,
+      toroidal_angular_velocity=toroidal_angular_velocity,
+      poloidal_velocity=poloidal_velocity,
+      n_i=n_i,
+      Z_i_face=Z_i_face,
+      B_pol_face=B_pol_face,
+      B_tor_face=B_tor_face,
+      geo=geo,
+      two_point_mask=two_point_mask,
   )
 
   v_ExB = _calculate_v_ExB(Er, B_total_face)
@@ -187,3 +197,43 @@ def calculate_rotation(
       v_ExB_toroidal=v_ExB_toroidal,
       Er=Er,
   )
+
+
+@jax.jit
+def calculate_face_gradient(
+    value_face: array_typing.FloatVectorFace,
+    r_mid_face: array_typing.FloatVectorFace,
+    *,
+    two_point_mask: array_typing.BoolVectorFace | None = None,
+) -> array_typing.FloatVectorFace:
+  """Differentiates a face-grid quantity with respect to `r_mid_face`.
+
+  Provides radial derivatives of face-grid ExB profiles so steep IBC or
+  pedestal gradients do not leak into the core. Uses centered differences at
+  interior faces, one-sided backward differences where `two_point_mask` is True
+  and at the outer boundary, and zero on axis.
+
+  Args:
+    value_face: Face-grid profile to differentiate.
+    r_mid_face: Midplane-averaged minor radius on the face grid [m].
+    two_point_mask: Optional boolean face mask (True on faces immediately left
+      of IBC-constrained cells).
+
+  Returns:
+    Radial derivative `d(value_face) / d(r_mid_face)` on the face grid.
+  """
+  d_center = (value_face[2:] - value_face[:-2]) / (
+      r_mid_face[2:] - r_mid_face[:-2]
+  )
+  d_back = (value_face[1:] - value_face[:-1]) / (
+      r_mid_face[1:] - r_mid_face[:-1]
+  )
+  if two_point_mask is not None:
+    d_interior = jnp.where(two_point_mask[1:-1], d_back[:-1], d_center)
+  else:
+    d_interior = d_center
+  return jnp.concatenate([
+      jnp.zeros(1, dtype=value_face.dtype),
+      d_interior,
+      d_back[-1:],
+  ])
