@@ -36,6 +36,11 @@ class StepFunctionTest(parameterized.TestCase):
     torax_config = config_loader.build_torax_config_from_file(
         example_config_path
     )
+    if config_name_no_py == 'iterhybrid_predictor_corrector':
+      torax_config.update_fields({
+          'geometry.n_rho': 10,
+          'time_step_calculator.allow_backtracking': False,
+      })
     (
         sim_state,
         post_processed_outputs,

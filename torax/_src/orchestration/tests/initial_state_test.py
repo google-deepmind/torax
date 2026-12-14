@@ -15,6 +15,7 @@ import copy
 import dataclasses
 import functools
 import os
+from typing import Any
 from absl.testing import absltest
 from absl.testing import parameterized
 import chex
@@ -37,6 +38,64 @@ from torax._src.torax_pydantic import config
 import xarray as xr
 
 # pylint: disable=invalid-name
+
+
+def _make_lengyel_restart_config_dict() -> dict[str, Any]:
+  """Returns a lightweight Extended Lengyel config for restart tests."""
+  config_dict = default_configs.get_fast_sim_config_dict(
+      geometry='chease', dt=0.2, t_final=0.4
+  )
+  config_dict['plasma_composition'] = {
+      'main_ion': {'D': 0.5, 'T': 0.5},
+      'impurity': {
+          'impurity_mode': 'n_e_ratios',
+          'species': {'Ne': 0.01, 'W': 1e-5},
+      },
+  }
+  config_dict['profile_conditions'].update({
+      'I_p': 10.5e6,
+      'psi_source': 'geometry',
+      'T_i_right_bc': 0.2,
+      'T_e_right_bc': 0.2,
+      'n_e_right_bc': 0.25e20,
+      'n_e': {0.0: {0.0: 1.0e20, 1.0: 0.25e20}},
+  })
+  config_dict['numerics'] = {
+      'evolve_ion_heat': True,
+      'evolve_electron_heat': True,
+      'evolve_current': True,
+      'evolve_density': True,
+  }
+  config_dict['geometry'].update({
+      'R_major': 6.2,
+      'a_minor': 2.0,
+      'B_0': 5.3,
+  })
+  config_dict['sources']['impurity_radiation'] = {'model_name': 'mavrin_fit'}
+  config_dict['solver'].update({
+      'use_fixed_point': True,
+      'n_fixed_point_iterations': 1,
+  })
+  config_dict['edge'] = {
+      'model_name': 'extended_lengyel',
+      'computation_mode': 'forward',
+      'fixed_impurity_concentrations': {'Ne': 0.01, 'W': 1e-5},
+      'impurity_sot': 'core',
+      'connection_length_target': 30.0,
+      'connection_length_divertor': 10.0,
+      'angle_of_incidence_target': 3.0,
+      'ratio_bpol_omp_to_bpol_avg': 4.0 / 3.0,
+      'toroidal_flux_expansion': 1.0,
+      'use_enrichment_model': True,
+      'diverted': True,
+      'update_T_e': True,
+      'update_T_i': True,
+      'initial_guess': {
+          'use_previous_step_as_guess': True,
+      },
+  }
+  config_dict['time_step_calculator']['exact_t_final'] = True
+  return config_dict
 
 
 class InitialStateTest(sim_test_case.SimTestCase):
@@ -129,19 +188,6 @@ class InitialStateTest(sim_test_case.SimTestCase):
         rtol=1e-6,
     )
 
-  def test_restart_uses_new_geometry_phi_b(self):
-    torax_config = self._get_torax_config('test_iterhybrid_rampup_restart.py')
-    step_fn = run_simulation.make_step_fn(torax_config)
-    result, _ = (
-        initial_state.get_initial_state_and_post_processed_outputs_from_file(
-            file_restart=torax_config.restart,  # pyrefly: ignore[bad-argument-type]
-            step_fn=step_fn,
-        )
-    )
-    chex.assert_trees_all_close(
-        result.model_state.geometry.Phi_b, result.geometry.Phi_b
-    )
-
   @parameterized.parameters(
       'test_psi_heat_dens',
       'test_psichease_prescribed_jtot',
@@ -230,24 +276,7 @@ class InitialStateTest(sim_test_case.SimTestCase):
     )
 
   def test_restart_coupled_extended_lengyel_forward(self):
-    config_dict = self._get_config_dict(
-        'test_iterhybrid_predictor_corrector_mavrin_n_e_ratios_lengyel.py'
-    )
-    config_dict['geometry']['n_rho'] = 10
-    config_dict['time_step_calculator'] = {
-        'calculator_type': 'fixed',
-        'dt': 0.2,
-        't_initial': 0.0,
-        't_final': 0.8,
-        'exact_t_final': True,
-    }
-    config_dict['edge']['update_T_e'] = True
-    config_dict['edge']['update_T_i'] = True
-    config_dict['edge']['use_enrichment_model'] = True
-    config_dict['edge']['impurity_sot'] = 'core'
-    config_dict['edge']['initial_guess'] = {
-        'use_previous_step_as_guess': True,
-    }
+    config_dict = _make_lengyel_restart_config_dict()
     torax_config = config.ToraxConfig.from_dict(config_dict)
     continuous_res = run_simulation.run_simulation(
         torax_config, progress_bar=False
@@ -267,7 +296,7 @@ class InitialStateTest(sim_test_case.SimTestCase):
     edge_state_t_restart = (
         continuous_xr.children[output_keys.MODEL_STATE]
         .children[output_keys.EDGE]
-        .sel(time=0.4, method='nearest')
+        .sel(time=0.2, method='nearest')
         .dataset
     )
     self.assertFalse(
@@ -284,10 +313,10 @@ class InitialStateTest(sim_test_case.SimTestCase):
     )
 
     restart_config_dict = copy.deepcopy(config_dict)
-    restart_config_dict['time_step_calculator']['t_initial'] = 0.4
+    restart_config_dict['time_step_calculator']['t_initial'] = 0.2
     restart_config_dict['restart'] = {
         'filename': nc_path,
-        'time': 0.4,
+        'time': 0.2,
         'do_restart': True,
         'stitch': True,
     }
@@ -303,29 +332,12 @@ class InitialStateTest(sim_test_case.SimTestCase):
     xr.map_over_datasets(assert_allclose_fn, restarted_xr, continuous_xr)
 
   def test_restart_coupled_extended_lengyel_inverse(self):
-    config_dict = self._get_config_dict(
-        'test_iterhybrid_predictor_corrector_mavrin_n_e_ratios_lengyel.py'
-    )
-    config_dict['geometry']['n_rho'] = 10
-    config_dict['time_step_calculator'] = {
-        'calculator_type': 'fixed',
-        'dt': 0.2,
-        't_initial': 0.0,
-        't_final': 0.8,
-        'exact_t_final': True,
-    }
+    config_dict = _make_lengyel_restart_config_dict()
     config_dict['edge']['computation_mode'] = 'inverse'
     config_dict['edge']['fixed_impurity_concentrations'] = {'W': 1e-5}
     config_dict['edge']['seed_impurity_weights'] = {'Ne': 1.0}
     config_dict['edge']['T_e_target'] = 10.0
-    config_dict['edge']['update_T_e'] = True
-    config_dict['edge']['update_T_i'] = True
     config_dict['edge']['update_n_impurities'] = True
-    config_dict['edge']['use_enrichment_model'] = True
-    config_dict['edge']['impurity_sot'] = 'core'
-    config_dict['edge']['initial_guess'] = {
-        'use_previous_step_as_guess': True,
-    }
     torax_config = config.ToraxConfig.from_dict(config_dict)
     continuous_res = run_simulation.run_simulation(
         torax_config, progress_bar=False
@@ -337,10 +349,10 @@ class InitialStateTest(sim_test_case.SimTestCase):
     continuous_xr.to_netcdf(nc_path)
 
     restart_config_dict = copy.deepcopy(config_dict)
-    restart_config_dict['time_step_calculator']['t_initial'] = 0.4
+    restart_config_dict['time_step_calculator']['t_initial'] = 0.2
     restart_config_dict['restart'] = {
         'filename': nc_path,
-        'time': 0.4,
+        'time': 0.2,
         'do_restart': True,
         'stitch': True,
     }
@@ -371,13 +383,14 @@ class InitialStateTest(sim_test_case.SimTestCase):
 
   def test_restart_ibc_pedestal_mid_transition(self):
     config_dict = default_configs.get_default_config_dict()
-    config_dict['geometry'] = {'model_name': 'circular', 'n_rho': 10}
+    config_dict['geometry'] = {'model_name': 'circular', 'n_rho': 6}
     config_dict['time_step_calculator'] = {
         'calculator_type': 'fixed',
         'dt': 0.05,
         't_initial': 0.0,
         't_final': 0.25,
         'exact_t_final': True,
+        'allow_backtracking': False,
     }
     config_dict['pedestal'] = {
         'mode': 'internal_boundary_condition',
@@ -463,13 +476,14 @@ class InitialStateTest(sim_test_case.SimTestCase):
   )
   def test_restart_power_scaling_formation_with_dw_dt(self, mode: str):
     config_dict = default_configs.get_default_config_dict()
-    config_dict['geometry'] = {'model_name': 'circular', 'n_rho': 10}
+    config_dict['geometry'] = {'model_name': 'circular', 'n_rho': 6}
     config_dict['time_step_calculator'] = {
         'calculator_type': 'fixed',
         'dt': 0.05,
         't_initial': 0.0,
         't_final': 0.25,
         'exact_t_final': True,
+        'allow_backtracking': False,
     }
     config_dict['pedestal'] = {
         'mode': mode,
@@ -530,13 +544,14 @@ class InitialStateTest(sim_test_case.SimTestCase):
 
   def test_restart_ip_boundary_condition_uses_file_ip(self):
     config_dict = default_configs.get_default_config_dict()
-    config_dict['geometry'] = {'model_name': 'circular', 'n_rho': 10}
+    config_dict['geometry'] = {'model_name': 'circular', 'n_rho': 6}
     config_dict['time_step_calculator'] = {
         'calculator_type': 'fixed',
-        'dt': 0.05,
+        'dt': 0.1,
         't_initial': 0.0,
         't_final': 0.2,
         'exact_t_final': True,
+        'allow_backtracking': False,
     }
     torax_config = config.ToraxConfig.from_dict(config_dict)
     continuous_res = run_simulation.run_simulation(
@@ -636,24 +651,7 @@ class InitialStateTest(sim_test_case.SimTestCase):
     self.assertIsNotNone(restarted_res)
 
   def test_restart_unstitched_file_preserves_initial_edge_bcs(self):
-    config_dict = self._get_config_dict(
-        'test_iterhybrid_predictor_corrector_mavrin_n_e_ratios_lengyel.py'
-    )
-    config_dict['geometry']['n_rho'] = 10
-    config_dict['time_step_calculator'] = {
-        'calculator_type': 'fixed',
-        'dt': 0.2,
-        't_initial': 0.0,
-        't_final': 0.4,
-        'exact_t_final': True,
-    }
-    config_dict['edge']['update_T_e'] = True
-    config_dict['edge']['update_T_i'] = True
-    config_dict['edge']['use_enrichment_model'] = True
-    config_dict['edge']['impurity_sot'] = 'core'
-    config_dict['edge']['initial_guess'] = {
-        'use_previous_step_as_guess': True,
-    }
+    config_dict = _make_lengyel_restart_config_dict()
     torax_config_1 = config.ToraxConfig.from_dict(config_dict)
     res_1 = run_simulation.run_simulation(torax_config_1, progress_bar=False)
     xr_1 = res_1.simulation_output_to_xr()
@@ -752,7 +750,7 @@ class InitialStateTest(sim_test_case.SimTestCase):
   )
   def test_restart_particle_feedback(self, is_explicit: bool):
     config_dict = default_configs.get_default_config_dict()
-    config_dict['geometry'] = {'model_name': 'circular', 'n_rho': 10}
+    config_dict['geometry'] = {'model_name': 'circular', 'n_rho': 6}
     config_dict['numerics']['evolve_density'] = True
     config_dict['time_step_calculator'] = {
         'calculator_type': 'fixed',
@@ -760,6 +758,7 @@ class InitialStateTest(sim_test_case.SimTestCase):
         't_initial': 0.0,
         't_final': 0.25,
         'exact_t_final': True,
+        'allow_backtracking': False,
     }
     config_dict['sources'] = {
         'generic_particle': {

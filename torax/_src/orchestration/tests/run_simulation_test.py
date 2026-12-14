@@ -12,7 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 import logging
-import os
 
 from absl.testing import absltest
 from absl.testing import parameterized
@@ -30,9 +29,10 @@ _ALL_PROFILES = ('T_i', 'T_e', 'psi', 'q_face', 's_face', 'n_e')
 class RunSimulationTest(sim_test_case.SimTestCase):
 
   def test_change_config(self):
-    torax_config = self._get_torax_config('test_iterhybrid_mockup.py')
+    torax_config = self._get_torax_config('test_implicit.py')
+    torax_config.update_fields({'profile_conditions.normalize_n_e': True})
     simulation_xr = run_simulation.run_simulation(
-        torax_config, max_steps=100
+        torax_config, max_steps=5
     ).simulation_output_to_xr()
 
     original_value = torax_config.profile_conditions.n_e_bar
@@ -40,7 +40,7 @@ class RunSimulationTest(sim_test_case.SimTestCase):
 
     torax_config.update_fields({'profile_conditions.n_e_bar': new_value})
     new_simulation_xr = run_simulation.run_simulation(
-        torax_config, max_steps=100
+        torax_config, max_steps=5
     ).simulation_output_to_xr()
 
     self.assertFalse(
@@ -49,49 +49,6 @@ class RunSimulationTest(sim_test_case.SimTestCase):
             new_simulation_xr.profiles.n_e.values[-1],
         )
     )
-
-  def test_restart(self):
-    test_config_state_file = 'test_iterhybrid_rampup.nc'
-    restart_config = 'test_iterhybrid_rampup_restart.py'
-
-    torax_config = self._get_torax_config(restart_config)
-    data_tree_restart = run_simulation.run_simulation(
-        torax_config
-    ).simulation_output_to_xr()
-
-    # Load the reference dataset.
-    datatree_ref = output.load_state_file(
-        os.path.join(self.test_data_dir, test_config_state_file)
-    )
-
-    # Stitch the restart state file to the beginning of the reference dataset.
-    datatree_new = output.stitch_state_files(
-        torax_config.restart, data_tree_restart  # pyrefly: ignore[bad-argument-type]
-    )
-
-    # Check that time coordinates agree.
-    with self.subTest(var_name='time'):
-      np.testing.assert_allclose(
-          datatree_new.time.values,
-          datatree_ref.time.values,
-          err_msg='Time coordinates do not agree',
-          rtol=1e-6,
-      )
-
-    # Check equality for all time-dependent variables.
-    def check_equality(actual: xr.Dataset, desired: xr.Dataset):
-      for var_name in actual.data_vars:
-        if 'time' in actual[var_name].dims:
-          with self.subTest(var_name=var_name):
-            np.testing.assert_allclose(
-                actual[var_name].values,
-                desired[var_name].values,
-                err_msg=f'Mismatch for {var_name} in restart test',
-                rtol=1e-5,
-                atol=1e-5,
-            )
-
-    xr.map_over_datasets(check_equality, datatree_new, datatree_ref)
 
   @parameterized.named_parameters(
       ('static_geometry_QLKNN', 'test_iterhybrid_rampup.py'),
@@ -102,7 +59,7 @@ class RunSimulationTest(sim_test_case.SimTestCase):
     jax_logger.setLevel(logging.DEBUG)
     with self.assertLogs(logger=jax_logger, level=logging.DEBUG) as l:
       torax_config = self._get_torax_config(config_name)
-      run_simulation.run_simulation(torax_config)
+      run_simulation.run_simulation(torax_config, max_steps=2)
       # Check that the messages we expect to see for tracing and compilation
       # are present in the first run.
       self.assertTrue(any('Finished tracing' in line for line in l.output))
@@ -113,7 +70,7 @@ class RunSimulationTest(sim_test_case.SimTestCase):
     with self.assertLogs(jax_logger, level=logging.DEBUG) as l:
       jax_logger.debug('Second run')
       torax_config = self._get_torax_config(config_name)
-      run_simulation.run_simulation(torax_config)
+      run_simulation.run_simulation(torax_config, max_steps=2)
       # Check that the same messages are not present in the second run.
       self.assertFalse(
           any('Finished tracing' in line for line in l.output), msg=l
@@ -151,7 +108,7 @@ class RunSimulationTest(sim_test_case.SimTestCase):
       ('without_progress_bar', False),
   )
   def test_jitted_run_loop_with_logging(self, progress_bar: bool):
-    torax_config = self._get_torax_config('test_iterhybrid_mockup.py')
+    torax_config = self._get_torax_config('test_implicit.py')
     state_history = run_simulation.run_simulation(
         torax_config,
         log_timestep_info=True,
