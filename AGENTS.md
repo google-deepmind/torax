@@ -74,6 +74,14 @@ TORAX project.
     encouraged whenever the intent or physics meaning is not immediately
     obvious from the name and signature.
 
+*   **Prose Clarity (Docs, Docstrings & Comments):** Write `docs/*.rst` pages,
+    docstrings, non-trivial inline comments, and PR descriptions in plain,
+    direct prose. Stick to one main idea per sentence (~15–25 words), use active
+    voice, and avoid semicolons, stacked parentheticals, trailing `-ing` filler
+    clauses, or puffery. Document only the current code (no inline changelogs or
+    references to prior behavior), and keep core behavior clear without burying
+    it in implementation minutiae.
+
 *   **License Preamble:** Every source file must include the Apache 2.0
     license preamble. Always add it to newly created files with the copyright
     year set to the current year. Never remove the preamble from any file,
