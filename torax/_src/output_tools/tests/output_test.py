@@ -26,7 +26,6 @@ from jax import tree_util
 import numpy as np
 from torax._src import model_state as model_state_lib
 from torax._src.config import build_runtime_params
-from torax._src.config import config_loader
 from torax._src.edge import base as edge_base
 from torax._src.edge.extended_lengyel import extended_lengyel_standalone
 from torax._src.fvm import cell_variable
@@ -44,8 +43,8 @@ from torax._src.output_tools import post_processing
 from torax._src.solver import solver_numeric_outputs
 from torax._src.sources import core_sources as core_sources_lib
 from torax._src.test_utils import core_profile_helpers
+from torax._src.test_utils import default_configs
 from torax._src.test_utils import default_sources
-from torax._src.test_utils import paths
 from torax._src.torax_pydantic import config
 from torax._src.torax_pydantic import file_restart as file_restart_config
 from torax._src.transport_model import transport_coeffs
@@ -64,9 +63,10 @@ def _stack_pytrees(*trees):
 
 class StateHistoryTest(parameterized.TestCase):
 
-  def setUp(self):
-    super().setUp()
-    self.torax_config = config.ToraxConfig.from_dict({
+  @classmethod
+  def setUpClass(cls):
+    super().setUpClass()
+    cls.torax_config = config.ToraxConfig.from_dict({
         'profile_conditions': {
             'I_p': 15e6,
             'I_p_source': 'profile_conditions',
@@ -95,18 +95,18 @@ class StateHistoryTest(parameterized.TestCase):
         },
         'pedestal': {},
     })
-    models = self.torax_config.build_models()
+    models = cls.torax_config.build_models()
     # Make some dummy source profiles that could have come from these sources.
-    self.geo = self.torax_config.geometry.build_runtime_params(t=0.0).geometry
-    ones = jnp.ones_like(self.geo.rho)
+    cls.geo = cls.torax_config.geometry.build_runtime_params(t=0.0).geometry
+    ones = jnp.ones_like(cls.geo.rho)
     runtime_params = build_runtime_params.RuntimeParamsProvider.from_config(
-        self.torax_config
+        cls.torax_config
     )(t=0.0)
-    self.source_profiles = core_sources_lib.CoreSources(
+    cls.source_profiles = core_sources_lib.CoreSources(
         bootstrap_current=bootstrap_current_base.BootstrapCurrent.zeros(
-            self.geo
+            cls.geo
         ),
-        qei=core_sources_lib.QeiInfo.zeros(self.geo),
+        qei=core_sources_lib.QeiInfo.zeros(cls.geo),
         sources={
             'fusion': core_sources_lib.SourceOutput(
                 power_density_i=ones,
@@ -128,37 +128,37 @@ class StateHistoryTest(parameterized.TestCase):
         },
     )
     source_states = models.source_models.initial_state(runtime_params)
-    self.core_profiles, _, _ = core_profile_helpers.make_initial_inputs(
-        self.torax_config
+    cls.core_profiles, _, _ = core_profile_helpers.make_initial_inputs(
+        cls.torax_config
     )
-    self.core_transport = transport_coeffs.CoreTransport(
-        total=transport_coeffs.TransportCoeffs.zeros(self.geo),
+    cls.core_transport = transport_coeffs.CoreTransport(
+        total=transport_coeffs.TransportCoeffs.zeros(cls.geo),
         turbulent=transport_coeffs.TurbulentTransport(
-            core=transport_coeffs.TransportCoeffs.zeros(self.geo),
-            pedestal=transport_coeffs.TransportCoeffs.zeros(self.geo),
+            core=transport_coeffs.TransportCoeffs.zeros(cls.geo),
+            pedestal=transport_coeffs.TransportCoeffs.zeros(cls.geo),
             core_components={
-                'prescribed': transport_coeffs.TransportCoeffs.zeros(self.geo)
+                'prescribed': transport_coeffs.TransportCoeffs.zeros(cls.geo)
             },
             pedestal_components={
-                'prescribed': transport_coeffs.TransportCoeffs.zeros(self.geo)
+                'prescribed': transport_coeffs.TransportCoeffs.zeros(cls.geo)
             },
         ),
-        neoclassical=transport_coeffs.NeoclassicalTransport.zeros(self.geo),
+        neoclassical=transport_coeffs.NeoclassicalTransport.zeros(cls.geo),
     )
-    self.source_models = models.source_models
+    cls.source_models = models.source_models
     pedestal_output, pedestal_state = models.pedestal_model.initialize(
         runtime_params=runtime_params,
-        geo=self.geo,
-        core_profiles=self.core_profiles,
-        source_profiles=self.source_profiles,
+        geo=cls.geo,
+        core_profiles=cls.core_profiles,
+        source_profiles=cls.source_profiles,
     )
     # Setup a state history object.
     t = jnp.array(0.0)
     dt = jnp.array(0.1)
-    self.sim_state = sim_state.SimState(
-        core_profiles=self.core_profiles,
-        core_transport=self.core_transport,
-        core_sources=self.source_profiles,
+    cls.sim_state = sim_state.SimState(
+        core_profiles=cls.core_profiles,
+        core_transport=cls.core_transport,
+        core_sources=cls.source_profiles,
         t=t,
         dt=dt,
         solver_numeric_outputs=solver_numeric_outputs.SolverNumericOutputs(
@@ -167,31 +167,36 @@ class StateHistoryTest(parameterized.TestCase):
             inner_solver_iterations=1,
             sawtooth_crash=False,
         ),
-        geometry=self.geo,
+        geometry=cls.geo,
         edge_outputs=None,
         time_step_calculator_state=(
             models.time_step_calculator.initial_state(runtime_params)
         ),
         pedestal_output=pedestal_output,
         model_state=model_state_lib.ModelState(
-            geometry=geometry_state.GeometryState.from_geometry(self.geo),
+            geometry=geometry_state.GeometryState.from_geometry(cls.geo),
             pedestal=pedestal_state,
             transport=models.transport_model.initial_state(runtime_params),
             sources=source_states,
         ),
     )
-    sim_error = sim_error_lib.SimError.NO_ERROR
     previous_post_processed_outputs = (
-        post_processing.PostProcessedOutputs.zeros(self.geo)
+        post_processing.PostProcessedOutputs.zeros(cls.geo)
     )
-    self._output_state = post_processing.make_post_processed_outputs(
-        self.sim_state, runtime_params, previous_post_processed_outputs
+    cls._output_state = post_processing.make_post_processed_outputs(
+        cls.sim_state, runtime_params, previous_post_processed_outputs
     )
+    cls._stacked_sim_state = _stack_pytrees(cls.sim_state)
+    cls._stacked_output_state = _stack_pytrees(cls._output_state)
 
+  def setUp(self):
+    super().setUp()
+    # Create a fresh StateHistory per test so mutable grid-context coords and
+    # lazy-unstacking caches stay isolated across test methods.
     self.history = output.StateHistory(
-        sim_error=sim_error,
-        state_history=_stack_pytrees(self.sim_state),
-        post_processed_outputs_history=_stack_pytrees(self._output_state),
+        sim_error=sim_error_lib.SimError.NO_ERROR,
+        state_history=self._stacked_sim_state,
+        post_processed_outputs_history=self._stacked_output_state,
         torax_config=self.torax_config,
     )
 
@@ -636,13 +641,18 @@ class StateHistoryTest(parameterized.TestCase):
         self.assertIn(output_keys.TIME, data_array_dims)
 
   def test_impurity_radiation_output(self):
-    test_data_dir = paths.test_data_dir()
-    torax_config = config_loader.build_torax_config_from_file(
-        os.path.join(
-            test_data_dir,
-            'test_iterhybrid_predictor_corrector_mavrin_impurity_radiation.py',
-        )
-    )
+    config_dict = default_configs.get_fast_sim_config_dict(n_rho=4, t_final=0.1)
+    config_dict['plasma_composition'] = {
+        'main_ion': 'D',
+        'impurity': {
+            'impurity_mode': 'n_e_ratios',
+            'species': {'Ne': 0.01, 'W': 1e-4},
+        },
+    }
+    config_dict['sources'] = {
+        'impurity_radiation': {'model_name': 'mavrin_fit'},
+    }
+    torax_config = config.ToraxConfig.from_dict(config_dict)
 
     output_xr = run_simulation.run_simulation(
         torax_config,

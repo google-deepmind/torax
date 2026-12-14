@@ -20,13 +20,13 @@ import torax
 from torax._src.imas_tools.input import core_sources
 from torax._src.imas_tools.input import loader
 from torax._src.sources import core_sources as core_sources_lib
-from torax._src.test_utils import sim_test_case
+from torax._src.test_utils import default_configs
 from torax._src.torax_pydantic import config
 
 # pylint: disable=invalid-name
 
 
-class CoreSourcesTest(sim_test_case.SimTestCase):
+class CoreSourcesTest(absltest.TestCase):
 
   def test_combine_same_type_sources(self):
     """Tests the addition method of SourceCollection when receiving an already existing source."""
@@ -85,7 +85,7 @@ class CoreSourcesTest(sim_test_case.SimTestCase):
     core_profiles_15MA_DT_50_50_flat_top_slice.nc in data/third_party/imas, and
     was converted to DD version 4.0.0
     """
-    config_dict = self._get_config_dict("test_iterhybrid_rampup_short.py")
+    config_dict = default_configs.get_fast_sim_config_dict(geometry="chease")
     directory = pathlib.Path(__file__).parent
     path = "core_sources_ddv4.nc"
     ids_name = "core_sources"
@@ -95,7 +95,8 @@ class CoreSourcesTest(sim_test_case.SimTestCase):
     config_dict["sources"] |= sources
     # Checks the config can be built properly with input sources.
     torax_config = config.ToraxConfig.from_dict(config_dict)
-    torax.run_simulation(torax_config, progress_bar=False)
+    state_history = torax.run_simulation(torax_config, progress_bar=False)
+    self.assertIs(state_history.sim_error, torax.SimError.NO_ERROR)
 
   def _make_nbi_ids(self, num_sources: int = 1):
     ids = imas.IDSFactory().core_sources()

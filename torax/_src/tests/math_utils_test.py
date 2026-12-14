@@ -30,7 +30,7 @@ class MathUtilsTest(parameterized.TestCase):
 
   @parameterized.product(
       initial=(None, 0.0),
-      axis=(-1, 1, -1),
+      axis=(-1, 1),
       array_x=(False, True),
       dtype=(jnp.float32, jnp.float64),
       shape=((13,), (2, 4, 1, 3)),
@@ -289,10 +289,7 @@ class MathUtilsTest(parameterized.TestCase):
     x = jax.random.uniform(jax.random.PRNGKey(1), shape=(num_cell_grid_points,))
 
     cumulative_result = math_utils.cumulative_cell_integration(x, geo)
-    expected = np.zeros(num_cell_grid_points)
-
-    for i in range(len(cumulative_result)):
-      expected[i] = np.sum(x[: i + 1] * geo.drho_norm[: i + 1])
+    expected = np.cumsum(np.asarray(x) * np.asarray(geo.drho_norm))
 
     np.testing.assert_allclose(
         cumulative_result,
@@ -310,12 +307,9 @@ class MathUtilsTest(parameterized.TestCase):
     x = jax.random.uniform(jax.random.PRNGKey(2), shape=(num_cell_grid_points,))
 
     cumulative_result = math_utils.cumulative_area_integration(x, geo)
-    expected = np.zeros(num_cell_grid_points)
-
-    for i in range(len(cumulative_result)):
-      expected[i] = np.sum(
-          x[: i + 1] * geo.spr[: i + 1] * geo.drho_norm[: i + 1]
-      )
+    expected = np.cumsum(
+        np.asarray(x) * np.asarray(geo.spr) * np.asarray(geo.drho_norm)
+    )
 
     np.testing.assert_allclose(
         cumulative_result,
@@ -333,12 +327,9 @@ class MathUtilsTest(parameterized.TestCase):
     x = jax.random.uniform(jax.random.PRNGKey(3), shape=(num_cell_grid_points,))
 
     cumulative_result = math_utils.cumulative_volume_integration(x, geo)
-    expected = np.zeros(num_cell_grid_points)
-
-    for i in range(len(cumulative_result)):
-      expected[i] = np.sum(
-          x[: i + 1] * geo.vpr[: i + 1] * geo.drho_norm[: i + 1]
-      )
+    expected = np.cumsum(
+        np.asarray(x) * np.asarray(geo.vpr) * np.asarray(geo.drho_norm)
+    )
 
     np.testing.assert_allclose(
         cumulative_result,
