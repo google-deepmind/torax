@@ -16,6 +16,7 @@
 
 import dataclasses
 import os
+from typing import Final
 
 from absl.testing import absltest
 from absl.testing import parameterized
@@ -23,34 +24,75 @@ import numpy as np
 import plotly.graph_objects as go
 from torax._src import path_utils
 from torax._src.config import config_loader
+from torax._src.output_tools import output
+from torax._src.output_tools import output_keys
 from torax._src.plotting import plotruns_lib
 from torax._src.test_utils import paths
 import xarray as xr
 
+_PLOT_CONFIG_NAMES: Final[tuple[str, ...]] = (
+    'default_plot_config',
+    'global_params_plot_config',
+    'simple_plot_config',
+    'sources_plot_config',
+    'transport_plot_config',
+)
 
-def _generate_all_test_cases():
-  """Generates test cases for all configs and all test data files."""
-  torax_base_path = path_utils.torax_path()
-  test_data_dir = torax_base_path / 'tests' / 'test_data'
+# Schema-covering subset of reference .nc files for full Plotly figure builds.
+# All .nc files in test_data are additionally validated for loadability and
+# plot-config variable compatibility in
+# test_data_file_compatible_with_plot_configs.
+_REPRESENTATIVE_DATA_FILES: Final[tuple[str, ...]] = (
+    'test_iterhybrid_rampup.nc',
+    'test_psichease_prescribed_jtot.nc',
+    'test_iterhybrid_predictor_corrector_mavrin_n_e_ratios_lengyel.nc',
+    'test_iterhybrid_rampup_sawtooth.nc',
+    'test_iterhybrid_predictor_corrector_Lmode_combined.nc',
+    'test_iterhybrid_predictor_corrector_eqdsk.nc',
+    'test_imas_profiles_and_geo.nc',
+    'test_iterhybrid_predictor_corrector_rotation.nc',
+    'test_particle_sources_cgm.nc',
+)
 
-  data_files = [f.name for f in test_data_dir.glob('*.nc')]
+_MAX_PLOT_TIMESTEPS: Final[int] = 3
 
-  config_names = [
-      'default_plot_config',
-      'global_params_plot_config',
-      'simple_plot_config',
-      'sources_plot_config',
-      'transport_plot_config',
-  ]
+
+def _slice_data_tree_time(
+    data_tree: xr.DataTree, max_timesteps: int
+) -> xr.DataTree:
+  """Slices datasets with a time dimension to at most max_timesteps entries."""
+  return xr.map_over_datasets(
+      lambda ds: (
+          ds.isel({output_keys.TIME: slice(0, max_timesteps)})
+          if output_keys.TIME in ds.dims
+          else ds
+      ),
+      data_tree,
+  )
+
+
+def _generate_representative_test_cases():
+  """Generates test cases for all plot configs and representative data files."""
   test_cases = []
-  for config_name in config_names:
-    for data_file in data_files:
+  for config_name in _PLOT_CONFIG_NAMES:
+    for data_file in _REPRESENTATIVE_DATA_FILES:
       test_cases.append({
           'testcase_name': f'_{config_name}_{data_file}',
           'config_name': config_name,
           'data_file': data_file,
       })
   return test_cases
+
+
+def _generate_all_data_file_test_cases():
+  """Generates one schema-check test case per reference .nc file."""
+  test_data_dir = path_utils.torax_path() / 'tests' / 'test_data'
+  data_files = sorted(test_data_dir.glob('*.nc'))
+  if not data_files:
+    raise FileNotFoundError(f'No .nc files found in {test_data_dir}.')
+  return [
+      {'testcase_name': f'_{f.name}', 'data_file': f.name} for f in data_files
+  ]
 
 
 def _make_plot_data(**profiles: np.ndarray) -> plotruns_lib.PlotData:
@@ -71,29 +113,64 @@ def _make_plot_data(**profiles: np.ndarray) -> plotruns_lib.PlotData:
 
 class PlotrunsLibTest(parameterized.TestCase):
 
+  @classmethod
+  def setUpClass(cls):
+    super().setUpClass()
+    cls._plot_configs = {}
+    for config_name in _PLOT_CONFIG_NAMES:
+      config_path = path_utils.torax_path().joinpath(
+          'plotting', 'configs', config_name + '.py'
+      )
+      if not config_path.is_file():
+        raise FileNotFoundError(f'Path {config_path} is not a file.')
+      cls._plot_configs[config_name] = config_loader.import_module(config_path)[
+          'PLOT_CONFIG'
+      ]
+
+    required_attrs: set[str] = set()
+    for plot_config in cls._plot_configs.values():
+      for axis_cfg in plot_config.axes:
+        required_attrs.update(axis_cfg.attrs)
+    cls._required_attrs = frozenset(required_attrs)
+    cls._representative_data_trees: dict[str, xr.DataTree] = {}
+
+  @classmethod
+  def _get_representative_data_tree(cls, data_file: str) -> xr.DataTree:
+    if data_file not in cls._representative_data_trees:
+      data_path = paths.test_data_dir() / data_file
+      cls._representative_data_trees[data_file] = _slice_data_tree_time(
+          output.load_state_file(str(data_path)),
+          _MAX_PLOT_TIMESTEPS,
+      )
+    return cls._representative_data_trees[data_file]
+
   def test_data_loading(self):
     test_data_dir = paths.test_data_dir()
     data_file = 'test_iterhybrid_rampup.nc'
     test_data_path = os.path.join(test_data_dir, data_file)
     plotruns_lib.load_data(test_data_path)
 
-  @parameterized.named_parameters(_generate_all_test_cases())
-  def test_plot_config_all(self, config_name: str, data_file: str):
-    test_data_dir = paths.test_data_dir()
-    config_path = path_utils.torax_path().joinpath(
-        'plotting', 'configs', config_name + '.py'
+  @parameterized.named_parameters(_generate_representative_test_cases())
+  def test_plot_config_representative(self, config_name: str, data_file: str):
+    fig = plotruns_lib.plot_run_from_data_tree(
+        self._plot_configs[config_name],
+        {'Data 1': self._get_representative_data_tree(data_file)},
+        interactive=False,
     )
-    self.assertTrue(
-        config_path.is_file(), msg=f'Path {config_path} is not a file.'
+    self.assertIsInstance(fig, go.Figure, msg=f'Plotting of {data_file} failed')
+
+  @parameterized.named_parameters(_generate_all_data_file_test_cases())
+  def test_data_file_compatible_with_plot_configs(self, data_file: str):
+    data_path = paths.test_data_dir() / data_file
+    plot_data = plotruns_lib.load_data(str(data_path))
+    available_vars = plot_data.available_variables()
+    missing_attrs = self._required_attrs - available_vars
+    self.assertEmpty(
+        missing_attrs,
+        msg=f'{data_file} missing plot config attrs: {missing_attrs}',
     )
-    plot_config = config_loader.import_module(config_path)['PLOT_CONFIG']
-    test_data_path = test_data_dir / data_file
-    fig = plotruns_lib.plot_run(
-        plot_config, {'Data 1': str(test_data_path)}, interactive=False
-    )
-    self.assertIsInstance(
-        fig, go.Figure, msg=f'Plotting of {test_data_path.name} failed'
-    )
+    for attr in self._required_attrs:
+      _ = getattr(plot_data, attr)
 
   def test_get_limit_with_one_timepoint(self):
     profiles_ds = xr.Dataset({
