@@ -391,20 +391,34 @@ def smooth_sqrt(
   return jnp.where(x >= epsilon, safe_sqrt_x, rational_approx)
 
 
-@jax.jit
-def smooth_lower_clip_inner_c2(
+@enum.unique
+class SmoothClipMethod(enum.Enum):
+  """Transition polynomial family for smooth clipping functions."""
+
+  # Symmetric C1 quadratic on [bound - margin, bound + margin]: 0 <= dy/dx <= 1,
+  # peak curvature 0.5 / margin, y(bound) = bound +/- 0.25 * margin.
+  SYMMETRIC_QUADRATIC = 'symmetric_quadratic'
+  # One-sided C2 quintic on [bound, bound +/- margin]: exact bound at x = bound,
+  # 0 <= dy/dx <= 1.512. Use for strict domain walls (e.g. Mavrin fits).
+  INNER_C2 = 'inner_c2'
+
+
+@jax.jit(static_argnames=['method'])
+def smooth_lower_clip(
     x: jax.Array,
     min_val: array_typing.FloatScalar,
     *,
     margin: array_typing.FloatScalar,
+    method: SmoothClipMethod = SmoothClipMethod.SYMMETRIC_QUADRATIC,
 ) -> jax.Array:
-  """Lower-clips `x` at `min_val` with a one-sided C2 quintic transition.
+  """Lower-clips `x` at `min_val` with a smooth polynomial transition.
 
-  Smooths strictly inside `[min_val, min_val + margin]`, preserving exact
-  `min_val` for `x <= min_val` and exact `x` for `x >= min_val + margin`.
-  Monotone (`0 <= dy/dx <= 1.512`) and C2 continuous in `x`. `margin == 0`
-  reduces to hard `jnp.maximum(x, min_val)`, and NaN `min_val` or `margin`
-  propagates as NaN.
+  Supports `SmoothClipMethod.SYMMETRIC_QUADRATIC` (default, symmetric C1
+  quadratic on `[min_val - margin, min_val + margin]`, `0 <= dy/dx <= 1`) and
+  `SmoothClipMethod.INNER_C2` (one-sided C2 quintic on
+  `[min_val, min_val + margin]`, `0 <= dy/dx <= 1.512`). `margin == 0` reduces
+  to hard `jnp.maximum(x, min_val)`, and NaN `min_val` or `margin` propagates
+  as NaN.
 
   Requires `margin >= 0` (checked via `jax_utils.error_if` when
   `TORAX_ERRORS_ENABLED=1`; if disabled, negative margins degrade to hard
@@ -413,9 +427,9 @@ def smooth_lower_clip_inner_c2(
   Args:
     x: Floating-point input array. Output preserves `x`'s dtype.
     min_val: Lower clip bound.
-    margin: Non-negative finite transition width above `min_val`, in the units
-      of `x`. `0` (or negative values when `TORAX_ERRORS_ENABLED=0`) reduces to
-      hard clipping.
+    margin: Non-negative finite transition width in the units of `x`. `0` (or
+      negative values when `TORAX_ERRORS_ENABLED=0`) reduces to hard clipping.
+    method: Smoothing transition family.
 
   Returns:
     Smoothly lower-clipped array matching the shape and dtype of `x`.
@@ -427,67 +441,74 @@ def smooth_lower_clip_inner_c2(
       margin_arr < 0.0,
       'margin must be non-negative.',
   )
-  # Quintic `t^3 * (6 - 8t + 3t^2)` on `t = (x - bound) / margin in [0, 1]`
-  # matches y=bound, y'=0, y''=0 at t=0 and y=x, y'=1, y''=0 at t=1.
-  safe_margin = jnp.where(margin_arr > 0.0, margin_arr, 1.0)
+  eff_margin = jnp.maximum(margin_arr, 0.0)
+  safe_margin = jnp.where(eff_margin > 0.0, eff_margin, 1.0)
   dx = x - bound
-  # Clip numerator before dividing so x = +/-inf yields finite AD gradients
-  # w.r.t. `margin` (avoids 0 * inf = NaN in reverse mode).
-  t = jnp.clip(dx, 0.0, safe_margin) / safe_margin
-  smooth = bound + margin_arr * t**3 * (6.0 - 8.0 * t + 3.0 * t**2)
+  match method:
+    case SmoothClipMethod.SYMMETRIC_QUADRATIC:
+      # Clip numerator before dividing so x = +/-inf yields finite AD gradients
+      # w.r.t. `margin` (avoids 0 * inf = NaN in reverse mode).
+      u = jnp.clip(dx + safe_margin, 0.0, 2.0 * safe_margin) / (
+          2.0 * safe_margin
+      )
+      smooth = bound + eff_margin * u**2
+      clipped = jnp.where(
+          dx <= -eff_margin, bound, jnp.where(dx >= eff_margin, x, smooth)
+      )
+    case SmoothClipMethod.INNER_C2:
+      # Quintic `t^3 * (6 - 8t + 3t^2)` on `t = (x - bound) / margin in [0, 1]`
+      # matches y=bound, y'=0, y''=0 at t=0 and y=x, y'=1, y''=0 at t=1.
+      t = jnp.clip(dx, 0.0, safe_margin) / safe_margin
+      smooth = bound + eff_margin * t**3 * (6.0 - 8.0 * t + 3.0 * t**2)
+      clipped = jnp.where(
+          dx <= 0.0, bound, jnp.where(dx >= eff_margin, x, smooth)
+      )
+    case _:
+      raise ValueError(f'Unsupported SmoothClipMethod: {method!r}.')
   # Check `isnan(margin_arr)` explicitly so a NaN margin propagates even when
   # `x <= bound`.
-  return jnp.where(
-      jnp.isnan(margin_arr),
-      margin_arr,
-      jnp.where(dx <= 0.0, bound, jnp.where(dx >= margin_arr, x, smooth)),
-  )
+  return jnp.where(jnp.isnan(margin_arr), margin_arr, clipped)
 
 
-@jax.jit
-def smooth_upper_clip_inner_c2(
+@jax.jit(static_argnames=['method'])
+def smooth_upper_clip(
     x: jax.Array,
     max_val: array_typing.FloatScalar,
     *,
     margin: array_typing.FloatScalar,
+    method: SmoothClipMethod = SmoothClipMethod.SYMMETRIC_QUADRATIC,
 ) -> jax.Array:
-  """Upper-clips `x` at `max_val` with a one-sided C2 quintic transition.
+  """Upper-clips `x` at `max_val` with a smooth polynomial transition.
 
-  Reflection of `smooth_lower_clip_inner_c2`: smooths strictly inside
-  `[max_val - margin, max_val]`, preserving exact `max_val` for `x >= max_val`
-  and exact `x` for `x <= max_val - margin`.
+  Reflection of `smooth_lower_clip`; see `SmoothClipMethod` for transition
+  families.
 
   Args:
     x: Floating-point input array. Output preserves `x`'s dtype.
     max_val: Upper clip bound.
-    margin: Non-negative finite transition width below `max_val`, in the units
-      of `x`. `0` (or negative values when `TORAX_ERRORS_ENABLED=0`) reduces to
-      hard clipping.
+    margin: Non-negative finite transition width in the units of `x`. `0` (or
+      negative values when `TORAX_ERRORS_ENABLED=0`) reduces to hard clipping.
+    method: Smoothing transition family.
 
   Returns:
     Smoothly upper-clipped array matching the shape and dtype of `x`.
   """
-  return -smooth_lower_clip_inner_c2(-x, -max_val, margin=margin)
+  return -smooth_lower_clip(-x, -max_val, margin=margin, method=method)
 
 
-@jax.jit
-def smooth_clip_inner_c2(
+@jax.jit(static_argnames=['method'])
+def smooth_clip(
     x: jax.Array,
     min_val: array_typing.FloatScalar,
     max_val: array_typing.FloatScalar,
     *,
     lower_margin: array_typing.FloatScalar,
     upper_margin: array_typing.FloatScalar,
+    method: SmoothClipMethod = SmoothClipMethod.SYMMETRIC_QUADRATIC,
 ) -> jax.Array:
-  """Clips `x` to `[min_val, max_val]` with one-sided C2 quintic transitions.
+  """Clips `x` to `[min_val, max_val]` with smooth polynomial transitions.
 
-  Composes `smooth_lower_clip_inner_c2` and `smooth_upper_clip_inner_c2`,
-  smoothing strictly inside `[min_val, min_val + lower_margin]` and
-  `[max_val - upper_margin, max_val]`. Preserves exact `min_val` for
-  `x <= min_val`, exact `max_val` for `x >= max_val`, and exact `x` between
-  the transition bands. Intended for cases requiring exact exterior bounds and
-  an unaltered interior (such as polynomial lookup domains), rather than as a
-  general drop-in replacement for `jnp.clip`.
+  Composes `smooth_lower_clip` and `smooth_upper_clip` using `method`.
 
   Requires `min_val <= max_val`, `lower_margin >= 0`, `upper_margin >= 0`, and
   non-overlapping transition bands (`lower_margin + upper_margin <= max_val -
@@ -499,12 +520,13 @@ def smooth_clip_inner_c2(
     x: Floating-point input array. Output preserves `x`'s dtype.
     min_val: Lower clip bound.
     max_val: Upper clip bound.
-    lower_margin: Non-negative finite transition width above `min_val`, in the
+    lower_margin: Non-negative finite transition width for `min_val`, in the
       units of `x`. `0` (or negative values when `TORAX_ERRORS_ENABLED=0`)
       reduces the lower side to hard clipping.
-    upper_margin: Non-negative finite transition width below `max_val`, in the
+    upper_margin: Non-negative finite transition width for `max_val`, in the
       units of `x`. `0` (or negative values when `TORAX_ERRORS_ENABLED=0`)
       reduces the upper side to hard clipping.
+    method: Smoothing transition family.
 
   Returns:
     Smoothly clipped array matching the shape and dtype of `x`.
@@ -524,8 +546,45 @@ def smooth_clip_inner_c2(
       'Transition bands must not overlap: lower_margin + upper_margin must be'
       ' <= max_val - min_val.',
   )
-  x = smooth_lower_clip_inner_c2(x, min_arr, margin=lower_arr)
-  return smooth_upper_clip_inner_c2(x, max_arr, margin=upper_arr)
+  x = smooth_lower_clip(x, min_arr, margin=lower_arr, method=method)
+  return smooth_upper_clip(x, max_arr, margin=upper_arr, method=method)
+
+
+@jax.jit
+def smooth_abs(
+    x: jax.Array,
+    *,
+    eps: array_typing.FloatScalar,
+) -> jax.Array:
+  """Smooth approximation to `|x|` via `hypot(x, eps) - eps`.
+
+  C-infinity with exact zero value and derivative at `x = 0`, and
+  `|smooth_abs(x) - |x|| <= eps`. `eps == 0` reduces to `jnp.abs(x)`, and NaN
+  `eps` propagates.
+
+  Args:
+    x: Input array.
+    eps: Non-negative smoothing scale in units of `x`.
+
+  Returns:
+    Smooth non-negative array with the shape and dtype of `x`.
+  """
+  eps_arr = jnp.asarray(eps, dtype=x.dtype)
+  eps_arr = jax_utils.error_if(
+      eps_arr,
+      eps_arr < 0.0,
+      'eps must be non-negative.',
+  )
+  is_positive = eps_arr > 0.0
+  safe_eps = jnp.where(is_positive, eps_arr, 1.0)
+  # Use hypot rather than sqrt(x**2 + eps**2) to avoid overflow/underflow in
+  # squaring and to get a well-conditioned custom JVP (including at x = +/-inf).
+  smooth = jnp.hypot(x, safe_eps) - safe_eps
+  return jnp.where(
+      jnp.isnan(eps_arr),
+      eps_arr,
+      jnp.where(is_positive, smooth, jnp.abs(x)),
+  )
 
 
 @jax.jit(static_argnames=['log_scale'])
