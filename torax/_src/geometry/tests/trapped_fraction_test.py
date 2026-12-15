@@ -103,8 +103,8 @@ class TrappedFractionTest(parameterized.TestCase):
     np.testing.assert_allclose(result, sauter)
 
   def test_bounce_averaged_trapped_fraction_uniform_field_is_zero(self):
-    B = jnp.full(64, 5.0)
-    dl_over_Bp = jnp.ones(64)
+    B = np.full(64, 5.0)
+    dl_over_Bp = np.ones(64)
     result = trapped_fraction.calculate_bounce_averaged_trapped_fraction(
         B=B, dl_over_Bp=dl_over_Bp
     )
@@ -112,9 +112,9 @@ class TrappedFractionTest(parameterized.TestCase):
 
   def test_bounce_averaged_trapped_fraction_small_epsilon_asymptotic(self):
     epsilon = 1e-3
-    theta = jnp.linspace(0.0, 2.0 * jnp.pi, 512, endpoint=False)
-    B = 5.0 / (1.0 + epsilon * jnp.cos(theta))
-    dl_over_Bp = 1.0 + epsilon * jnp.cos(theta)
+    theta = np.linspace(0.0, 2.0 * np.pi, 512, endpoint=False)
+    B = 5.0 / (1.0 + epsilon * np.cos(theta))
+    dl_over_Bp = 1.0 + epsilon * np.cos(theta)
     result = trapped_fraction.calculate_bounce_averaged_trapped_fraction(
         B=B, dl_over_Bp=dl_over_Bp
     )
