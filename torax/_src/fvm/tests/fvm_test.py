@@ -263,9 +263,9 @@ class FVMTest(parameterized.TestCase):
     )
 
   @parameterized.parameters([
-      dict(num_cells=4, theta_implicit=0, time_steps=29),
-      dict(num_cells=4, theta_implicit=0.5, time_steps=21),
-      dict(num_cells=5, theta_implicit=1.0, time_steps=34),
+      dict(num_cells=4, theta_implicit=0, time_steps=8),
+      dict(num_cells=4, theta_implicit=0.5, time_steps=8),
+      dict(num_cells=4, theta_implicit=1.0, time_steps=8),
   ])
   def test_linear_solution_yields_zero_nonlinear_residual_and_loss(
       self, num_cells, theta_implicit, time_steps

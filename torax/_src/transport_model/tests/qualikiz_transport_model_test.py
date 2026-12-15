@@ -18,6 +18,7 @@ from absl.testing import absltest
 from absl.testing import parameterized
 import jax
 import numpy as np
+from torax._src.config import build_runtime_params
 from torax._src.internal_boundary_conditions import (
     internal_boundary_conditions as internal_boundary_conditions_lib,
 )
@@ -50,7 +51,15 @@ class QualikizTransportModelTest(parameterized.TestCase):
     if not _QUALIKIZ_TRANSPORT_MODEL_AVAILABLE:
       self.skipTest('Qualikiz transport model is not available.')
 
-    # Building the model inputs.
+    # Building the model inputs using default prescribed transport so initial
+    # profile construction does not invoke the unmocked QuaLiKiz binary.
+    base_config = config.ToraxConfig.from_dict(
+        default_configs.get_default_config_dict()
+    )
+    core_profiles, _, geo = core_profile_helpers.make_initial_inputs(
+        base_config
+    )
+
     config_dict = default_configs.get_default_config_dict()
     config_dict['transport'] = {
         'core_transport_models': {
@@ -62,9 +71,9 @@ class QualikizTransportModelTest(parameterized.TestCase):
         },
     }
     torax_config = config.ToraxConfig.from_dict(config_dict)
-    core_profiles, runtime_params, geo = (
-        core_profile_helpers.make_initial_inputs(torax_config)
-    )
+    runtime_params = build_runtime_params.RuntimeParamsProvider.from_config(
+        torax_config
+    )(t=0.0)
 
     # Mocking the actual call to QuaLiKiz and its results.
     mock_process = mock.Mock()
