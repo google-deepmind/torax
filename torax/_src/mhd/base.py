@@ -17,7 +17,11 @@
 import dataclasses
 
 from torax._src import static_dataclass
+from torax._src.config import runtime_params as runtime_params_lib
+from torax._src.core_profiles import core_profiles as core_profiles_lib
+from torax._src.geometry import geometry
 from torax._src.mhd.sawtooth.discrete import models as discrete_sawtooth_models
+from torax._src.time_step_calculator import time_step_constraint as time_step_constraint_lib
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
@@ -31,3 +35,16 @@ class MHDModels(static_dataclass.StaticDataclass):
   discrete_sawtooth: (
       discrete_sawtooth_models.DiscreteSawtoothModels | None
   ) = None
+
+  def time_step_constraint(
+      self,
+      runtime_params: runtime_params_lib.RuntimeParams,
+      geo: geometry.Geometry,
+      core_profiles: core_profiles_lib.CoreProfiles,
+  ) -> time_step_constraint_lib.TimeStepConstraint | None:
+    """Returns optional timestep constraints from active MHD models."""
+    if self.discrete_sawtooth is None:
+      return None
+    return self.discrete_sawtooth.trigger_model.time_step_constraint(
+        runtime_params, geo, core_profiles
+    )

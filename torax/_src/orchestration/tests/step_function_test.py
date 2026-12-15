@@ -14,6 +14,7 @@
 import dataclasses
 import os
 from typing import Any
+from unittest import mock
 
 from absl.testing import absltest
 from absl.testing import parameterized
@@ -21,6 +22,7 @@ import chex
 import jax.numpy as jnp
 import numpy as np
 from torax._src.config import config_loader
+from torax._src.mhd import base as mhd_base
 from torax._src.orchestration import explicit_model_outputs as explicit_model_outputs_lib
 from torax._src.orchestration import run_simulation
 from torax._src.orchestration import sim_error as sim_error_lib
@@ -30,6 +32,7 @@ from torax._src.output_tools import post_processing
 from torax._src.solver import solver_numeric_outputs
 from torax._src.test_utils import default_configs
 from torax._src.test_utils import paths
+from torax._src.time_step_calculator import time_step_constraint as time_step_constraint_lib
 from torax._src.torax_pydantic import config
 from torax._src.torax_pydantic import interpolated_param_1d
 
@@ -209,6 +212,7 @@ class StepFunctionTest(parameterized.TestCase):
         previous_post_processed_outputs=post_processed_outputs,
         runtime_params_provider=step_fn.runtime_params_provider,
         model_state_t=sim_state.model_state,
+        dt=jnp.array(config_dt),
     )
     self.assertGreater(config_dt, passed_max_dt)
     np.testing.assert_allclose(
@@ -248,6 +252,7 @@ class StepFunctionTest(parameterized.TestCase):
         previous_post_processed_outputs=post_processed_outputs,
         runtime_params_provider=step_fn.runtime_params_provider,
         model_state_t=sim_state.model_state,
+        dt=jnp.array(config_dt),
     )
     self.assertGreater(passed_max_dt, config_dt)
     np.testing.assert_allclose(
@@ -286,6 +291,7 @@ class StepFunctionTest(parameterized.TestCase):
         previous_post_processed_outputs=post_processed_outputs,
         runtime_params_provider=step_fn.runtime_params_provider,
         model_state_t=sim_state.model_state,
+        initial_dt=jnp.array(config_dt),
     )
     self.assertTrue(np.less_equal(output_state.dt, passed_max_dt))
 
@@ -507,6 +513,69 @@ class StepFunctionTest(parameterized.TestCase):
     self.assertEqual(
         int(new_state.solver_numeric_outputs.inner_solver_iterations), 5
     )
+
+  @parameterized.named_parameters(
+      dict(
+          testcase_name='direct_event_below_min_dt',
+          base_dt=0.1,
+          next_event_dt=0.02,
+          expected_error=sim_error_lib.SimError.NO_ERROR,
+          expected_dt=0.02,
+      ),
+      dict(
+          testcase_name='event_inside_short_exact_t_final_step',
+          base_dt=0.1,
+          next_event_dt=0.005,
+          t_initial=0.99,
+          t_final=1.0,
+          expected_error=sim_error_lib.SimError.NO_ERROR,
+          expected_dt=0.005,
+      ),
+      dict(
+          testcase_name='unconstrained_below_min_dt_rejected',
+          base_dt=0.05,
+          next_event_dt=0.12,
+          expected_error=sim_error_lib.SimError.REACHED_MIN_DT,
+          expected_dt=None,
+      ),
+  )
+  def test_adaptive_step_event_constrained_min_dt_handling(
+      self,
+      base_dt: float,
+      next_event_dt: float,
+      expected_error: sim_error_lib.SimError,
+      expected_dt: float | None,
+      t_initial: float = 0.0,
+      t_final: float = 1.0,
+  ):
+    config_dict = default_configs.get_default_config_dict()
+    config_dict['time_step_calculator'] = {
+        'calculator_type': 'fixed',
+        't_initial': t_initial,
+        't_final': t_final,
+        'dt': base_dt,
+        'min_dt': 0.08,
+        'allow_backtracking': True,
+        'exact_t_final': True,
+    }
+    step_fn, sim_state, post_processed_outputs = (
+        get_step_fn_sim_state_and_post_processed_outputs(config_dict)
+    )
+    constraint = time_step_constraint_lib.TimeStepConstraint(
+        next_event_dt=next_event_dt
+    )
+    with mock.patch.object(
+        mhd_base.MHDModels,
+        'time_step_constraint',
+        autospec=True,
+        return_value=constraint,
+    ):
+      output_state, output_post = step_fn(sim_state, post_processed_outputs)
+    self.assertEqual(
+        step_fn.check_for_errors(output_state, output_post), expected_error
+    )
+    if expected_dt is not None:
+      np.testing.assert_allclose(output_state.dt, expected_dt, atol=1e-7)
 
 
 if __name__ == '__main__':
