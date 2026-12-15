@@ -568,18 +568,33 @@ class MathUtilsTest(parameterized.TestCase):
     # At t = 0.5 inside the transition band: t^3 * (6 - 8t + 3t^2) = 11 / 32.
     mid_offset = (11.0 / 32.0) * 0.1
     np.testing.assert_allclose(
-        math_utils.smooth_lower_clip_inner_c2(xs, min_val=0.0, margin=0.1),
+        math_utils.smooth_lower_clip(
+            xs,
+            min_val=0.0,
+            margin=0.1,
+            method=math_utils.SmoothClipMethod.INNER_C2,
+        ),
         jnp.array([0.0, 0.0, mid_offset, 0.1, 0.5, 0.9, 0.95, 1.0, 2.0]),
     )
     np.testing.assert_allclose(
-        math_utils.smooth_upper_clip_inner_c2(xs, max_val=1.0, margin=0.1),
+        math_utils.smooth_upper_clip(
+            xs,
+            max_val=1.0,
+            margin=0.1,
+            method=math_utils.SmoothClipMethod.INNER_C2,
+        ),
         jnp.array([-1.0, 0.0, 0.05, 0.1, 0.5, 0.9, 1.0 - mid_offset, 1.0, 1.0]),
     )
 
   def test_smooth_clip_inner_c2_values_and_asymmetric_margins(self):
     xs = jnp.array([-1.0, 0.0, 0.05, 0.1, 5.0, 9.0, 9.5, 10.0, 12.0])
-    clipped = math_utils.smooth_clip_inner_c2(
-        xs, min_val=0.0, max_val=10.0, lower_margin=0.1, upper_margin=1.0
+    clipped = math_utils.smooth_clip(
+        xs,
+        min_val=0.0,
+        max_val=10.0,
+        lower_margin=0.1,
+        upper_margin=1.0,
+        method=math_utils.SmoothClipMethod.INNER_C2,
     )
     expected = jnp.array([
         0.0,
@@ -595,8 +610,13 @@ class MathUtilsTest(parameterized.TestCase):
     np.testing.assert_allclose(clipped, expected)
 
   def test_smooth_clip_inner_c2_is_monotone(self):
-    fn = lambda x: math_utils.smooth_clip_inner_c2(
-        x, min_val=0.0, max_val=1.0, lower_margin=0.1, upper_margin=0.1
+    fn = lambda x: math_utils.smooth_clip(
+        x,
+        min_val=0.0,
+        max_val=1.0,
+        lower_margin=0.1,
+        upper_margin=0.1,
+        method=math_utils.SmoothClipMethod.INNER_C2,
     )
     grid = jnp.linspace(-0.1, 1.1, 501)
     slopes = jax.vmap(jax.grad(fn))(grid)
@@ -610,8 +630,13 @@ class MathUtilsTest(parameterized.TestCase):
       (1.0, 0.0),
   )
   def test_smooth_clip_inner_c2_is_c2_at_seam(self, pt, expected_slope):
-    fn = lambda x: math_utils.smooth_clip_inner_c2(
-        x, min_val=0.0, max_val=1.0, lower_margin=0.1, upper_margin=0.1
+    fn = lambda x: math_utils.smooth_clip(
+        x,
+        min_val=0.0,
+        max_val=1.0,
+        lower_margin=0.1,
+        upper_margin=0.1,
+        method=math_utils.SmoothClipMethod.INNER_C2,
     )
     grad_fn = jax.grad(fn)
     hess_fn = jax.grad(grad_fn)
@@ -625,8 +650,13 @@ class MathUtilsTest(parameterized.TestCase):
   @parameterized.parameters(-jnp.inf, jnp.inf, 0.5)
   def test_smooth_clip_inner_c2_finite_ad_with_infinite_x(self, x_val):
     def fn(x, m):
-      return math_utils.smooth_clip_inner_c2(
-          x, 0.0, 1.0, lower_margin=m, upper_margin=m
+      return math_utils.smooth_clip(
+          x,
+          0.0,
+          1.0,
+          lower_margin=m,
+          upper_margin=m,
+          method=math_utils.SmoothClipMethod.INNER_C2,
       )
 
     args = (jnp.array(x_val), jnp.array(0.1))
@@ -672,12 +702,13 @@ class MathUtilsTest(parameterized.TestCase):
     self.assertTrue(
         np.all(
             np.isnan(
-                math_utils.smooth_clip_inner_c2(
+                math_utils.smooth_clip(
                     xs,
                     min_val,
                     max_val,
                     lower_margin=lower_margin,
                     upper_margin=upper_margin,
+                    method=math_utils.SmoothClipMethod.INNER_C2,
                 )
             )
         )
@@ -686,8 +717,13 @@ class MathUtilsTest(parameterized.TestCase):
   def test_smooth_clip_inner_c2_zero_margin_reduces_to_hard_clip(self):
     xs = jnp.array([-1.0, 0.0, 0.05, 0.5, 0.9, 1.0, 2.0])
     np.testing.assert_allclose(
-        math_utils.smooth_clip_inner_c2(
-            xs, 0.0, 1.0, lower_margin=0.0, upper_margin=0.0
+        math_utils.smooth_clip(
+            xs,
+            0.0,
+            1.0,
+            lower_margin=0.0,
+            upper_margin=0.0,
+            method=math_utils.SmoothClipMethod.INNER_C2,
         ),
         jnp.clip(xs, 0.0, 1.0),
     )
@@ -695,8 +731,13 @@ class MathUtilsTest(parameterized.TestCase):
         [0.0, 0.0, 0.05, 0.5, 1.0 - (11.0 / 32.0) * 0.2, 1.0, 1.0]
     )
     np.testing.assert_allclose(
-        math_utils.smooth_clip_inner_c2(
-            xs, 0.0, 1.0, lower_margin=0.0, upper_margin=0.2
+        math_utils.smooth_clip(
+            xs,
+            0.0,
+            1.0,
+            lower_margin=0.0,
+            upper_margin=0.2,
+            method=math_utils.SmoothClipMethod.INNER_C2,
         ),
         expected_one_sided,
     )
@@ -735,24 +776,85 @@ class MathUtilsTest(parameterized.TestCase):
       self, min_val, max_val, lower_margin, upper_margin
   ):
     with self.assertRaises(RuntimeError):
-      math_utils.smooth_clip_inner_c2(
+      math_utils.smooth_clip(
           jnp.array([0.25]),
           min_val,
           max_val,
           lower_margin=lower_margin,
           upper_margin=upper_margin,
+          method=math_utils.SmoothClipMethod.INNER_C2,
       )
 
   @parameterized.parameters(jnp.float32, jnp.bfloat16)
   def test_smooth_clip_inner_c2_preserves_dtype(self, dtype):
-    out = math_utils.smooth_clip_inner_c2(
+    out = math_utils.smooth_clip(
         jnp.array([0.05, 0.5], dtype=dtype),
         0.0,
         1.0,
         lower_margin=0.1,
         upper_margin=0.1,
+        method=math_utils.SmoothClipMethod.INNER_C2,
     )
     self.assertEqual(out.dtype, dtype)
+
+  def test_smooth_clip_symmetric_quadratic_values(self):
+    xs = jnp.array([-1.0, -0.2, 0.0, 0.2, 5.0, 9.0, 10.0, 11.0, 12.0])
+    clipped = math_utils.smooth_clip(
+        xs, min_val=0.0, max_val=10.0, lower_margin=0.2, upper_margin=1.0
+    )
+    np.testing.assert_allclose(
+        clipped, jnp.array([0.0, 0.0, 0.05, 0.2, 5.0, 9.0, 9.75, 10.0, 10.0])
+    )
+
+  def test_smooth_clip_symmetric_quadratic_is_monotone_and_c1(self):
+    fn = lambda x: math_utils.smooth_clip(
+        x, 0.0, 1.0, lower_margin=0.1, upper_margin=0.1
+    )
+    grid = jnp.linspace(-0.2, 1.2, 701)
+    vals = fn(grid)
+    slopes = jax.vmap(jax.grad(fn))(grid)
+    self.assertGreaterEqual(float(jnp.min(vals)), 0.0)
+    self.assertLessEqual(float(jnp.max(vals)), 1.0)
+    self.assertGreaterEqual(float(jnp.min(slopes)), -1e-12)
+    self.assertLessEqual(float(jnp.max(slopes)), 1.0 + 1e-12)
+
+    pts = jnp.array([-0.1, 0.0, 0.1, 0.9, 1.0, 1.1])
+    expected = jnp.array([0.0, 0.5, 1.0, 1.0, 0.5, 0.0])
+    grad_fn = jax.vmap(jax.grad(fn))
+    np.testing.assert_allclose(grad_fn(pts - 1e-9), expected, atol=1e-6)
+    np.testing.assert_allclose(grad_fn(pts + 1e-9), expected, atol=1e-6)
+
+  def test_smooth_clip_symmetric_quadratic_edge_cases(self):
+    xs = jnp.array([-1.0, 0.0, 0.5, 1.0, 2.0])
+    np.testing.assert_allclose(
+        math_utils.smooth_clip(
+            xs, 0.0, 1.0, lower_margin=0.0, upper_margin=0.0
+        ),
+        jnp.clip(xs, 0.0, 1.0),
+    )
+    fn = lambda x, m: math_utils.smooth_clip(
+        x, 0.0, 1.0, lower_margin=m, upper_margin=m
+    )
+    for x_val in (-jnp.inf, jnp.inf):
+      grads = jax.grad(fn, argnums=(0, 1))(jnp.array(x_val), jnp.array(0.1))
+      self.assertTrue(all(np.isfinite(float(g)) for g in grads))
+    self.assertTrue(
+        np.all(
+            np.isnan(
+                math_utils.smooth_clip(
+                    xs, 0.0, 1.0, lower_margin=jnp.nan, upper_margin=0.1
+                )
+            )
+        )
+    )
+    out = math_utils.smooth_clip(
+        jnp.array([0.05, 0.5], dtype=jnp.bfloat16),
+        0.0,
+        1.0,
+        lower_margin=0.1,
+        upper_margin=0.1,
+    )
+    self.assertEqual(out.dtype, jnp.bfloat16)
 
   @parameterized.named_parameters(
       dict(testcase_name='log_scale', log_scale=True),
