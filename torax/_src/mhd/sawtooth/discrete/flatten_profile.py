@@ -19,8 +19,8 @@ import dataclasses
 import jax
 from jax import numpy as jnp
 from torax._src import array_typing
+from torax._src import constants
 from torax._src import math_utils
-from torax._src.core_profiles import initialization
 from torax._src.fvm import cell_variable
 from torax._src.geometry import geometry
 
@@ -44,8 +44,8 @@ def flatten_density_profile(
   and gradient at the mixing radius.
 
   The unknown quantity is the value of the redistributed profile at the q=1
-  surface. This is calculated by ensuring that volume integrals are conserved,
-  e.g. for conservation of particles, energy, currents.
+  surface. This is calculated by ensuring that the volume integral is conserved
+  (conservation of particle number).
 
   Args:
     rho_norm_q1: The normalized radius of the q=1 surface.
@@ -61,7 +61,6 @@ def flatten_density_profile(
   """
 
   original_density = jnp.asarray(original_density_profile.value)
-  ones = jnp.ones_like(original_density)
 
   new_profile = _redistribute_profile(
       rho_norm_q1=rho_norm_q1,
@@ -70,8 +69,8 @@ def flatten_density_profile(
       flattening_factor=flattening_factor,
       original_profile=original_density,
       geo=geo,
-      pre_crash_weight=ones,
-      post_crash_weight=ones,
+      pre_crash_weight=geo.vpr,
+      post_crash_weight=geo.vpr,
   )
 
   return dataclasses.replace(
@@ -103,8 +102,8 @@ def flatten_temperature_profile(
   and gradient at the mixing radius.
 
   The unknown quantity is the value of the redistributed profile at the q=1
-  surface. This is calculated by ensuring that volume integrals are conserved,
-  e.g. for conservation of particles, energy, currents.
+  surface. This is calculated by ensuring that the density-weighted volume
+  integral is conserved (conservation of thermal energy).
 
   Args:
     rho_norm_q1: The normalized radius of the q=1 surface.
@@ -126,7 +125,7 @@ def flatten_temperature_profile(
   original_density = jnp.asarray(original_density_profile.value)
   flattened_density = jnp.asarray(flattened_density_profile.value)
 
-  # Weight by densities to enforce energy conservation.
+  # Weight by density * vpr to enforce volume-integrated energy conservation.
   new_temperature = _redistribute_profile(
       rho_norm_q1=rho_norm_q1,
       rho_norm_mixing=rho_norm_mixing,
@@ -134,8 +133,8 @@ def flatten_temperature_profile(
       flattening_factor=flattening_factor,
       original_profile=original_temperature,
       geo=geo,
-      pre_crash_weight=original_density,
-      post_crash_weight=flattened_density,
+      pre_crash_weight=original_density * geo.vpr,
+      post_crash_weight=flattened_density * geo.vpr,
   )
 
   return dataclasses.replace(
@@ -153,39 +152,38 @@ def flatten_current_profile(
     flattening_factor: array_typing.FloatScalar,
     original_psi_profile: cell_variable.CellVariable,
     original_j_toroidal_total_profile: array_typing.FloatVector,
-    I_p_total: array_typing.FloatScalar,
     geo: geometry.Geometry,
 ) -> cell_variable.CellVariable:
   """Redistributes a poloidal flux profile while preserving total current.
 
-  This function redistributes a profile due to a sawtooth crash by modifying
-  the profile from the magnetic axis up to the mixing radius. The profile is
-  (roughly) flattened between the magnetic axis and the q=1 surface using a
-  smoothstep shape. Between the q=1 surface and the mixing radius, the profile
-  transitions via a cubic Hermite spline matching the original profile value
-  and gradient at the mixing radius.
+  This function redistributes a current profile due to a sawtooth crash by
+  modifying the profile from the magnetic axis up to the mixing radius. The
+  profile is (roughly) flattened between the magnetic axis and the q=1 surface
+  using a smoothstep shape. Between the q=1 surface and the mixing radius, the
+  profile transitions via a cubic Hermite spline matching the original profile
+  value and gradient at the mixing radius.
 
-  The unknown quantity is the value of the redistributed profile at the q=1
-  surface. This is calculated by ensuring that volume integrals are conserved,
-  e.g. for conservation of particles, energy, currents.
+  The redistributed toroidal current density preserves the enclosed toroidal
+  current (poloidal cross-section area integral) within the mixing radius. The
+  poloidal flux perturbation is then integrated inward from the outer boundary
+  directly on the FVM grid, leaving psi, j_toroidal_total, and boundary
+  conditions strictly unchanged outside the redistribution zone.
 
   Args:
     rho_norm_q1: The normalized radius of the q=1 surface.
     rho_norm_mixing: The normalized radius of the mixing surface.
-    redistribution_mask: boolean mask for the redistribution zone inside the
+    redistribution_mask: Boolean mask for the redistribution zone inside the
       mixing radius.
     flattening_factor: The factor by which the profile is flattened.
-    original_psi_profile: The original poloidal flux profile.
+    original_psi_profile: The original poloidal flux profile [Wb].
     original_j_toroidal_total_profile: The original j_toroidal_total profile
-      already precalculated and consistent with the psi profile.
-    I_p_total: The total plasma current [A].
+      [A/m^2] already precalculated and consistent with the psi profile.
     geo: The geometry of the simulation at this time slice.
 
   Returns:
-    The redistributed poloidal flux profile.
+    The redistributed poloidal flux profile [Wb].
   """
 
-  ones = jnp.ones_like(original_j_toroidal_total_profile)
   new_j_toroidal_total = _redistribute_profile(
       rho_norm_q1=rho_norm_q1,
       rho_norm_mixing=rho_norm_mixing,
@@ -193,31 +191,41 @@ def flatten_current_profile(
       flattening_factor=flattening_factor,
       original_profile=original_j_toroidal_total_profile,
       geo=geo,
-      pre_crash_weight=ones,
-      post_crash_weight=ones,
+      pre_crash_weight=geo.spr,
+      post_crash_weight=geo.spr,
   )
 
-  # Construct a new psi profile using the new j_toroidal_total profile.
-  # Since we will need to use a hires j_toroidal_total profile, we expect a
-  # minor deviation from the conserved current.
-  # TODO(b/317360481). Come up with a better way to conserve current through
-  # the j-->psi conversion.
+  delta_j = new_j_toroidal_total - original_j_toroidal_total_profile
 
-  new_j_toroidal_total_hires = jnp.interp(
-      geo.rho_hires_norm, geo.rho_norm, new_j_toroidal_total
+  # Cumulative change in enclosed toroidal current at interior faces
+  # (1 .. n_rho - 1). Because area_integration(delta_j) == 0 inside
+  # redistribution_mask, delta_I is analytically zero at and beyond the mixing
+  # radius; masking removes any floating-point cancellation residual so psi is
+  # strictly unchanged outside the redistribution zone.
+  delta_I_face_inner = jnp.where(
+      redistribution_mask[1:],
+      math_utils.cumulative_area_integration(delta_j, geo)[:-1],
+      0.0,
+  )
+  delta_dpsi_drho_inner = (
+      delta_I_face_inner
+      * (16.0 * jnp.pi**3 * constants.CONSTANTS.mu_0 * geo.Phi_b)
+      / (geo.g2g3_over_rhon_face[1:-1] * geo.F_face[1:-1])
   )
 
-  new_psi = initialization.update_psi_from_j(
-      I_p_total, geo, new_j_toroidal_total_hires
+  # Integrate inward from the outer boundary using the 2-point cell spacings
+  # matching the FVM diffusion operator, preserving psi outside the mixing
+  # radius as well as both right-boundary value and gradient. On non-uniform
+  # grids, j_toroidal_total recomputed from psi uses the 3-point face_grad
+  # stencil, so inside the mixing radius it does not exactly equal
+  # new_j_toroidal_total; the enclosed current at and beyond the mixing radius
+  # is unaffected.
+  delta_psi_steps = delta_dpsi_drho_inner * original_psi_profile.cell_spacings
+  delta_psi_inner = -jnp.cumsum(delta_psi_steps[::-1])[::-1]
+  delta_psi = jnp.concatenate(
+      [delta_psi_inner, jnp.zeros((1,), dtype=delta_psi_inner.dtype)]
   )
-
-  # Shift the new psi profile to match the original psi profile at the
-  # face boundary.
-  new_psi = (
-      new_psi.value
-      - new_psi.face_value()[-1]
-      + original_psi_profile.face_value()[-1]
-  )
+  new_psi = original_psi_profile.value + delta_psi
 
   return dataclasses.replace(
       original_psi_profile,
@@ -225,7 +233,6 @@ def flatten_current_profile(
   )
 
 
-@jax.jit
 def _redistribute_profile(
     rho_norm_q1: array_typing.FloatScalar,
     rho_norm_mixing: array_typing.FloatScalar,
@@ -252,19 +259,20 @@ def _redistribute_profile(
   3. Outside the mixing radius, the profile is unchanged.
 
   The overall value of the profile at the q=1 surface is scaled so that the
-  integrated quantity (e.g. total particle number, thermal energy, or enclosed
-  current) is conserved. The weighting profiles (`pre_crash_weight` and
-  `post_crash_weight`) can be used to conserve a weighted integral.
-  For example, for energy conservation when the temperature profile is
-  flattened, the density profile should be used as a weighting profile.
+  weighted integral over `rho_norm` (e.g. total particle number, thermal energy,
+  or enclosed current) is conserved. `pre_crash_weight` and `post_crash_weight`
+  include both the geometric integration Jacobian (`geo.vpr` for volume
+  integrals, `geo.spr` for poloidal cross-section area integrals) and any
+  physical weighting (e.g. density when flattening temperature).
 
   Derivation:
     Let y_orig(rho) be the original profile before the crash,
     y_mix = y_orig(rho_mix), and y'_mix = dy_orig/drho(rho_mix).
-    Let w_pre(rho) and w_post(rho) be pre- and post-crash weighting profiles.
+    Let w_pre(rho) and w_post(rho) be pre- and post-crash weighting profiles
+    (including the radial integration Jacobian vpr or spr).
 
     The conserved original integrated quantity inside the mixing radius is:
-      I_orig = int_{rho <= rho_mix} y_orig(rho) * w_pre(rho) dV
+      I_orig = int_{rho <= rho_mix} y_orig(rho) * w_pre(rho) drho
 
     Let C be the redistributed profile value at the q=1 surface (rho_norm_q1).
     Inside q=1 (rho<=rho_q1), with normalized coordinate r(rho) = rho / rho_q1:
@@ -279,14 +287,14 @@ def _redistribute_profile(
       y_new(rho) = C * h00(xi) + y_mix * h01(xi) + (drho_mix * y'_mix) * h11(xi)
 
     Since y_new(rho) is affine in C, the redistributed integral decomposes as:
-      I_new = int_{rho <= rho_mix} y_new(rho) * w_post(rho) dV
+      I_new = int_{rho <= rho_mix} y_new(rho) * w_post(rho) drho
             = C * I_core + I_edge
 
     where:
-      I_core = int_{rho <= rho_q1} core_shape * w_post dV
-             + int_{rho_q1 < rho <= rho_mix} h00 * w_post dV
+      I_core = int_{rho <= rho_q1} core_shape * w_post drho
+             + int_{rho_q1 < rho <= rho_mix} h00 * w_post drho
       I_edge = int_{rho_q1 < rho <= rho_mix}
-                 (y_mix * h01 + drho_mix * y'_mix * h11) * w_post dV
+                 (y_mix * h01 + drho_mix * y'_mix * h11) * w_post drho
 
     Setting I_new = I_orig gives the analytical solution for C:
       C = (I_orig - I_edge) / I_core
@@ -298,10 +306,12 @@ def _redistribute_profile(
     flattening_factor: Factor controlling core gradient (1.0 for flat core).
     original_profile: The original 1D profile array to be redistributed.
     geo: The geometry of the simulation at this time slice.
-    pre_crash_weight: Weighting profile for the original profile integral (e.g.
-      original density when flattening temperature).
-    post_crash_weight: Weighting profile for redistributed shape integrals (e.g.
-      redistributed density when flattening temperature).
+    pre_crash_weight: Weighting profile (including `geo.vpr` or `geo.spr`) for
+      the original profile integral (e.g. `original_density * geo.vpr` when
+      flattening temperature).
+    post_crash_weight: Weighting profile (including `geo.vpr` or `geo.spr`) for
+      redistributed shape integrals (e.g. `flattened_density * geo.vpr` when
+      flattening temperature).
 
   Returns:
     The redistributed 1D profile array.
@@ -354,13 +364,13 @@ def _redistribute_profile(
   )
 
   # Integrals for analytical solution of C (profile value at q=1).
-  core_shape_integral = math_utils.volume_integration(
+  core_shape_integral = math_utils.cell_integration(
       core_scale_weight * post_crash_weight, geo
   )
-  edge_shape_integral = math_utils.volume_integration(
+  edge_shape_integral = math_utils.cell_integration(
       edge_scale_weight * post_crash_weight, geo
   )
-  original_integrated_quantity = math_utils.volume_integration(
+  original_integrated_quantity = math_utils.cell_integration(
       jnp.where(redistribution_mask, original_profile * pre_crash_weight, 0.0),
       geo,
   )
