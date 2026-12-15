@@ -25,6 +25,7 @@ from torax._src.config import runtime_params as runtime_params_lib
 from torax._src.core_profiles import core_profiles as core_profiles_lib
 from torax._src.geometry import geometry
 from torax._src.mhd.sawtooth.discrete import runtime_params as sawtooth_runtime_params
+from torax._src.time_step_calculator import time_step_constraint as time_step_constraint_lib
 from torax._src.torax_pydantic import torax_pydantic
 
 
@@ -80,6 +81,16 @@ class TriggerModel(static_dataclass.StaticDataclass, abc.ABC):
       core_profiles: core_profiles_lib.CoreProfiles,
   ) -> tuple[array_typing.BoolScalar, array_typing.FloatScalar]:
     """Indicates if a crash is triggered and the radius of the q=1 surface."""
+
+  def time_step_constraint(
+      self,
+      runtime_params: runtime_params_lib.RuntimeParams,
+      geo: geometry.Geometry,
+      core_profiles: core_profiles_lib.CoreProfiles,
+  ) -> time_step_constraint_lib.TimeStepConstraint | None:
+    """Returns optional timestep constraints for the current step."""
+    del runtime_params, geo, core_profiles
+    return None
 
 
 class TriggerConfig(torax_pydantic.ConfigBase):

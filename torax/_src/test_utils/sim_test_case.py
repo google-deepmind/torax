@@ -217,15 +217,9 @@ class SimTestCase(parameterized.TestCase):
     if (
         max_steps is None
         and torax_config.time_step_calculator.max_steps is None
+        and not torax_config.time_step_calculator.supports_default_max_steps
     ):
-      try:
-        max_steps = torax_config.time_step_calculator.default_max_steps(
-            dynamic_sawteeth_enabled=(
-                torax_config.mhd.discrete_sawtooth is not None
-            )
-        )
-      except NotImplementedError:
-        max_steps = len(ref_time) * 2
+      max_steps = len(ref_time) * 2
 
     state_history = run_simulation.run_simulation(
         torax_config,
