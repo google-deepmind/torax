@@ -14,7 +14,6 @@
 
 from typing import Final, Sequence
 from absl.testing import absltest
-from absl.testing import parameterized
 import imas
 import numpy as np
 import torax
@@ -23,6 +22,7 @@ from torax._src.imas_tools.input import loader
 from torax._src.imas_tools.output import core_profiles as output_core_profiles
 from torax._src.orchestration import run_simulation
 from torax._src.output_tools import output_keys
+from torax._src.test_utils import default_configs
 from torax._src.test_utils import sim_test_case
 from torax._src.torax_pydantic import config
 
@@ -38,39 +38,39 @@ _ALL_PROFILES: Final[Sequence[str]] = (
 # pylint: disable=invalid-name
 class CoreProfilesTest(sim_test_case.SimTestCase):
 
-  @parameterized.parameters([
-      dict(ids_out=imas.IDSFactory().core_profiles()),
-      dict(ids_out=imas.IDSFactory().plasma_profiles()),
-  ])
-  def test_save_profiles_to_IMAS(
-      self,
-      ids_out,
-  ):
+  def test_save_profiles_to_IMAS(self):
     """Test to check that multiple time slice can be saved into an IDS."""
-    # Run sim
-    config_dict = self._get_config_dict("test_iterhybrid_rampup_short.py")
+    config_dict = default_configs.get_fast_sim_config_dict(geometry="chease")
+    config_dict["plasma_composition"] = {
+        "main_ion": {"D": 0.5, "T": 0.5},
+    }
     torax_config = config.ToraxConfig.from_dict(config_dict)
     state_history = torax.run_simulation(
         torax_config,
         log_timestep_info=False,
         progress_bar=False,
     )
-    # Save output profiles to IDS
+    # Save output profiles to both core_profiles and plasma_profiles IDSs.
     post_processed_outputs = state_history.post_processed_outputs
     core_profiles = state_history.core_profiles
     core_sources = state_history.core_sources
     geometry = state_history.geometries
     times = state_history.times
-    filled_ids = output_core_profiles.core_profiles_to_IMAS(
-        torax_config,
-        post_processed_outputs,
-        core_profiles,
-        core_sources,
-        geometry,
-        times,
-        ids_out,
-    )
-    filled_ids.validate()
+    for ids_name, ids_out in (
+        ("core_profiles", imas.IDSFactory().core_profiles()),
+        ("plasma_profiles", imas.IDSFactory().plasma_profiles()),
+    ):
+      with self.subTest(ids_out=ids_name):
+        filled_ids = output_core_profiles.core_profiles_to_IMAS(
+            torax_config,
+            post_processed_outputs,
+            core_profiles,
+            core_sources,
+            geometry,
+            times,
+            ids_out,
+        )
+        filled_ids.validate()
 
   def test_round_trip_with_IMAS_profiles(
       self,
@@ -156,7 +156,9 @@ class CoreProfilesTest(sim_test_case.SimTestCase):
     atol = 0
 
     # Input core_profiles reading and config loading
-    config_dict = self._get_config_dict("test_iterhybrid_rampup_short.py")
+    config_dict = default_configs.get_fast_sim_config_dict(
+        geometry="chease", n_rho=25
+    )
     # path = "core_profiles_15MA_DT_50_50_flat_top_slice.nc"
     path = "core_profiles_ddv4_iterhybrid_rampup_conditions.nc"
     initial_core_profiles = loader.load_imas_data(path, "core_profiles")
@@ -196,7 +198,6 @@ class CoreProfilesTest(sim_test_case.SimTestCase):
         t_initial=0.0,
         main_ions_symbols=["D", "T"],
     )
-    config_dict["geometry"]["n_rho"] = 25
     config_dict["profile_conditions"] = core_profiles_conditions
     config_dict["plasma_composition"] = plasma_composition
 
