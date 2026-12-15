@@ -38,7 +38,6 @@ from torax._src.sources import core_sources as core_sources_lib
 from torax._src.test_utils import core_profile_helpers
 from torax._src.test_utils import default_configs
 from torax._src.test_utils import default_sources
-from torax._src.test_utils import sim_test_case
 from torax._src.torax_pydantic import config
 from torax._src.transport_model import transport_coeffs
 
@@ -47,22 +46,23 @@ from torax._src.transport_model import transport_coeffs
 
 class PostProcessingTest(parameterized.TestCase):
 
-  def setUp(self):
-    super().setUp()
+  @classmethod
+  def setUpClass(cls):
+    super().setUpClass()
     config_dict = default_configs.get_default_config_dict()
     config_dict['sources'] = default_sources.get_default_source_config()
     torax_config = config.ToraxConfig.from_dict(config_dict)
-    self.models = torax_config.build_models()
-    self.core_profiles, self.runtime_params, self.geo = (
+    cls.models = torax_config.build_models()
+    cls.core_profiles, cls.runtime_params, cls.geo = (
         core_profile_helpers.make_initial_inputs(torax_config)
     )
     # Make some dummy source profiles.
-    ones = np.ones_like(self.geo.rho)
-    self.source_profiles = core_sources_lib.CoreSources(
+    ones = np.ones_like(cls.geo.rho)
+    cls.source_profiles = core_sources_lib.CoreSources(
         bootstrap_current=bootstrap_current_base.BootstrapCurrent.zeros(
-            self.geo
+            cls.geo
         ),
-        qei=core_sources_lib.QeiInfo.zeros(self.geo),
+        qei=core_sources_lib.QeiInfo.zeros(cls.geo),
         sources={
             'fusion': core_sources_lib.SourceOutput(
                 power_density_i=ones,
@@ -558,15 +558,20 @@ class PostProcessingTest(parameterized.TestCase):
       )
 
 
-class PostProcessingSimTest(sim_test_case.SimTestCase):
+class PostProcessingSimTest(absltest.TestCase):
   """Tests for the cumulative outputs."""
 
   def test_cumulative_energies_match_power_integrals(self):
     """Tests E_fusion and E_external are calculated correctly."""
-
-    # Use a test config with both external and fusion sources.
-    config_name = 'test_all_transport_fusion_qlknn.py'
-    torax_config = self._get_torax_config(config_name)
+    config_dict = default_configs.get_fast_sim_config_dict(t_final=0.3)
+    config_dict['plasma_composition'] = {
+        'main_ion': {'D': 0.5, 'T': 0.5},
+    }
+    config_dict['sources'].update({
+        'fusion': {},
+        'ohmic': {},
+    })
+    torax_config = config.ToraxConfig.from_dict(config_dict)
 
     state_history = run_simulation.run_simulation(torax_config, max_steps=100)
     p_fusion = state_history._stacked_post_processed_outputs.P_alpha_total
