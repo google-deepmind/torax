@@ -157,6 +157,8 @@ def finalize_outputs(
     input_post_processed_outputs: post_processing.PostProcessedOutputs,
     time_step_calculator_state_t: time_step_calculator_state_lib.TimeStepCalculatorState,
     model_state_t: model_state_lib.ModelState,
+    *,
+    update_time_step_calculator_state: bool | jax.Array = True,
 ) -> tuple[sim_state.SimState, post_processing.PostProcessedOutputs]:
   """Returns the final state and post-processed outputs."""
   updated_solver_state = convertors.solver_x_tuple_to_solver_state(
@@ -187,13 +189,16 @@ def finalize_outputs(
       time_step_calculator_state=time_step_calculator_state_t,
   )
 
-  # Update the time step calculator state.
+  # Update the time step calculator state unless preserving it (e.g., on an
+  # externally truncated step <= min_dt).
   # time_step_calculator_state_t is the state before this time step, and
   # time_step_calculator_state_t_plus_dt is the state after this time step.
-  time_step_calculator_state_t_plus_dt = (
-      models.time_step_calculator.get_updated_state(
+  time_step_calculator_state_t_plus_dt = jax.lax.cond(
+      update_time_step_calculator_state,
+      lambda: models.time_step_calculator.get_updated_state(
           sim_state=output_state,
-      )
+      ),
+      lambda: time_step_calculator_state_t,
   )
   output_state = dataclasses.replace(
       output_state,

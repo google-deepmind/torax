@@ -21,6 +21,8 @@ trigger_model
 
 .. torax_config:: torax._src.mhd.sawtooth.discrete.simple_trigger.SimpleTriggerConfig
 
+.. torax_config:: torax._src.mhd.sawtooth.discrete.prescribed_trigger.PrescribedTriggerConfig
+
 redistribution_model
 --------------------
 
