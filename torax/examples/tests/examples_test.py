@@ -37,6 +37,12 @@ class ExamplesTest(parameterized.TestCase):
     )
     self.assertIsInstance(torax_config, config.ToraxConfig)
 
+  def test_basic_config_step_budget(self):
+    example_path = config_loader.example_config_paths()['basic_config']
+    torax_config = config_loader.build_torax_config_from_file(example_path)
+    self.assertIsNotNone(torax_config.time_step_calculator.max_steps)
+    self.assertGreater(torax_config.time_step_calculator.max_steps, 0)
+
 
 if __name__ == '__main__':
   absltest.main()
