@@ -17,6 +17,7 @@
 from absl.testing import absltest
 from absl.testing import parameterized
 import jax
+from torax._src.config import build_runtime_params
 from torax._src.internal_boundary_conditions import (
     internal_boundary_conditions as internal_boundary_conditions_lib,
 )
@@ -42,15 +43,30 @@ class TGLFTransportModelTest(parameterized.TestCase):
   )
   def test_call(self, jit: bool):
     """Tests that the model can be called and executes real TGLF calculations."""
+    # Build initial profiles with default prescribed transport so TGLF is only
+    # evaluated once in the test call below.
+    base_config = config.ToraxConfig.from_dict(
+        default_configs.get_default_config_dict()
+    )
+    core_profiles, _, geo = core_profile_helpers.make_initial_inputs(
+        base_config
+    )
+
     config_dict = default_configs.get_default_config_dict()
     config_dict["transport"] = {
-        "core_transport_models": {"tglf": {"model_name": "tglf"}},
+        "core_transport_models": {
+            "tglf": {
+                "model_name": "tglf",
+                "n_processes": 2,
+                "n_cores_per_process": 1,
+            }
+        },
     }
     torax_config = config.ToraxConfig.from_dict(config_dict)
     transport_model = torax_config.transport.build_transport_model()
-    core_profiles, runtime_params, geo = (
-        core_profile_helpers.make_initial_inputs(torax_config)
-    )
+    runtime_params = build_runtime_params.RuntimeParamsProvider.from_config(
+        torax_config
+    )(t=0.0)
 
     model_call = (
         jax.jit(transport_model.__call__) if jit else transport_model.__call__

@@ -234,7 +234,7 @@ class ImpurityFractionsTest(parameterized.TestCase):
             'T_e': {0: {0: 15.0, 1: 1.0}},
             'n_e': {0: {0: 1.2e20, 1: 0.8e20}},
         },
-        'geometry': {'model_name': 'circular'},
+        'geometry': {'model_name': 'circular', 'n_rho': 4},
         'sources': {},
         'transport': {
             'core_transport_models': {
@@ -246,7 +246,7 @@ class ImpurityFractionsTest(parameterized.TestCase):
         'time_step_calculator': {
             'calculator_type': 'fixed',
             'dt': 1.0,
-            't_final': 5.0,
+            't_final': 2.0,
         },
         'pedestal': {},
     }
