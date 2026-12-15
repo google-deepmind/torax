@@ -53,7 +53,9 @@ class DiscreteSawtoothConfig(torax_pydantic.ConfigBase):
       pydantic.Field(discriminator='model_name')
   )
 
-  crash_step_duration: torax_pydantic.Second = 1e-5
+  crash_step_duration: torax_pydantic.Second = pydantic.Field(
+      default=1e-5, gt=0.0, allow_inf_nan=False
+  )
 
   def build_models(self) -> discrete_models.DiscreteSawtoothModels:
     return discrete_models.DiscreteSawtoothModels(
