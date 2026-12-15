@@ -83,6 +83,7 @@ class JaxUtilsTest(parameterized.TestCase):
 
     with self.assertRaises(RuntimeError):
       f(jnp.array(-1.0))
+      jax.effects_barrier()
 
   def test_error_if_passes_under_jit(self):
     """Test that error_if passes without error under jax.jit."""
