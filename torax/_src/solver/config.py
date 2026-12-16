@@ -229,7 +229,9 @@ class NewtonRaphsonThetaMethodConfig(SolverConfigBase):
   ] = enums.InitialGuessMode.LINEAR
   n_max_iterations: pydantic.NonNegativeInt = 30
   residual_tol: float = 1e-5
-  residual_coarse_tol: float = 1e-2
+  # TODO(b/590388748): Consider removing residual_coarse_tol altogether in V3,
+  # as it is less necessary after the solver improvements.
+  residual_coarse_tol: float = 1e-3
   tau_min: float = 0.01
   vmap_linesearch: Annotated[bool, torax_pydantic.JAX_STATIC] = False
   max_linesearch_steps: Annotated[

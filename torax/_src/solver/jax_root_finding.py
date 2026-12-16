@@ -63,7 +63,7 @@ def root_newton_raphson(
     *,
     maxiter: int = 30,
     tol: float = 1e-5,
-    coarse_tol: float = 1e-2,
+    coarse_tol: float = 1e-3,
     delta_reduction_factor: float = 0.5,
     tau_min: float = 0.01,
     sufficient_decrease: float = 1e-4,
