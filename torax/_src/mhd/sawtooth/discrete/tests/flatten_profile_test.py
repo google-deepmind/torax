@@ -227,6 +227,26 @@ class FlattenProfileTest(parameterized.TestCase):
             err_msg='Profile changed outside mixing radius',
         )
 
+  # With rho_norm_q1 beyond the last cell center, the mixing radius clamps to
+  # the last cell center and the last cell lies outside the mixing zone.
+  @parameterized.parameters(0.99, 1.0)
+  def test_density_conserved_when_q1_beyond_last_cell(self, rho_norm_q1: float):
+    initial_profile = self._create_profile(
+        5.0 - 4.0 * np.linspace(0, 1, _NRHO) ** 2
+    )
+    rho_norm_mixing = float(self.geo.rho_norm[-1])
+    flattened_profile = flatten_profile.flatten_density_profile(
+        rho_norm_q1=jnp.array(rho_norm_q1),
+        rho_norm_mixing=jnp.array(rho_norm_mixing),
+        redistribution_mask=self._get_redistribution_mask(rho_norm_mixing),
+        flattening_factor=jnp.array(1.01),
+        original_density_profile=initial_profile,
+        geo=self.geo,
+    )
+    self._check_total_conservation(
+        initial_profile.value, flattened_profile.value
+    )
+
   @parameterized.named_parameters(
       dict(
           testcase_name='peaked_density_hollow_temperature',

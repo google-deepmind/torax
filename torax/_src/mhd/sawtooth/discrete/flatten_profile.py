@@ -334,8 +334,10 @@ def _redistribute_profile(
   r_core = rho_norm / rho_norm_q1
   xi_mix = (rho_norm - rho_norm_q1) / drho_mix
 
-  # Zone masks.
-  flat_zone_mask = rho_norm <= rho_norm_q1
+  # Zone masks. Restrict the flat zone to the redistribution mask so that a
+  # q = 1 surface beyond the last mixed cell cannot add unmixed cells to the
+  # shape integrals.
+  flat_zone_mask = (rho_norm <= rho_norm_q1) & redistribution_mask
   mixing_zone_mask = redistribution_mask & ~flat_zone_mask
 
   # 1. Core shape (rho <= rho_q1): smoothstep with zero gradient on-axis
