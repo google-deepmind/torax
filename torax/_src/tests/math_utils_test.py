@@ -278,6 +278,34 @@ class MathUtilsTest(parameterized.TestCase):
             ),
         )
 
+  def test_face_grid_gradient_exact_for_quadratic_on_nonuniform_grid(self):
+    x_face = jnp.asarray(1.0 - (1.0 - np.linspace(0.0, 1.0, 21)) ** 1.5)
+    grad = math_utils.face_grid_gradient(
+        2.0 + 3.5 * x_face + 1.5 * x_face**2, x_face
+    )
+    np.testing.assert_allclose(grad[0], 0.0, atol=1e-12)
+    np.testing.assert_allclose(grad[1:-1], 3.5 + 3.0 * x_face[1:-1], rtol=1e-12)
+
+  def test_face_grid_gradient_isolates_masked_faces(self):
+    x_face = jnp.asarray(1.0 - (1.0 - np.linspace(0.0, 1.0, 21)) ** 1.5)
+    linear_vals = 2.0 + 3.5 * x_face
+    ibc_face = 15
+    two_point_mask = (
+        jnp.zeros_like(x_face, dtype=bool).at[ibc_face:-1].set(True)
+    )
+
+    grad_linear = math_utils.face_grid_gradient(
+        linear_vals, x_face, two_point_mask=two_point_mask
+    )
+    np.testing.assert_allclose(grad_linear[1:], 3.5, rtol=1e-12)
+    perturbed = linear_vals.at[ibc_face + 1 :].set(1e6)
+    grad_perturbed = math_utils.face_grid_gradient(
+        perturbed, x_face, two_point_mask=two_point_mask
+    )
+    np.testing.assert_allclose(
+        grad_perturbed[: ibc_face + 1], grad_linear[: ibc_face + 1], rtol=1e-12
+    )
+
   @parameterized.parameters(5, 50)
   def test_cumulative_cell_integration(self, num_cell_grid_points: int):
     """Tests cumulative_cell_integration against cell_integration."""

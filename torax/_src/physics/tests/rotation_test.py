@@ -214,6 +214,50 @@ class RotationTest(absltest.TestCase):
     _, dv_ExB = jax.jvp(fn, (jnp.array(1.0),), (jnp.array(1.0),))
     self.assertTrue(np.all(np.isfinite(dv_ExB)))
 
+  def test_calculate_rotation_two_point_mask_isolates_ibc_cliff(self):
+    # Non-uniform grid (refined near edge) where a 3-point face_grad stencil at
+    # the IBC boundary face would otherwise sample into the steep pedestal.
+    linear = np.linspace(0.0, 1.0, 21)
+    face_centers = 1.0 - (1.0 - linear) ** 1.5
+    geo = (
+        circular_geometry.CircularConfig(face_centers=face_centers, a_minor=1.0)
+        .build_runtime_params(0.0)
+        .geometry
+    )
+    ibc_start = 15
+    two_point_mask = jnp.zeros(geo.rho_face_norm.shape, dtype=bool)
+    two_point_mask = two_point_mask.at[ibc_start:-1].set(True)
+
+    base_p = jnp.asarray(1e5 * (1.0 - geo.rho_norm))
+    steep_p = base_p.at[ibc_start + 1 :].set(1e3)
+
+    def _run_er(pressure_vals):
+      return rotation.calculate_rotation(
+          psi=core_profile_helpers.make_constant_core_profile(geo, 1.0),
+          n_i=core_profile_helpers.make_constant_core_profile(geo, 1e20),
+          Z_i_face=jnp.ones_like(geo.rho_face_norm),
+          toroidal_angular_velocity=(
+              core_profile_helpers.make_constant_core_profile(geo, 0.0)
+          ),
+          poloidal_velocity=core_profile_helpers.make_constant_core_profile(
+              geo, 0.0
+          ),
+          pressure_total_i=cell_variable.CellVariable(
+              value=pressure_vals,
+              face_centers=geo.rho_face_norm,
+              right_face_constraint=jnp.array(1e3),
+              right_face_grad_constraint=None,
+          ),
+          geo=geo,
+          two_point_mask=two_point_mask,
+      ).Er
+
+    er_base = _run_er(base_p)
+    er_steep = _run_er(steep_p)
+    np.testing.assert_allclose(
+        er_steep[: ibc_start + 1], er_base[: ibc_start + 1], rtol=1e-12
+    )
+
 
 if __name__ == "__main__":
   absltest.main()

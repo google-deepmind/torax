@@ -53,6 +53,7 @@ def _calculate_radial_electric_field(
     B_pol_face: array_typing.FloatVector,
     B_tor_face: array_typing.FloatVector,
     geo: geometry.Geometry,
+    two_point_mask: array_typing.BoolVectorFace | None = None,
 ) -> tuple[
     array_typing.FloatVectorFace,
     array_typing.FloatVectorFace,
@@ -82,6 +83,9 @@ def _calculate_radial_electric_field(
     B_pol_face: Flux-surface-averaged poloidal magnetic field on the face grid.
     B_tor_face: Flux-surface-averaged toroidal magnetic field on the face grid.
     geo: Geometry object.
+    two_point_mask: Optional boolean face mask indicating where to use a 2-point
+      stencil for `dpi/dr` so steep IBC/pedestal gradients do not leak across
+      the boundary on non-uniform grids.
 
   Returns:
     Er: Radial electric field [V/m] on the face grid.
@@ -91,7 +95,10 @@ def _calculate_radial_electric_field(
   """
   # Calculate dpi/dr with respect to a midplane-averaged radial coordinate.
   dpi_dr = pressure_total_i.face_grad(
-      x=geo.r_mid, x_left=geo.r_mid_face[0], x_right=geo.r_mid_face[-1]
+      x=geo.r_mid,
+      x_left=geo.r_mid_face[0],
+      x_right=geo.r_mid_face[-1],
+      two_point_mask=two_point_mask,
   )
 
   # Calculate Er
@@ -132,6 +139,7 @@ def calculate_rotation(
     poloidal_velocity: cell_variable.CellVariable,
     pressure_total_i: cell_variable.CellVariable,
     geo: geometry.Geometry,
+    two_point_mask: array_typing.BoolVectorFace | None = None,
 ) -> ExBRotationOutput:
   """Calculates quantities related to the rotation of the plasma.
 
@@ -143,6 +151,9 @@ def calculate_rotation(
     poloidal_velocity: Poloidal velocity profile as a cell variable.
     pressure_total_i: Total ion pressure (thermal + fast) as a cell variable.
     geo: Geometry object.
+    two_point_mask: Optional boolean face mask indicating where to use a 2-point
+      stencil for `dpi/dr` so steep IBC/pedestal gradients do not leak across
+      the boundary on non-uniform grids.
 
   Returns:
     ExBRotationOutput with v_ExB, separated v_ExB components, and the radial
@@ -162,17 +173,16 @@ def calculate_rotation(
   B_total_squared_face = B_pol_squared_face + B_tor_face**2
   B_total_face = jnp.sqrt(B_total_squared_face)
 
-  Er, Er_poloidal_and_pressure, Er_toroidal = (
-      _calculate_radial_electric_field(
-          pressure_total_i=pressure_total_i,
-          toroidal_angular_velocity=toroidal_angular_velocity,
-          poloidal_velocity=poloidal_velocity,
-          n_i=n_i,
-          Z_i_face=Z_i_face,
-          B_pol_face=B_pol_face,
-          B_tor_face=B_tor_face,
-          geo=geo,
-      )
+  Er, Er_poloidal_and_pressure, Er_toroidal = _calculate_radial_electric_field(
+      pressure_total_i=pressure_total_i,
+      toroidal_angular_velocity=toroidal_angular_velocity,
+      poloidal_velocity=poloidal_velocity,
+      n_i=n_i,
+      Z_i_face=Z_i_face,
+      B_pol_face=B_pol_face,
+      B_tor_face=B_tor_face,
+      geo=geo,
+      two_point_mask=two_point_mask,
   )
 
   v_ExB = _calculate_v_ExB(Er, B_total_face)

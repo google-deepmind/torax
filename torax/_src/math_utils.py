@@ -134,6 +134,40 @@ def cell_to_face(
   return face_values
 
 
+@jax.jit
+def face_grid_gradient(
+    value_face: array_typing.FloatVectorFace,
+    x_face: array_typing.FloatVectorFace,
+    *,
+    two_point_mask: array_typing.BoolVectorFace | None = None,
+) -> array_typing.FloatVectorFace:
+  """Differentiates a face-grid profile with respect to a face coordinate.
+
+  Uses second-order centered differences on the possibly non-uniform grid at
+  interior faces, one-sided backward differences where `two_point_mask` is True
+  and at the outer boundary, and zero on axis. The backward differences keep
+  steep gradients in IBC-constrained cells from leaking into the core side.
+
+  Args:
+    value_face: Face-grid profile to differentiate.
+    x_face: Monotonic face-grid coordinate, e.g. midplane minor radius [m].
+    two_point_mask: Optional boolean face mask (True on faces immediately left
+      of IBC-constrained cells).
+
+  Returns:
+    Derivative `d(value_face) / d(x_face)` on the face grid.
+  """
+  d_interior = jnp.asarray(jnp.gradient(value_face, x_face))[1:-1]
+  d_back = jnp.diff(value_face) / jnp.diff(x_face)
+  if two_point_mask is not None:
+    d_interior = jnp.where(two_point_mask[1:-1], d_back[:-1], d_interior)
+  return jnp.concatenate([
+      jnp.zeros(1, dtype=value_face.dtype),
+      d_interior,
+      d_back[-1:],
+  ])
+
+
 @jax.jit(static_argnames=['axis', 'initial'])
 def cumulative_trapezoid(
     y: jax.Array,
