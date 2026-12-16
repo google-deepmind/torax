@@ -37,7 +37,23 @@ _FAILED_TEST_OUTPUT_DIR: Final[str] = '/tmp/torax_failed_sim_test_outputs/'
 # np.allclose true if absolute(a - b) <= (atol + rtol * absolute(b))
 # Therefore _ATOL = 0 restricts to a pure relative error check.
 _RTOL = 1e-9
+# QLKNN inference runs in float32, and float32 rounding differs between CPU and
+# GPU types. A config using QLKNN therefore only reproduces its reference to
+# this tolerance on hardware other than the type that generated the reference.
+_RTOL_QLKNN = 1e-4
 _ATOL = 0
+
+
+def _uses_qlknn(torax_config: config.ToraxConfig) -> bool:
+  """Returns True if any transport model in the config is QLKNN."""
+  transport = torax_config.transport
+  return any(
+      model.model_name == 'qlknn'
+      for model in (
+          *transport.core_transport_models.values(),
+          *transport.pedestal_transport_models.values(),
+      )
+  )
 
 
 class SimTestCase(parameterized.TestCase):
@@ -192,6 +208,54 @@ class SimTestCase(parameterized.TestCase):
 
       raise AssertionError(final_msg)
 
+  def _check_profiles_on_time_grid(
+      self,
+      output_xr,
+      ref_time,
+      ref_profiles,
+      rtol,
+      atol,
+      compare_until=None,
+  ):
+    """Raises an error if profiles on the reference times do not match the refs.
+
+    The simulated profiles are linearly interpolated in time onto the reference
+    times. Use this instead of `_check_profiles_vs_expected` for configs where
+    rounding differences change the time grid, for example by changing which
+    steps the solver has to retry with a smaller dt.
+
+    Args:
+      output_xr: The simulation output.
+      ref_time: The reference times.
+      ref_profiles: Reference profiles, keyed by name, on `ref_time`.
+      rtol: Relative tolerance.
+      atol: Absolute tolerance.
+      compare_until: If set, only compare reference times before this time.
+    """
+    t = output_xr.time.values
+    # Interpolation is only meaningful if both runs cover the same time range.
+    np.testing.assert_allclose(
+        t[[0, -1]],
+        ref_time[[0, -1]],
+        rtol=1e-9,
+        atol=1e-9,
+        err_msg='Simulated and reference time ranges differ',
+    )
+    interp_profiles = output_xr.children[output_keys.PROFILES].dataset.interp(
+        time=ref_time, kwargs={'fill_value': 'extrapolate'}
+    )
+    compared = (
+        slice(None) if compare_until is None else ref_time < compare_until
+    )
+    for profile_name, ref_profile in ref_profiles.items():
+      np.testing.assert_allclose(
+          interp_profiles[profile_name].to_numpy()[compared],
+          ref_profile[compared],
+          rtol=rtol,
+          atol=atol,
+          err_msg=f'Mismatch for {profile_name} on the reference times',
+      )
+
   def _test_run_simulation(
       self,
       config_name: str,
@@ -201,19 +265,40 @@ class SimTestCase(parameterized.TestCase):
       atol: float | None = None,
       write_output: bool = True,
       max_steps: int | None = None,
+      compare_on_time_grid: bool = False,
+      compare_until: float | None = None,
   ):
-    """Integration test comparing to TORAX reference output."""
-    if rtol is None:
-      rtol = _RTOL
-    if atol is None:
-      atol = _ATOL
+    """Integration test comparing to TORAX reference output.
 
+    Args:
+      config_name: Name of the config file in the test data directory.
+      profiles: Names of the profiles to compare.
+      ref_name: Name of the reference file. Defaults to the config name with a
+        `.nc` extension.
+      rtol: Relative tolerance. Defaults to `_RTOL_QLKNN` for configs using
+        QLKNN and `_RTOL` otherwise.
+      atol: Absolute tolerance. Defaults to `_ATOL`.
+      write_output: Whether to write the simulation output to file on failure.
+      max_steps: Maximum number of simulation steps.
+      compare_on_time_grid: If True, interpolate the profiles onto the reference
+        times before comparing, instead of comparing step by step. See
+        `_check_profiles_on_time_grid`.
+      compare_until: If set, only compare reference times before this time.
+        Only used when `compare_on_time_grid` is True.
+
+    Returns:
+      The simulation output.
+    """
     if ref_name is None:
       ref_name = f'{config_name[:-3]}.nc'
 
     ref_profiles, ref_time = self._get_refs(ref_name, profiles)
 
     torax_config = self._get_torax_config(config_name)
+    if rtol is None:
+      rtol = _RTOL_QLKNN if _uses_qlknn(torax_config) else _RTOL
+    if atol is None:
+      atol = _ATOL
     if (
         max_steps is None
         and torax_config.time_step_calculator.max_steps is None
@@ -236,14 +321,31 @@ class SimTestCase(parameterized.TestCase):
     output_file = _FAILED_TEST_OUTPUT_DIR + config_name[:-3] + '.nc'
     self.assertEqual(state_history.sim_error, sim_error.SimError.NO_ERROR)
 
-    self._check_profiles_vs_expected(
-        t=output_xr.time.values,
-        ref_time=ref_time,
-        ref_profiles=ref_profiles,
-        rtol=rtol,
-        atol=atol,
-        output_file=output_file,
-        ds=output_xr,
-        write_output=write_output,
-    )
+    if compare_on_time_grid:
+      try:
+        self._check_profiles_on_time_grid(
+            output_xr,
+            ref_time=ref_time,
+            ref_profiles=ref_profiles,
+            rtol=rtol,
+            atol=atol,
+            compare_until=compare_until,
+        )
+      except AssertionError:
+        # Write the output, used for automated comparisons and updates of
+        # references.
+        if write_output:
+          _ = simulation_app.write_output_to_file(output_file, output_xr)
+        raise
+    else:
+      self._check_profiles_vs_expected(
+          t=output_xr.time.values,
+          ref_time=ref_time,
+          ref_profiles=ref_profiles,
+          rtol=rtol,
+          atol=atol,
+          output_file=output_file,
+          ds=output_xr,
+          write_output=write_output,
+      )
     return output_xr

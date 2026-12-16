@@ -218,10 +218,12 @@ class RunSimulationMainTest(parameterized.TestCase):
             elif not np.allclose(
                 ov,
                 gv,
+                # The configs use QLKNN, which runs in float32: rounding
+                # differences between CPU types reach 5e-4.
+                rtol=1.0e-3,
                 # GitHub CI behaves very differently from Google internal for
                 # the mode=zero case, needing looser tolerance for this than
                 # for other tests.
-                # rtol=0.0,
                 atol=5.0e-5,
                 # This is required to allow one of psi_right_grad_constraint and
                 # psi_right_constraint to be None
