@@ -196,14 +196,17 @@ class NewtonRaphsonThetaMethodConfig(SolverConfigBase):
     residual_tol: PDE residual magnitude tolerance for successfully exiting the
       iterative solver.
     residual_coarse_tol: If the solver hits an exit criterion due to small steps
-      or many iterations, but the residual is still below `residual_coarse_tol`,
-      then the step is allowed to successfully pass, and a warning is passed to
-      the user. Note that differentiating through the Newton-Raphson solver uses
-      implicit differentiation (`jax.lax.custom_root`), which is only valid at a
-      converged root. When taking gradients through a simulation, consider
-      setting `residual_coarse_tol` equal to `residual_tol` to disable this
-      fallback and force `dt` backtracking until every step converges to
-      `residual_tol`.
+      or many iterations, but the residual is still below `residual_coarse_tol`
+      and reduced by at least `residual_coarse_rtol` relative to the initial
+      residual, then the step is allowed to successfully pass, and a warning is
+      passed to the user. Note that differentiating through the Newton-Raphson
+      solver uses implicit differentiation (`jax.lax.custom_root`), which is
+      only valid at a converged root. When taking gradients through a
+      simulation, consider setting `residual_coarse_tol` equal to `residual_tol`
+      to disable this fallback and force `dt` backtracking until every step
+      converges to `residual_tol`.
+    residual_coarse_rtol: Maximum allowed ratio `residual / initial_residual`
+      for coarse-tolerance acceptance.
     tau_min: `tau` is the relative reduction in step size (`delta /
       delta_original`) following backtracking line search, where
       `delta_original` is the step in state $x$ that minimizes the linearized
@@ -228,10 +231,12 @@ class NewtonRaphsonThetaMethodConfig(SolverConfigBase):
       enums.InitialGuessMode, torax_pydantic.JAX_STATIC
   ] = enums.InitialGuessMode.LINEAR
   n_max_iterations: pydantic.NonNegativeInt = 30
+  # TODO(b/590388748): Rename residual_tol and residual_coarse_tol to
+  # residual_atol and residual_coarse_atol in V3, and consider removing coarse
+  # tolerances altogether if no longer needed after the solver improvements.
   residual_tol: float = 1e-5
-  # TODO(b/590388748): Consider removing residual_coarse_tol altogether in V3,
-  # as it is less necessary after the solver improvements.
   residual_coarse_tol: float = 1e-3
+  residual_coarse_rtol: float = 0.1
   tau_min: float = 0.01
   vmap_linesearch: Annotated[bool, torax_pydantic.JAX_STATIC] = False
   max_linesearch_steps: Annotated[
@@ -246,8 +251,9 @@ class NewtonRaphsonThetaMethodConfig(SolverConfigBase):
     return nonlinear_theta_method.NewtonRaphsonRuntimeParams(
         **vars(base_params),
         maxiter=self.n_max_iterations,
-        residual_tol=self.residual_tol,
-        residual_coarse_tol=self.residual_coarse_tol,
+        residual_atol=self.residual_tol,
+        residual_coarse_atol=self.residual_coarse_tol,
+        residual_coarse_rtol=self.residual_coarse_rtol,
         tau_min=self.tau_min,
         initial_guess_mode=self.initial_guess_mode.value,  # pyrefly: ignore[bad-argument-type]
         log_iterations=self.log_iterations,

@@ -58,13 +58,13 @@ class NewtonRaphsonSolveBlockTest(parameterized.TestCase):
     x_init = np.array(x0, dtype=dtype)
     sol_np = optimize.root(f_closed, x0, tol=tol)
 
-    @jax.jit(static_argnames=['tol', 'maxiter'])
-    def root_jax(x, tol, maxiter):
+    @jax.jit(static_argnames=['atol', 'maxiter'])
+    def root_jax(x, atol, maxiter):
       return jax_root_finding.root_newton_raphson(
-          f_closed, x, tol=tol, maxiter=maxiter
+          f_closed, x, atol=atol, maxiter=maxiter
       )
 
-    sol_jax, metadata = root_jax(x_init, tol=tol, maxiter=100)
+    sol_jax, metadata = root_jax(x_init, atol=tol, maxiter=100)
 
     with self.subTest('solver_correctness_against_scipy'):
       chex.assert_trees_all_close(sol_np.x, sol_jax, atol=tol)
@@ -75,14 +75,14 @@ class NewtonRaphsonSolveBlockTest(parameterized.TestCase):
       self.assertEqual(int(metadata.error), 0)
 
     with self.subTest('maxiter'):
-      _, metadata = root_jax(x_init, tol=tol, maxiter=1)
+      _, metadata = root_jax(x_init, atol=tol, maxiter=1)
       self.assertEqual(int(metadata.iterations), 1)
       self.assertEqual(int(metadata.error), 1)
       self.assertTrue(jnp.isdtype(metadata.iterations.dtype, 'integral'))
 
     def loss(x, a, b):
       root = jax_root_finding.root_newton_raphson(
-          functools.partial(function_to_find_root, a=a, b=b), x, tol=tol
+          functools.partial(function_to_find_root, a=a, b=b), x, atol=tol
       )[0]
       return jnp.sum(root**2)
 
@@ -112,7 +112,7 @@ class NewtonRaphsonSolveBlockTest(parameterized.TestCase):
     sol_jax, metadata = jax_root_finding.root_newton_raphson(
         f_closed,
         x_init,
-        tol=1e-9,
+        atol=1e-9,
         maxiter=100,
         linesearch_norm=linesearch_norm,
         convergence_norm=convergence_norm,
@@ -145,13 +145,45 @@ class NewtonRaphsonSolveBlockTest(parameterized.TestCase):
     sol_jax, metadata = jax_root_finding.root_newton_raphson(
         f_closed,
         x_init,
-        tol=1e-9,
+        atol=1e-9,
         maxiter=100,
         linesearch_norm=rms_norm_fn,
         convergence_norm=linf_norm_fn,
     )
     chex.assert_trees_all_close(sol_np.x, sol_jax, atol=1e-9)
     self.assertEqual(int(metadata.error), 0)
+
+  @parameterized.named_parameters(
+      dict(
+          testcase_name='stalled_without_sufficient_reduction_returns_error_1',
+          x0=0.02,
+          offset=2e-4,
+          expected_error=1,
+      ),
+      dict(
+          testcase_name='stalled_with_sufficient_reduction_returns_error_2',
+          x0=0.1,
+          offset=2e-4,
+          expected_error=2,
+      ),
+      dict(
+          testcase_name='already_within_fine_tol_returns_error_0',
+          x0=1e-3,
+          offset=0.0,
+          expected_error=0,
+      ),
+  )
+  def test_coarse_atol_requires_relative_reduction(
+      self, x0: float, offset: float, expected_error: int
+  ):
+    _, metadata = jax_root_finding.root_newton_raphson(
+        lambda x: x**2 + offset,
+        jnp.array([x0], dtype=jnp.float64),
+        atol=1e-5,
+        coarse_atol=1e-2,
+        coarse_rtol=0.1,
+    )
+    self.assertEqual(int(metadata.error), expected_error)
 
 
 if __name__ == '__main__':

@@ -47,8 +47,9 @@ class OptimizerRuntimeParams(solver_runtime_params_lib.RuntimeParams):
 @dataclasses.dataclass(frozen=True)
 class NewtonRaphsonRuntimeParams(solver_runtime_params_lib.RuntimeParams):
   maxiter: int
-  residual_tol: float
-  residual_coarse_tol: float
+  residual_atol: float
+  residual_coarse_atol: float
+  residual_coarse_rtol: float
   tau_min: float
   initial_guess_mode: int = jax.tree.static()
   log_iterations: bool = jax.tree.static()
@@ -261,8 +262,9 @@ class NewtonRaphsonThetaMethod(NonlinearThetaMethod):
             solver_params.initial_guess_mode
         ),
         maxiter=solver_params.maxiter,
-        tol=solver_params.residual_tol,
-        coarse_tol=solver_params.residual_coarse_tol,
+        atol=solver_params.residual_atol,
+        coarse_atol=solver_params.residual_coarse_atol,
+        coarse_rtol=solver_params.residual_coarse_rtol,
         delta_reduction_factor=solver_params.delta_reduction_factor,
         tau_min=solver_params.tau_min,
         model_state=model_state,

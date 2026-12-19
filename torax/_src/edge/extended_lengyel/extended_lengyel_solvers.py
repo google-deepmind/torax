@@ -304,7 +304,7 @@ def forward_mode_newton_solver(
       residual_fun,
       x0,
       maxiter=maxiter,
-      tol=tol,
+      atol=tol,
       use_jax_custom_root=True,
       tau_min=tau_min,
   )
@@ -385,7 +385,7 @@ def inverse_mode_newton_solver(
       residual_fun,
       x0,
       maxiter=maxiter,
-      tol=tol,
+      atol=tol,
       use_jax_custom_root=True,
       tau_min=tau_min,
   )

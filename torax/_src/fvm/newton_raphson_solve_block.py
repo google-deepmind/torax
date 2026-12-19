@@ -74,8 +74,9 @@ def newton_raphson_solve_block(
     evolving_names: tuple[str, ...],
     initial_guess_mode: enums.InitialGuessMode,
     maxiter: int,
-    tol: float,
-    coarse_tol: float,
+    atol: float,
+    coarse_atol: float,
+    coarse_rtol: float,
     delta_reduction_factor: float,
     tau_min: float,
     model_state: model_state_lib.ModelState,
@@ -138,10 +139,11 @@ def newton_raphson_solve_block(
       are stiff, e.g. from QLKNN. This can be set by setting use_pereverzev =
       True in the solver config.
     maxiter: Quit iterating after this many iterations reached.
-    tol: Quit iterating after the average absolute value of the residual is <=
-      tol.
-    coarse_tol: Coarser allowed tolerance for cases when solver develops small
-      steps in the vicinity of the solution.
+    atol: Quit iterating after the convergence norm of the residual is <= atol.
+    coarse_atol: Coarser allowed absolute tolerance for cases when solver
+      develops small steps in the vicinity of the solution.
+    coarse_rtol: Maximum allowed ratio `norm / init_norm` for coarse-tolerance
+      acceptance.
     delta_reduction_factor: Multiply by delta_reduction_factor after each failed
       line search step.
     tau_min: Minimum delta/delta_original allowed before the newton raphson
@@ -243,8 +245,9 @@ def newton_raphson_solve_block(
       jax_root_finding.root_newton_raphson,
       fun=_scaled_residual_fun,
       maxiter=maxiter,
-      tol=tol,
-      coarse_tol=coarse_tol,
+      atol=atol,
+      coarse_atol=coarse_atol,
+      coarse_rtol=coarse_rtol,
       delta_reduction_factor=delta_reduction_factor,
       tau_min=tau_min,
       vmap_linesearch=vmap_linesearch,
