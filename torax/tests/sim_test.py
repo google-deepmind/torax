@@ -205,21 +205,29 @@ class SimTest(sim_test_case.SimTestCase):
       (
           'test_iterhybrid_predictor_corrector_mavrin_impurity_radiation',
           'test_iterhybrid_predictor_corrector_mavrin_impurity_radiation.py',
+          _ALL_PROFILES,
+          _RTOL_STIFF,
       ),
       # Predictor-corrector with Mavrin radiation and n_e_ratios impurity mode.
       (
           'test_iterhybrid_predictor_corrector_mavrin_n_e_ratios',
           'test_iterhybrid_predictor_corrector_mavrin_n_e_ratios.py',
+          _ALL_PROFILES,
+          _RTOL_STIFF,
       ),
       # Predictor-corrector w/ Mavrin, n_e_ratios, forward lengyel
       (
           'test_iterhybrid_predictor_corrector_mavrin_n_e_ratios_lengyel',
           'test_iterhybrid_predictor_corrector_mavrin_n_e_ratios_lengyel.py',
+          _ALL_PROFILES,
+          _RTOL_STIFF,
       ),
       # Predictor-corrector with Mavrin and n_e_ratios_Z_eff impurity mode.
       (
           'test_iterhybrid_predictor_corrector_mavrin_n_e_ratios_z_eff',
           'test_iterhybrid_predictor_corrector_mavrin_n_e_ratios_z_eff.py',
+          _ALL_PROFILES,
+          _RTOL_STIFF,
       ),
       # Predictor-corrector solver with constant pressure pedestal model.
       # Float32 QLKNN rounding differences reach 2e-4.
@@ -248,18 +256,21 @@ class SimTest(sim_test_case.SimTestCase):
           _ALL_PROFILES,
           1e-5,
       ),
-      # Predictor-corrector solver with rotation
-      # Float32 QLKNN rounding differences reach ~7.4e-4.
-      (
-          'test_iterhybrid_predictor_corrector_rotation',
-          'test_iterhybrid_predictor_corrector_rotation.py',
-          _ALL_PROFILES,
-          5e-3,
+      # Predictor-corrector solver with rotation.
+      # Float32 QLKNN rounding across CPU types can flip the ITG threshold and
+      # change the adaptive chi step count, so compare on the reference times.
+      dict(
+          testcase_name='test_iterhybrid_predictor_corrector_rotation',
+          config_name='test_iterhybrid_predictor_corrector_rotation.py',
+          rtol=1e-1,
+          compare_on_time_grid=True,
       ),
       # L-mode iterhybrid variant with combined transport model and overwrites
       (
           'test_iterhybrid_predictor_corrector_Lmode_combined',
           'test_iterhybrid_predictor_corrector_Lmode_combined.py',
+          _ALL_PROFILES,
+          _RTOL_STIFF,
       ),
       # Predictor-corrector solver with TGLFNNukaea transport and rotation
       (

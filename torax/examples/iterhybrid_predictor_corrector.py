@@ -162,16 +162,16 @@ CONFIG = {
     'solver': {
         'solver_type': 'linear',
         'use_fixed_point': True,
-        'n_fixed_point_iterations': 1,
+        'n_fixed_point_iterations': 10,
         # (Deliberately) large heat conductivity and particle diffusion for
         # Pereverzev rule
-        'chi_pereverzev': 30,
-        'D_pereverzev': 15,
+        'chi_pereverzev': 50,
+        'D_pereverzev': 25,
         'use_pereverzev': True,
     },
     'time_step_calculator': {
         'calculator_type': 'chi',
-        'max_dt': 0.5,
+        'max_dt': 0.1,
         # multiplier in front of the base timestep dt=dx^2/(2*chi). Can
         # likely be increased further beyond this default.
         'chi_timestep_prefactor': 50,
