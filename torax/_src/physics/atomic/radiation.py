@@ -157,23 +157,23 @@ def calculate_cooling_rate(
     # Start the transition above `mavrin_fit`'s lower clip margin
     # (`BOUND_SMOOTH_FRAC * T_e_min`) so the Mavrin fit is in its interior.
     noncoronal_cooling_rate = math_utils.smoothstep_transition(
-        T_e,
+        T_e,  # pyrefly: ignore[bad-argument-type]
         smoothing_start=T_e_min_noncoronal
         * (1.0 + mavrin_fit.BOUND_SMOOTH_FRAC),
         smoothing_end=T_e_min_noncoronal * (1.0 + _LOWER_SEAM_SMOOTH_FRAC),
-        y_left=extrapolated_noncoronal_cooling_rate,
-        y_right=noncoronal_cooling_rate_from_mavrin_fit,
+        y_left=extrapolated_noncoronal_cooling_rate,  # pyrefly: ignore[bad-argument-type]
+        y_right=noncoronal_cooling_rate_from_mavrin_fit,  # pyrefly: ignore[bad-argument-type]
         log_scale=False,
     )
 
   # Smoothly transition between the noncoronal and coronal models based on the
   # minimum temperature of the coronal model.
   return math_utils.smoothstep_transition(
-      T_e,
+      T_e,  # pyrefly: ignore[bad-argument-type]
       smoothing_start=T_e_min_coronal / 1.5,
       smoothing_end=T_e_min_coronal * 1.5,
-      y_left=noncoronal_cooling_rate,
-      y_right=coronal_cooling_rate,
+      y_left=noncoronal_cooling_rate,  # pyrefly: ignore[bad-argument-type]
+      y_right=coronal_cooling_rate,  # pyrefly: ignore[bad-argument-type]
       log_scale=True,
   )
 

@@ -216,20 +216,20 @@ class TransportCoefficientsBuilderTest(absltest.TestCase):
       )
 
     # Pedestal faces must be zeroed out across all channels.
-    np.testing.assert_allclose(result.pereverzev.chi_face_ion[ped_mask], 0.0)
-    np.testing.assert_allclose(result.pereverzev.chi_face_el[ped_mask], 0.0)
-    np.testing.assert_allclose(result.pereverzev.d_face_el[ped_mask], 0.0)
-    np.testing.assert_allclose(result.pereverzev.v_face_el[ped_mask], 0.0)
+    np.testing.assert_allclose(result.pereverzev.chi_face_ion[ped_mask], 0.0)  # pyrefly: ignore[missing-attribute]
+    np.testing.assert_allclose(result.pereverzev.chi_face_el[ped_mask], 0.0)  # pyrefly: ignore[missing-attribute]
+    np.testing.assert_allclose(result.pereverzev.d_face_el[ped_mask], 0.0)  # pyrefly: ignore[missing-attribute]
+    np.testing.assert_allclose(result.pereverzev.v_face_el[ped_mask], 0.0)  # pyrefly: ignore[missing-attribute]
     np.testing.assert_allclose(
-        result.pereverzev.full_v_heat_face_ion[ped_mask], 0.0
+        result.pereverzev.full_v_heat_face_ion[ped_mask], 0.0  # pyrefly: ignore[missing-attribute]
     )
     np.testing.assert_allclose(
-        result.pereverzev.full_v_heat_face_el[ped_mask], 0.0
+        result.pereverzev.full_v_heat_face_el[ped_mask], 0.0  # pyrefly: ignore[missing-attribute]
     )
 
     # Core faces must remain unmasked.
     np.testing.assert_allclose(
-        result.pereverzev.chi_face_ion[core_mask],
+        result.pereverzev.chi_face_ion[core_mask],  # pyrefly: ignore[missing-attribute]
         self.pereverzev_transport.chi_face_ion[core_mask],
     )
 
@@ -254,7 +254,7 @@ class TransportCoefficientsBuilderTest(absltest.TestCase):
       )
 
     np.testing.assert_allclose(
-        result.pereverzev.chi_face_ion[ped_mask],
+        result.pereverzev.chi_face_ion[ped_mask],  # pyrefly: ignore[missing-attribute]
         self.pereverzev_transport.chi_face_ion[ped_mask],
     )
 

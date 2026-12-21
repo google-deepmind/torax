@@ -120,8 +120,8 @@ def sawtooth_step(
       x_candidate,
       solver_numeric_outputs,
   ) = sawtooth_solver(
-      t=input_state.t,
-      dt=dt_crash,
+      t=input_state.t,  # pyrefly: ignore[bad-argument-type]
+      dt=dt_crash,  # pyrefly: ignore[bad-argument-type]
       runtime_params_t=runtime_params_t,
       runtime_params_t_plus_dt=runtime_params_t_plus_crash_dt,
       geo_t=geo_t,
@@ -156,8 +156,8 @@ def sawtooth_step(
     )
 
     return step_function_processing.finalize_outputs(
-        t=input_state.t,
-        dt=dt_crash,
+        t=input_state.t,  # pyrefly: ignore[bad-argument-type]
+        dt=dt_crash,  # pyrefly: ignore[bad-argument-type]
         x_new=x_evolved,
         solver_numeric_outputs=solver_numeric_outputs,
         runtime_params_t_plus_dt=runtime_params_t_plus_crash_dt,

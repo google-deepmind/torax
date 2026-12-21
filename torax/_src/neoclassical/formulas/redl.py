@@ -52,7 +52,7 @@ def calculate_L31(
       + (0.67 * (1 - 0.7 * f_trap) * jnp.sqrt(nu_e_star))
       / (0.56 + 0.44 * Z_eff)
       + ((0.52 + 0.086 * jnp.sqrt(nu_e_star)) * (1 + 0.87 * f_trap) * nu_e_star)
-      / (1 + 1.13 * math_utils.sqrt_with_zero_gradient_at_zero(Z_minus_1))
+      / (1 + 1.13 * math_utils.sqrt_with_zero_gradient_at_zero(Z_minus_1))  # pyrefly: ignore[bad-argument-type]
   )
 
   # Equation 10
@@ -83,7 +83,7 @@ def calculate_L32(
       + ((0.13 * (1 - 0.38 * f_trap) * nu_e_star) / Z_eff**2)
       * (
           jnp.sqrt(
-              1 + 2 * math_utils.sqrt_with_zero_gradient_at_zero(Z_minus_1)
+              1 + 2 * math_utils.sqrt_with_zero_gradient_at_zero(Z_minus_1)  # pyrefly: ignore[bad-argument-type]
           )
           + f_trap**2 * jnp.sqrt((0.075 + 0.25 * Z_minus_1**2) * nu_e_star)
       )
@@ -144,7 +144,7 @@ def calculate_L33(
       + 0.25
       * (1.0 - 0.7 * f_trap)
       * jnp.sqrt(nu_e_star)
-      * (1.0 + 0.45 * math_utils.sqrt_with_zero_gradient_at_zero(Z_eff - 1.0))
+      * (1.0 + 0.45 * math_utils.sqrt_with_zero_gradient_at_zero(Z_eff - 1.0))  # pyrefly: ignore[bad-argument-type]
       + 0.61 * (1.0 - 0.41 * f_trap) * nu_e_star / jnp.sqrt(Z_eff)
   )
 
@@ -178,7 +178,7 @@ def calculate_alpha(
           alpha_0
           + 0.7
           * Z_eff
-          * math_utils.sqrt_with_zero_gradient_at_zero(f_trap)
+          * math_utils.sqrt_with_zero_gradient_at_zero(f_trap)  # pyrefly: ignore[bad-argument-type]
           * jnp.sqrt(nu_i_star)
       )
       / (1 + 0.18 * jnp.sqrt(nu_i_star))

@@ -279,10 +279,10 @@ class JitRunLoopTest(parameterized.TestCase):
           runtime_params_overrides=runtime_overrides,
       )
       error_states = states.solver_numeric_outputs.solver_error_state
-      return post_processed_outputs.Q_fusion[final_i], (
+      return post_processed_outputs.Q_fusion[final_i], (  # pyrefly: ignore[bad-index]
           error_states,
           final_i,
-          states.t[final_i],
+          states.t[final_i],  # pyrefly: ignore[bad-index]
       )
 
     original_values = runtime_params_provider.profile_conditions.I_p.value

@@ -392,7 +392,7 @@ class FlattenProfileTest(parameterized.TestCase):
     )
     j_hires = np.interp(geo.rho_hires_norm, geo.rho_norm, j_toroidal)
     original_psi = initialization.update_psi_from_j(
-        I_p, geo, j_hires, use_v_loop_lcfs_boundary_condition=use_v_loop_bc
+        I_p, geo, j_hires, use_v_loop_lcfs_boundary_condition=use_v_loop_bc  # pyrefly: ignore[bad-argument-type]
     )
     original_j, _, original_I_p_face = psi_calculations.calc_j_toroidal_total(
         geo, original_psi, min_rho_norm=0.01

@@ -134,7 +134,7 @@ def update_psi_from_j(
   assert y.ndim == 1
   assert geo.rho_hires.ndim == 1
   I_p_profile = math_utils.cumulative_trapezoid(
-      y=y, x=geo.rho_hires_norm, initial=0.0
+      y=y, x=geo.rho_hires_norm, initial=0.0  # pyrefly: ignore[bad-argument-type]
   )
   scale = jnp.concatenate((
       jnp.zeros((1,)),
@@ -146,7 +146,7 @@ def update_psi_from_j(
 
   # psi on hires cell grid
   psi_hires = math_utils.cumulative_trapezoid(
-      y=dpsi_drhon_hires, x=geo.rho_hires_norm, initial=0.0
+      y=dpsi_drhon_hires, x=geo.rho_hires_norm, initial=0.0  # pyrefly: ignore[bad-argument-type]
   )
 
   psi_value = jnp.interp(geo.rho_norm, geo.rho_hires_norm, psi_hires)
@@ -339,7 +339,7 @@ def _get_j_toroidal_total_hires_with_no_external_sources(
   denom = _trapz(jformula_hires * geo.spr_hires, geo.rho_hires_norm)
   Ctot_hires = I_p / denom
   j_toroidal_total_hires = jformula_hires * Ctot_hires
-  return j_toroidal_total_hires
+  return j_toroidal_total_hires  # pyrefly: ignore[bad-return]
 
 
 def get_j_toroidal_total_hires_with_external_sources(
@@ -393,4 +393,4 @@ def get_j_toroidal_total_hires_with_external_sources(
       + j_toroidal_external_hires
       + j_toroidal_bootstrap_hires
   )
-  return j_toroidal_total_hires
+  return j_toroidal_total_hires  # pyrefly: ignore[bad-return]

@@ -125,7 +125,7 @@ def compute_state(
       geometry=updated_geometry_state,
   )
   x_new, solver_numeric_outputs = solver(
-      t=input_state.t,
+      t=input_state.t,  # pyrefly: ignore[bad-argument-type]
       dt=dt,
       runtime_params_t=runtime_params_t,
       runtime_params_t_plus_dt=runtime_params_t_plus_dt,

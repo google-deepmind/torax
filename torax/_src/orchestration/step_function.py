@@ -543,8 +543,8 @@ class SimulationStepFn:
     )
     output_state, post_processed_outputs = (
         step_function_processing.finalize_outputs(
-            t=input_state.t,
-            dt=result.state.dt,
+            t=input_state.t,  # pyrefly: ignore[bad-argument-type]
+            dt=result.state.dt,  # pyrefly: ignore[bad-argument-type]
             x_new=result.state.x_new,
             solver_numeric_outputs=final_solver_numeric_outputs,
             runtime_params_t_plus_dt=result.state.runtime_params,
@@ -608,7 +608,7 @@ class SimulationStepFn:
         geometry=updated_geometry_state,
     )
     x_new, solver_numeric_outputs = self._solver(
-        t=input_state.t,
+        t=input_state.t,  # pyrefly: ignore[bad-argument-type]
         dt=dt,
         runtime_params_t=runtime_params_t,
         runtime_params_t_plus_dt=runtime_params_t_plus_dt,
@@ -621,7 +621,7 @@ class SimulationStepFn:
     )
     output_state, post_processed_outputs = (
         step_function_processing.finalize_outputs(
-            t=input_state.t,
+            t=input_state.t,  # pyrefly: ignore[bad-argument-type]
             dt=dt,
             x_new=x_new,
             solver_numeric_outputs=solver_numeric_outputs,

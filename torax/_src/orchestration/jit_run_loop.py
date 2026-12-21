@@ -185,7 +185,7 @@ def run_loop_jit(
         previous_post_processed_outputs,
         runtime_params_overrides=runtime_params_overrides,
     )
-    is_done = step_fn.is_done(current_state.t)
+    is_done = step_fn.is_done(current_state.t)  # pyrefly: ignore[bad-argument-type]
     is_log_step = (
         loop_logging_info.step % jnp.maximum(loop_logging_info.log_n_steps, 1)
     ) == 0
@@ -247,7 +247,7 @@ def run_loop_jit(
 
   states_history, post_processed_outputs_history = history
 
-  return states_history, post_processed_outputs_history, final_i
+  return states_history, post_processed_outputs_history, final_i  # pyrefly: ignore[bad-return]
 
 
 def _get_max_steps(

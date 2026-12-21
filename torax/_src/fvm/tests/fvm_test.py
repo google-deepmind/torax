@@ -427,7 +427,7 @@ class FVMTest(parameterized.TestCase):
     )
     np.testing.assert_allclose(x_new[0].value, 0.0)
     # x_new should still have the updated boundary conditions though.
-    np.testing.assert_allclose(
+    np.testing.assert_allclose(  # pyrefly: ignore[no-matching-overload]
         x_new[0].right_face_constraint, final_right_boundary
     )
     # And when theta_implicit is > 0, the values should be > 0.
@@ -470,7 +470,7 @@ class FVMTest(parameterized.TestCase):
         runtime_params_t_plus_dt=runtime_params,
         geo_t_plus_dt=sim_state.geometry,
         x_old=(x_0,),
-        x_new_guess_vec=x_0.value,
+        x_new_guess_vec=x_0.value,  # pyrefly: ignore[bad-argument-type]
         solver_state_t_plus_dt=solver_state_t_plus_dt,
         models=step_fn.solver.models,
         explicit_model_outputs=explicit_model_outputs,
@@ -510,7 +510,7 @@ class FVMTest(parameterized.TestCase):
         runtime_params_t_plus_dt=runtime_params_theta0,
         geo_t_plus_dt=sim_state.geometry,
         x_old=(x_0,),
-        x_new_guess_vec=x_0.value,
+        x_new_guess_vec=x_0.value,  # pyrefly: ignore[bad-argument-type]
         solver_state_t_plus_dt=solver_state_t_plus_dt,
         evolving_names=evolving_names,
         models=step_fn.solver.models,
@@ -530,7 +530,7 @@ class FVMTest(parameterized.TestCase):
         geo_t_plus_dt=sim_state.geometry,
         x_old=(x_0,),
         solver_state_t_plus_dt=solver_state_t_plus_dt,
-        x_new_guess_vec=x_0.value,
+        x_new_guess_vec=x_0.value,  # pyrefly: ignore[bad-argument-type]
         models=step_fn.solver.models,
         explicit_model_outputs=explicit_model_outputs,
         coeffs_old=coeffs_old,

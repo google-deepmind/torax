@@ -232,8 +232,8 @@ class ExtendedLengyelMultistartTest(parameterized.TestCase):
       self.assertTrue(outputs.multiple_roots_found)
 
       # Verify roots has both 10 and 100
-      self.assertTrue(jnp.any(jnp.isclose(outputs.roots.T_e_target, 10.0)))
-      self.assertTrue(jnp.any(jnp.isclose(outputs.roots.T_e_target, 100.0)))
+      self.assertTrue(jnp.any(jnp.isclose(outputs.roots.T_e_target, 10.0)))  # pyrefly: ignore[missing-attribute]
+      self.assertTrue(jnp.any(jnp.isclose(outputs.roots.T_e_target, 100.0)))  # pyrefly: ignore[missing-attribute]
 
   def test_configurable_num_guesses(self):
     """Tests that the number of guesses can be configured and JIT-compiled."""

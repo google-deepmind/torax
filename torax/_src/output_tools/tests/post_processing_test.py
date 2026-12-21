@@ -373,7 +373,7 @@ class PostProcessingTest(parameterized.TestCase):
     np.testing.assert_allclose(
         outputs.f_non_inductive,
         math_utils.safe_divide(
-            num=outputs.I_non_inductive, denom=I_p, eps=1e-7
+            num=outputs.I_non_inductive, denom=I_p, eps=1e-7  # pyrefly: ignore[bad-argument-type]
         ),
         rtol=1e-5,
     )
@@ -382,7 +382,7 @@ class PostProcessingTest(parameterized.TestCase):
     # f_bootstrap = I_bootstrap / I_p
     np.testing.assert_allclose(
         outputs.f_bootstrap,
-        math_utils.safe_divide(num=outputs.I_bootstrap, denom=I_p, eps=1e-7),
+        math_utils.safe_divide(num=outputs.I_bootstrap, denom=I_p, eps=1e-7),  # pyrefly: ignore[bad-argument-type]
         rtol=1e-5,
     )
 

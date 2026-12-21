@@ -528,7 +528,7 @@ class ExtendedLengyelConfigTest(absltest.TestCase):
     # InitialGuess object in this test context easily without mocking more.
     # The pydantic test focuses on config parsing.
     outputs = extended_lengyel_standalone.run_extended_lengyel_standalone(
-        initial_guess=None, **kwargs
+        initial_guess=None, **kwargs  # pyrefly: ignore[bad-argument-type]
     )
     # --- Assertions ---
     self.assertEqual(

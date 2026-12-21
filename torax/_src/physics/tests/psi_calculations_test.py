@@ -278,7 +278,7 @@ class PsiCalculationsTest(parameterized.TestCase):
     psi_cell_variable = initialization.update_psi_from_j(
         I_p,
         geo,
-        j_toroidal_total,
+        j_toroidal_total,  # pyrefly: ignore[bad-argument-type]
     )
     _, _, I_p_profile_face = psi_calculations.calc_j_toroidal_total(
         geo,
@@ -329,7 +329,7 @@ class PsiCalculationsTest(parameterized.TestCase):
     psi_cell_variable = initialization.update_psi_from_j(
         I_p,
         geo,
-        j_toroidal_total,
+        j_toroidal_total,  # pyrefly: ignore[bad-argument-type]
     )
     _, _, I_p_profile_face = psi_calculations.calc_j_toroidal_total(
         geo,

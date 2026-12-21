@@ -813,10 +813,10 @@ def _solve_for_qcc(
   # argument is order 1 (or 0), allowing a fixed dimensionless epsilon to be
   # effective. This prevents vanishing gradients for deep negative excursions.
   qcc_norm = math_utils.smooth_sqrt(
-      math_utils.safe_divide(
+      math_utils.safe_divide(  # pyrefly: ignore[bad-argument-type]
           num=qcc_squared,
           denom=qu**2,
-          eps=constants.CONSTANTS.eps,
+          eps=constants.CONSTANTS.eps,  # pyrefly: ignore[bad-argument-type]
       ),
       epsilon=1e-3,
   )

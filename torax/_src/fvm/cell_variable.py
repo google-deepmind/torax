@@ -110,7 +110,7 @@ def _compute_inner_grad(
   d_right_right = face_centers[-1] - face_centers[-2]
   penultimate_grad = gradient(
       (d_left, d_right, d_right_right),
-      (penultimate_left, penultimate_right, penultimate_right_right),
+      (penultimate_left, penultimate_right, penultimate_right_right),  # pyrefly: ignore[bad-argument-type]
   )
   grad_3point = jnp.concat(
       [inner_grads, jnp.atleast_1d(penultimate_grad)], axis=-1

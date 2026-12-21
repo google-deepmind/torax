@@ -386,7 +386,7 @@ def theta_method_block_residual(
   lhs_result = lhs.matvec(x_new_array) + lhs_vec
   rhs_result = rhs.matvec(x_old_array) + rhs_vec
 
-  return (lhs_result - rhs_result).T.reshape(-1)
+  return (lhs_result - rhs_result).T.reshape(-1)  # pyrefly: ignore[bad-return]
 
 
 @jax.jit(
@@ -517,4 +517,4 @@ def jaxopt_solver(
   final_loss = loss(x_new_vec)
   num_iterations = solver_output.state.iter_num
 
-  return x_new_vec, final_loss, num_iterations
+  return x_new_vec, final_loss, num_iterations  # pyrefly: ignore[bad-return]

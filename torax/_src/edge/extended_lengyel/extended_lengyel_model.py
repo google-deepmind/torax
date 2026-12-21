@@ -503,7 +503,7 @@ class ExtendedLengyelModel(base.EdgeModel):
         newton_raphson_tol=edge_params.newton_raphson_tol,
         multistart_num_guesses=edge_params.multistart_num_guesses,
         enrichment_model_multiplier=edge_params.enrichment_model_multiplier,
-        diverted=diverted,
+        diverted=diverted,  # pyrefly: ignore[bad-argument-type]
         use_enrichment_model=edge_params.use_enrichment_model,
         enrichment_factor=edge_params.enrichment_factor,
         impurity_sot=edge_params.impurity_sot,

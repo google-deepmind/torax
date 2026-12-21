@@ -41,7 +41,7 @@ class WhileLoopBoundedTest(parameterized.TestCase):
           self._body_fun,
           init_state,
           max_steps=max_steps,
-          implementation=implementation,
+          implementation=implementation,  # pyrefly: ignore[bad-argument-type]
       )[0][1]
 
     def f_explicit(x, n_times=self._terminating_step):

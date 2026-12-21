@@ -305,7 +305,7 @@ def calculate_betas(
   magnetic_pressure_on_axis = geo.B_0**2 / (2 * constants.CONSTANTS.mu_0)
   # Add a division guard though B0 should typically be non-zero.
   beta_tor = math_utils.safe_divide(
-      num=p_total_volume_avg, denom=magnetic_pressure_on_axis, eps=1e-7
+      num=p_total_volume_avg, denom=magnetic_pressure_on_axis, eps=1e-7  # pyrefly: ignore[bad-argument-type]
   )
 
   beta_pol = (

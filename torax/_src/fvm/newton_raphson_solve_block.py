@@ -197,7 +197,7 @@ def newton_raphson_solve_block(
           solver_state_t_plus_dt, evolving_names
       )
       init_x_new, _ = fixed_point_method.fixed_point_method(
-          dt=dt,
+          dt=dt,  # pyrefly: ignore[bad-argument-type]
           runtime_params_t_plus_dt=runtime_params_t_plus_dt,
           geo_t_plus_dt=geo_t_plus_dt,
           x_old=x_old,
@@ -221,7 +221,7 @@ def newton_raphson_solve_block(
   # t_plus_dt, e.g. boundary conditions and prescribed profiles.
   residual_fun = functools.partial(
       residual_and_loss.theta_method_block_residual,
-      dt=dt,
+      dt=dt,  # pyrefly: ignore[bad-argument-type]
       runtime_params_t_plus_dt=runtime_params_t_plus_dt,
       geo_t_plus_dt=geo_t_plus_dt,
       x_old=x_old,

@@ -1185,8 +1185,8 @@ def make_post_processed_outputs(
 
   safety_factor_fit_outputs = (
       safety_factor_fit.find_min_q_and_q_surface_intercepts(
-          sim_state.geometry.rho_face_norm,
-          sim_state.core_profiles.poloidal_flux.q_face,
+          sim_state.geometry.rho_face_norm,  # pyrefly: ignore[bad-argument-type]
+          sim_state.core_profiles.poloidal_flux.q_face,  # pyrefly: ignore[bad-argument-type]
       )
   )
 
@@ -1357,12 +1357,12 @@ def make_post_processed_outputs(
       I_external=I_external,
       I_non_inductive=I_non_inductive,
       f_non_inductive=math_utils.safe_divide(
-          num=I_non_inductive,
+          num=I_non_inductive,  # pyrefly: ignore[bad-argument-type]
           denom=sim_state.core_profiles.poloidal_flux.I_p_profile_face[-1],
           eps=1e-7,
       ),
       f_bootstrap=math_utils.safe_divide(
-          num=I_bootstrap,
+          num=I_bootstrap,  # pyrefly: ignore[bad-argument-type]
           denom=sim_state.core_profiles.poloidal_flux.I_p_profile_face[-1],
           eps=1e-7,
       ),

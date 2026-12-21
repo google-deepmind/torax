@@ -273,7 +273,7 @@ class ExtendedLengyelTest(parameterized.TestCase):
         extended_lengyel_solvers.PhysicsOutcome.SUCCESS,
     )
     self.assertEqual(
-        outputs.solver_status.numerics_outcome.error,
+        outputs.solver_status.numerics_outcome.error,  # pyrefly: ignore[missing-attribute]
         0,
     )
     np.testing.assert_allclose(
@@ -370,7 +370,7 @@ class ExtendedLengyelTest(parameterized.TestCase):
 
     # Run the model
     outputs = extended_lengyel_standalone.run_extended_lengyel_standalone(
-        **inputs
+        **inputs  # pyrefly: ignore[bad-argument-type]
     )
 
     # --- Assertions ---
@@ -379,7 +379,7 @@ class ExtendedLengyelTest(parameterized.TestCase):
         extended_lengyel_solvers.PhysicsOutcome.SUCCESS,
     )
     self.assertEqual(
-        outputs.solver_status.numerics_outcome.error,
+        outputs.solver_status.numerics_outcome.error,  # pyrefly: ignore[missing-attribute]
         0,
     )
     np.testing.assert_allclose(
@@ -615,13 +615,13 @@ class ExtendedLengyelTest(parameterized.TestCase):
     numerics = outputs.solver_status.numerics_outcome
 
     # 1. Assert no NaNs in output.
-    self.assertFalse(np.any(np.isnan(numerics.residual)))
+    self.assertFalse(np.any(np.isnan(numerics.residual)))  # pyrefly: ignore[missing-attribute]
     self.assertFalse(np.isnan(outputs.Z_eff_separatrix))
     self.assertFalse(np.isnan(outputs.alpha_t))
 
     # 2. Physics outcome should flag the issue.
     self.assertEqual(
-        outputs.solver_status.physics_outcome.item(),
+        outputs.solver_status.physics_outcome.item(),  # pyrefly: ignore[missing-attribute]
         extended_lengyel_solvers.PhysicsOutcome.C_Z_PREFACTOR_NEGATIVE,
     )
 
@@ -692,10 +692,10 @@ class ExtendedLengyelTest(parameterized.TestCase):
     # Check residuals
     # Access residual scalar. Note: numerics_outcome is RootMetadata
     residual_no_guess = np.mean(
-        np.abs(outputs_no_guess.solver_status.numerics_outcome.residual)
+        np.abs(outputs_no_guess.solver_status.numerics_outcome.residual)  # pyrefly: ignore[missing-attribute]
     )
     residual_with_guess = np.mean(
-        np.abs(outputs_with_guess.solver_status.numerics_outcome.residual)
+        np.abs(outputs_with_guess.solver_status.numerics_outcome.residual)  # pyrefly: ignore[missing-attribute]
     )
 
     self.assertLess(
