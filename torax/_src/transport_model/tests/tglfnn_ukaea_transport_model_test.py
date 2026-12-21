@@ -99,7 +99,7 @@ class TglfnnUkaeaCallImplementationClippingTest(absltest.TestCase):
     ).build_runtime_params(t=0.0)
 
     self.fake_predictions = {
-        name: jnp.ones((n_face, 2)) for name in ('efi_gb', 'efe_gb', 'pfi_gb')
+        name: jnp.ones((n_face,)) for name in ('efi_gb', 'efe_gb', 'pfi_gb')
     }
 
   def _call_with_fake_predict(self, transport):
