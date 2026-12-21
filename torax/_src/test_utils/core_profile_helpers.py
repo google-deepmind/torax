@@ -184,6 +184,7 @@ def make_zero_core_profiles(
       fast_ions=(),
       conductivity=conductivity,
       poloidal_velocity=zero_cell_variable,
+      poloidal_velocity_face=jnp.zeros_like(geo.rho_face),
       psidot=zero_cell_variable,
   )
 

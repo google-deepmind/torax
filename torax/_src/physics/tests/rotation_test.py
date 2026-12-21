@@ -44,9 +44,7 @@ class RotationTest(absltest.TestCase):
         toroidal_angular_velocity=core_profile_helpers.make_constant_core_profile(
             self.geo, 0.0
         ),
-        poloidal_velocity=core_profile_helpers.make_constant_core_profile(
-            self.geo, 0.0
-        ),
+        poloidal_velocity_face=np.zeros_like(self.geo.rho_face_norm),
         pressure_total_i=core_profile_helpers.make_constant_core_profile(
             geo=self.geo, value=1.0
         ),
@@ -67,9 +65,7 @@ class RotationTest(absltest.TestCase):
         toroidal_angular_velocity=core_profile_helpers.make_constant_core_profile(
             self.geo, 0.0
         ),
-        poloidal_velocity=core_profile_helpers.make_constant_core_profile(
-            self.geo, 0.0
-        ),
+        poloidal_velocity_face=np.zeros_like(self.geo.rho_face_norm),
         n_i=core_profile_helpers.make_constant_core_profile(self.geo, 1e19),
         Z_i_face=1.0,  # pyrefly: ignore[bad-argument-type]
         B_pol_face=np.ones_like(self.geo.rho_face_norm),
@@ -88,9 +84,7 @@ class RotationTest(absltest.TestCase):
         toroidal_angular_velocity=core_profile_helpers.make_constant_core_profile(
             self.geo, 1.0
         ),
-        poloidal_velocity=core_profile_helpers.make_constant_core_profile(
-            self.geo, 0.0
-        ),
+        poloidal_velocity_face=np.zeros_like(self.geo.rho_face_norm),
         n_i=core_profile_helpers.make_constant_core_profile(self.geo, 1.0),
         Z_i_face=1.0,  # pyrefly: ignore[bad-argument-type]
         B_pol_face=np.ones_like(self.geo.rho_face_norm),
@@ -107,9 +101,7 @@ class RotationTest(absltest.TestCase):
         toroidal_angular_velocity=core_profile_helpers.make_constant_core_profile(
             self.geo, 0.0
         ),
-        poloidal_velocity=core_profile_helpers.make_constant_core_profile(
-            self.geo, 1.0
-        ),
+        poloidal_velocity_face=np.ones_like(self.geo.rho_face_norm),
         n_i=core_profile_helpers.make_constant_core_profile(self.geo, 1.0),
         Z_i_face=1.0,  # pyrefly: ignore[bad-argument-type]
         B_pol_face=np.ones_like(self.geo.rho_face_norm),
@@ -130,9 +122,7 @@ class RotationTest(absltest.TestCase):
         toroidal_angular_velocity=core_profile_helpers.make_constant_core_profile(
             self.geo, 0.0
         ),
-        poloidal_velocity=core_profile_helpers.make_constant_core_profile(
-            self.geo, 0.0
-        ),
+        poloidal_velocity_face=np.zeros_like(self.geo.rho_face_norm),
         n_i=core_profile_helpers.make_constant_core_profile(self.geo, 1.0),
         Z_i_face=1.0,  # pyrefly: ignore[bad-argument-type]
         B_pol_face=np.ones_like(self.geo.rho_face_norm),
@@ -153,9 +143,7 @@ class RotationTest(absltest.TestCase):
             value=np.linspace(2.0, 1.0, self.geo.rho_norm.size),
             face_centers=self.geo.rho_face_norm,
         ),
-        poloidal_velocity=core_profile_helpers.make_constant_core_profile(
-            self.geo, 0.0
-        ),
+        poloidal_velocity_face=np.zeros_like(self.geo.rho_face_norm),
         pressure_total_i=cell_variable.CellVariable(
             value=np.linspace(2.0, 1.0, self.geo.rho_norm.size),
             face_centers=self.geo.rho_face_norm,
@@ -202,9 +190,7 @@ class RotationTest(absltest.TestCase):
           toroidal_angular_velocity=(
               core_profile_helpers.make_constant_core_profile(self.geo, 0.0)
           ),
-          poloidal_velocity=core_profile_helpers.make_constant_core_profile(
-              self.geo, 0.0
-          ),
+          poloidal_velocity_face=jnp.zeros_like(self.geo.rho_face_norm),
           pressure_total_i=core_profile_helpers.make_constant_core_profile(
               self.geo, 1.0
           ),
@@ -239,9 +225,7 @@ class RotationTest(absltest.TestCase):
           toroidal_angular_velocity=(
               core_profile_helpers.make_constant_core_profile(geo, 0.0)
           ),
-          poloidal_velocity=core_profile_helpers.make_constant_core_profile(
-              geo, 0.0
-          ),
+          poloidal_velocity_face=jnp.zeros_like(geo.rho_face_norm),
           pressure_total_i=cell_variable.CellVariable(
               value=pressure_vals,
               face_centers=geo.rho_face_norm,

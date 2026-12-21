@@ -47,7 +47,7 @@ class ExBRotationOutput:
 def _calculate_radial_electric_field(
     pressure_total_i: cell_variable.CellVariable,
     toroidal_angular_velocity: cell_variable.CellVariable,
-    poloidal_velocity: cell_variable.CellVariable,
+    poloidal_velocity_face: array_typing.FloatVectorFace,
     n_i: cell_variable.CellVariable,
     Z_i_face: array_typing.FloatVector,
     B_pol_face: array_typing.FloatVector,
@@ -77,7 +77,7 @@ def _calculate_radial_electric_field(
   Args:
     pressure_total_i: Ion pressure profile (thermal + fast) as a cell variable.
     toroidal_angular_velocity: Toroidal velocity profile as a cell variable.
-    poloidal_velocity: Poloidal velocity profile as a cell variable.
+    poloidal_velocity_face: Poloidal velocity profile on the face grid [m/s].
     n_i: Main ion density profile as a cell variable.
     Z_i_face: Main ion charge on the face grid.
     B_pol_face: Flux-surface-averaged poloidal magnetic field on the face grid.
@@ -107,7 +107,7 @@ def _calculate_radial_electric_field(
   Er_poloidal_and_pressure = (
       math_utils.safe_divide(num=jnp.array(1.0), denom=denominator, eps=1e-7)
       * dpi_dr
-      - poloidal_velocity.face_value() * B_tor_face
+      - poloidal_velocity_face * B_tor_face
   )
 
   Er_toroidal = (
@@ -136,7 +136,7 @@ def calculate_rotation(
     n_i: cell_variable.CellVariable,
     Z_i_face: array_typing.FloatVector,
     toroidal_angular_velocity: cell_variable.CellVariable,
-    poloidal_velocity: cell_variable.CellVariable,
+    poloidal_velocity_face: array_typing.FloatVectorFace,
     pressure_total_i: cell_variable.CellVariable,
     geo: geometry.Geometry,
     two_point_mask: array_typing.BoolVectorFace | None = None,
@@ -148,7 +148,7 @@ def calculate_rotation(
     n_i: Main ion density profile as a cell variable.
     Z_i_face: Main ion charge on the face grid.
     toroidal_angular_velocity: Toroidal velocity profile as a cell variable.
-    poloidal_velocity: Poloidal velocity profile as a cell variable.
+    poloidal_velocity_face: Poloidal velocity profile on the face grid [m/s].
     pressure_total_i: Total ion pressure (thermal + fast) as a cell variable.
     geo: Geometry object.
     two_point_mask: Optional boolean face mask indicating where to use a 2-point
@@ -176,7 +176,7 @@ def calculate_rotation(
   Er, Er_poloidal_and_pressure, Er_toroidal = _calculate_radial_electric_field(
       pressure_total_i=pressure_total_i,
       toroidal_angular_velocity=toroidal_angular_velocity,
-      poloidal_velocity=poloidal_velocity,
+      poloidal_velocity_face=poloidal_velocity_face,
       n_i=n_i,
       Z_i_face=Z_i_face,
       B_pol_face=B_pol_face,

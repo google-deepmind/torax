@@ -30,50 +30,33 @@ from torax._src.neoclassical.poloidal_velocity import runtime_params as poloidal
 from torax._src.torax_pydantic import torax_pydantic
 
 
+# TODO(b/590388748): In V3, replace `poloidal_velocity` with a plain cell array
+# alongside `poloidal_velocity_face` (matching `Conductivity`) and expose the
+# container directly on `CoreProfiles`.
 @jax.tree_util.register_dataclass
 @dataclasses.dataclass(kw_only=True, frozen=True)
 class PoloidalVelocity:
-  """Values returned by a poloidal velocity model."""
+  """Values returned by a poloidal velocity model.
+
+  Attributes:
+    poloidal_velocity: Poloidal velocity profile as a `CellVariable` [m/s].
+    poloidal_velocity_face: Poloidal velocity profile on the face grid [m/s].
+  """
 
   poloidal_velocity: cell_variable.CellVariable
-
-  @classmethod
-  def from_arrays(
-      cls,
-      geometry: geometry_lib.Geometry,
-      poloidal_velocity: array_typing.FloatVectorCell,
-      right_face_constraint: array_typing.FloatScalar | None = None,
-  ) -> Self:
-    """Constructs a PoloidalVelocity object from arrays.
-
-    Args:
-      geometry: The magnetic geometry of the tokamak.
-      poloidal_velocity: Poloidal velocity profile on the cell grid [m/s].
-      right_face_constraint: Optional right boundary condition for poloidal
-        velocity [m/s]. Defaults to 0.0.
-
-    Returns:
-      A `PoloidalVelocity` instance with a `CellVariable` profile for
-      `poloidal_velocity`.
-    """
-    poloidal_velocity_cell_var = cell_variable.CellVariable(
-        value=poloidal_velocity,
-        face_centers=geometry.rho_face_norm,
-        right_face_constraint=(
-            right_face_constraint
-            if right_face_constraint is not None
-            else jnp.zeros(())
-        ),
-        right_face_grad_constraint=None,
-    )
-    return cls(poloidal_velocity=poloidal_velocity_cell_var)
+  poloidal_velocity_face: array_typing.FloatVectorFace
 
   @classmethod
   def zeros(cls, geometry: geometry_lib.Geometry) -> Self:
     """Returns a PoloidalVelocity with all values set to zero."""
-    return cls.from_arrays(
-        geometry=geometry,
-        poloidal_velocity=jnp.zeros_like(geometry.rho_norm),
+    return cls(
+        poloidal_velocity=cell_variable.CellVariable(
+            value=jnp.zeros_like(geometry.rho_norm),
+            face_centers=geometry.rho_face_norm,
+            right_face_constraint=jnp.zeros(()),
+            right_face_grad_constraint=None,
+        ),
+        poloidal_velocity_face=jnp.zeros_like(geometry.rho_face_norm),
     )
 
 

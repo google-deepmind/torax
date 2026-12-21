@@ -1283,7 +1283,7 @@ def make_post_processed_outputs(
       toroidal_angular_velocity=(
           sim_state.core_profiles.kinetic.toroidal_angular_velocity
       ),
-      poloidal_velocity=sim_state.core_profiles.poloidal_velocity,
+      poloidal_velocity_face=sim_state.core_profiles.poloidal_velocity_face,
       pressure_total_i=sim_state.core_profiles.pressure_total_i,
       geo=sim_state.geometry,
   )
@@ -1374,7 +1374,7 @@ def make_post_processed_outputs(
       alpha_mhd=alpha_mhd,
       alpha_mhd_miller=alpha_mhd_miller,
       impurity_species=impurity_radiation_outputs,
-      poloidal_velocity=sim_state.core_profiles.poloidal_velocity.face_value(),
+      poloidal_velocity=sim_state.core_profiles.poloidal_velocity_face,
       radial_electric_field=rotation_output.Er,
       first_step=jnp.array(False),
   )

@@ -261,6 +261,7 @@ class SolverProfilesTest(parameterized.TestCase):
         fast_ions=self.core_profiles_t0.fast_ions,
         conductivity=self.core_profiles_t0.conductivity,
         poloidal_velocity=self.core_profiles_t0.poloidal_velocity,
+        poloidal_velocity_face=self.core_profiles_t0.poloidal_velocity_face,
         psidot=self.core_profiles_t0.psidot,
     )
 

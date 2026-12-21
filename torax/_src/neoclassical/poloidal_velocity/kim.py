@@ -39,7 +39,7 @@ def _calculate_poloidal_velocity(
     B_total_squared: array_typing.FloatVectorFace,
     geo: geometry_lib.Geometry,
     poloidal_velocity_multiplier: array_typing.FloatScalar = 1.0,
-) -> cell_variable.CellVariable:
+) -> base.PoloidalVelocity:
   """Computes the neoclassical ion poloidal velocity profile.
 
   Implementing eq.33 from
@@ -77,20 +77,26 @@ def _calculate_poloidal_velocity(
   # Calculate Poloidal Velocity
   # v_pol = k_i * (dT/dr) * (B_tor / <B^2>) / (Z * e)
   B_total_squared_safe = jnp.maximum(B_total_squared, constants.CONSTANTS.eps)
-  v_pol = (
+  poloidal_velocity_face = (
       k_neo
       * grad_Ti
       * (B_tor / B_total_squared_safe)
       / (constants.CONSTANTS.q_e * Z_i)
   )
 
-  v_pol = poloidal_velocity_multiplier * v_pol
+  poloidal_velocity_face = (
+      poloidal_velocity_multiplier * poloidal_velocity_face
+  )
 
-  return cell_variable.CellVariable(
-      value=geometry_lib.face_to_cell(v_pol),
+  poloidal_velocity = cell_variable.CellVariable(
+      value=geometry_lib.face_to_cell(poloidal_velocity_face),
       face_centers=geo.rho_face_norm,
-      right_face_constraint=v_pol[-1],
+      right_face_constraint=poloidal_velocity_face[-1],
       right_face_grad_constraint=None,
+  )
+  return base.PoloidalVelocity(
+      poloidal_velocity=poloidal_velocity,
+      poloidal_velocity_face=poloidal_velocity_face,
   )
 
 
@@ -111,7 +117,7 @@ class KimModel(base.PoloidalVelocityModel):
     )
     B_total_squared_face = B_pol_squared_face + B_tor_face**2
 
-    poloidal_velocity = _calculate_poloidal_velocity(
+    return _calculate_poloidal_velocity(
         T_i=solver_profiles.kinetic.T_i,
         k_neo=neoclassical_intermediates.k_neo,
         Z_i=solver_profiles.ions.Z_i_face,
@@ -120,7 +126,6 @@ class KimModel(base.PoloidalVelocityModel):
         geo=geometry,
         poloidal_velocity_multiplier=runtime_params.poloidal_velocity_multiplier,
     )
-    return base.PoloidalVelocity(poloidal_velocity=poloidal_velocity)
 
   def __eq__(self, other) -> bool:
     return isinstance(other, self.__class__)

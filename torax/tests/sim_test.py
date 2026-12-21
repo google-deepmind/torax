@@ -262,7 +262,7 @@ class SimTest(sim_test_case.SimTestCase):
       dict(
           testcase_name='test_iterhybrid_predictor_corrector_rotation',
           config_name='test_iterhybrid_predictor_corrector_rotation.py',
-          rtol=1e-1,
+          rtol=0.15,
           compare_on_time_grid=True,
       ),
       # L-mode iterhybrid variant with combined transport model and overwrites

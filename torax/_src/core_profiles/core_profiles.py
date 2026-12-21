@@ -57,7 +57,7 @@ class CoreProfiles(solver_profiles.SolverProfiles):
   """Dataclass for holding the evolving core plasma profiles.
 
   Extends `SolverProfiles` with physics-model-derived profiles (`fast_ions`,
-  `conductivity`, `poloidal_velocity`, and `psidot`).
+  `conductivity`, `poloidal_velocity`, `poloidal_velocity_face`, and `psidot`).
 
   Profiles are stored as `CellVariable` or JAX arrays. Array-based profiles
   are on either the cell or face grid; those on the face grid are denoted with a
@@ -70,13 +70,19 @@ class CoreProfiles(solver_profiles.SolverProfiles):
       and temperature profiles as well as species and source information for a
       population of fast ions.
     conductivity: Values returned by a conductivity model.
-    poloidal_velocity: Neoclassical poloidal velocity [m/s].
+    poloidal_velocity: Neoclassical poloidal velocity as a `CellVariable` [m/s].
+    poloidal_velocity_face: Neoclassical poloidal velocity on the face grid
+      [m/s].
     psidot: Time derivative of poloidal flux (loop voltage) [V].
   """
 
   fast_ions: tuple[fast_ion_lib.FastIon, ...]
   conductivity: Conductivity
+  # TODO(b/590388748): In V3, replace `poloidal_velocity` and
+  # `poloidal_velocity_face` with a `PoloidalVelocity` container holding plain
+  # cell and face arrays, matching `conductivity`.
   poloidal_velocity: cell_variable.CellVariable
+  poloidal_velocity_face: array_typing.FloatVectorFace
   psidot: cell_variable.CellVariable
 
   @functools.cached_property

@@ -618,7 +618,7 @@ class QualikizBasedTransportModel(component.ComponentTransportModel):
           n_i=core_profiles.kinetic.n_i,
           Z_i_face=core_profiles.ions.Z_i_face,
           toroidal_angular_velocity=core_profiles.kinetic.toroidal_angular_velocity,
-          poloidal_velocity=core_profiles.poloidal_velocity,
+          poloidal_velocity_face=core_profiles.poloidal_velocity_face,
           pressure_total_i=core_profiles.pressure_total_i,
           geo=geo,
           two_point_mask=two_point_mask,

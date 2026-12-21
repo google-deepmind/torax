@@ -337,6 +337,7 @@ def _build_core_profiles(
       fast_ions=fast_ions,
       conductivity=conductivity,
       poloidal_velocity=poloidal_velocity.poloidal_velocity,
+      poloidal_velocity_face=poloidal_velocity.poloidal_velocity_face,
       psidot=psidot,
   )
 
