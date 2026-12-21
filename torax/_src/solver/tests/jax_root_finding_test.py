@@ -181,9 +181,77 @@ class NewtonRaphsonSolveBlockTest(parameterized.TestCase):
         jnp.array([x0], dtype=jnp.float64),
         atol=1e-5,
         coarse_atol=1e-2,
-        coarse_rtol=0.1,
+        rtol=0.1,
     )
     self.assertEqual(int(metadata.error), expected_error)
+
+  def test_fine_reduction_requires_rtol(self):
+    # Each Newton step on x**2 quarters the residual (r_0 = 1e-6 <= atol,
+    # r_1 = 0.25 * r_0 > 0.1 * r_0, r_2 = 0.0625 * r_0 <= 0.1 * r_0).
+    x_root, metadata = jax_root_finding.root_newton_raphson(
+        lambda x: x**2,
+        jnp.array([1e-3], dtype=jnp.float64),
+        atol=1e-4,
+        rtol=0.1,
+    )
+    self.assertEqual(int(metadata.error), 0)
+    self.assertEqual(int(metadata.iterations), 2)
+    np.testing.assert_allclose(x_root, [2.5e-4], rtol=1e-12)
+
+  def test_steady_state_floor_does_not_override_tighter_atol(self):
+    # target = 1e-13 is below the float64 steady-state floor (~2.2e-13) but
+    # above atol = 1e-14, so the solver must still iterate to target.
+    x_root, metadata = jax_root_finding.root_newton_raphson(
+        lambda x: x - 1e-13,
+        jnp.array([0.0], dtype=jnp.float64),
+        atol=1e-14,
+        rtol=0.1,
+    )
+    self.assertEqual(int(metadata.error), 0)
+    self.assertGreaterEqual(int(metadata.iterations), 1)
+    np.testing.assert_allclose(x_root, [1e-13], atol=1e-15)
+
+  @parameterized.named_parameters(
+      dict(
+          testcase_name='float64_below_floor',
+          x0=1e-13,
+          dtype=jnp.float64,
+      ),
+      dict(
+          testcase_name='float32_below_eps_floor',
+          x0=5e-7,
+          dtype=jnp.float32,
+      ),
+  )
+  def test_steady_state_exits_in_zero_iterations(self, x0: float, dtype):
+    _, metadata = jax_root_finding.root_newton_raphson(
+        lambda x: x,
+        jnp.array([x0], dtype=dtype),
+        atol=1e-5,
+        rtol=0.1,
+    )
+    self.assertEqual(int(metadata.error), 0)
+    self.assertEqual(int(metadata.iterations), 0)
+
+  def test_default_rtol_allows_zero_iteration_exit(self):
+    # root_newton_raphson defaults to rtol=1.0, so an initial residual below
+    # atol exits without iterating.
+    _, metadata = jax_root_finding.root_newton_raphson(
+        lambda x: x,
+        jnp.array([1e-6], dtype=jnp.float64),
+        atol=1e-5,
+    )
+    self.assertEqual(int(metadata.error), 0)
+    self.assertEqual(int(metadata.iterations), 0)
+
+  def test_nan_initial_residual_exits_in_zero_iterations(self):
+    x_root, metadata = jax_root_finding.root_newton_raphson(
+        lambda x: jnp.full_like(x, jnp.nan),
+        jnp.array([1.0], dtype=jnp.float64),
+    )
+    self.assertEqual(int(metadata.error), 1)
+    self.assertEqual(int(metadata.iterations), 0)
+    np.testing.assert_array_equal(x_root, [1.0])
 
 
 if __name__ == '__main__':
