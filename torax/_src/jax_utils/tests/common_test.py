@@ -152,7 +152,7 @@ class JaxUtilsTest(parameterized.TestCase):
   @mock.patch.dict(os.environ, {'JAX_PRECISION': 'f32'})
   def test_set_jax_precision_f32(self, mock_update):
     jax_utils.set_jax_precision()
-    mock_update.assert_not_called()
+    mock_update.assert_called_once_with('jax_enable_x64', False)
 
   @mock.patch.dict(os.environ, {'JAX_PRECISION': 'f16'})
   def test_set_jax_precision_invalid(self):

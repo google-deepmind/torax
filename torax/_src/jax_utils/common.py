@@ -69,8 +69,14 @@ def set_jax_precision() -> None:
     raise ValueError(
         'Unknown JAX precision environment variable: %s' % precision
     )
-  if precision == 'f64':
-    jax.config.update('jax_enable_x64', True)
+  jax.config.update('jax_enable_x64', precision == 'f64')
+
+
+# Honor an explicit JAX_PRECISION even when callers import torax._src directly
+# without executing torax/__init__.py (for example, in namespace-package tests
+# where JAX_ENABLE_X64=True is set in the environment).
+if 'JAX_PRECISION' in os.environ:
+  set_jax_precision()
 
 
 def log_jax_backend() -> None:
