@@ -153,7 +153,7 @@ class TransportModel(static_dataclass.StaticDataclass):
       individual model outputs, and updated_transport_state is the updated
       TransportState.
     """
-    two_point_mask = internal_boundary_conditions.get_two_point_face_mask(geo)
+    two_point_mask = internal_boundary_conditions.get_two_point_face_mask()
     pedestal_mask = jnp.asarray(
         pedestal_model_output.is_active
         & pedestal_model_output_lib.pedestal_face_mask(

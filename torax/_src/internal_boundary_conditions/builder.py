@@ -15,6 +15,7 @@
 """Builder for active simulation internal boundary conditions."""
 
 import jax
+from torax._src import array_typing
 from torax._src.config import runtime_params as runtime_params_lib
 from torax._src.core_profiles import core_profiles as core_profiles_lib
 from torax._src.geometry import geometry
@@ -24,6 +25,10 @@ from torax._src.internal_boundary_conditions import (
 )
 from torax._src.pedestal_model import (
     pedestal_model_output as pedestal_model_output_lib,
+)
+from torax._src.pedestal_model import pedestal_state as pedestal_state_lib
+from torax._src.pedestal_model.structure import (
+    pedestal_structure as pedestal_structure_lib,
 )
 from torax._src.sources import core_sources as core_sources_lib
 
@@ -83,3 +88,66 @@ def build_internal_boundary_conditions(
         config_internal_boundary_conditions,
     )
   return config_internal_boundary_conditions
+
+
+def build_two_point_face_mask(
+    runtime_params: runtime_params_lib.RuntimeParams,
+    geo: geometry.Geometry,
+    internal_boundary_condition_model: (
+        base_model.InternalBoundaryConditionModel
+    ),
+    *,
+    pedestal_state: pedestal_state_lib.PedestalState | None = None,
+    explicit_pedestal_structure: (
+        pedestal_structure_lib.PedestalStructure | None
+    ) = None,
+) -> array_typing.BoolVectorFace:
+  """Builds the two-point gradient face mask for active IBCs.
+
+  When an IBC pedestal is active, its mask overrides profile-condition IBCs,
+  matching `build_internal_boundary_conditions`.
+
+  Args:
+    runtime_params: Runtime parameters for the simulation.
+    geo: Geometry of the torus.
+    internal_boundary_condition_model: Model used to evaluate profile-condition
+      internal boundary conditions.
+    pedestal_state: Current pedestal state, or None to use only the
+      profile-condition IBC mask (for example before pedestal initialization).
+    explicit_pedestal_structure: Pre-evaluated pedestal structure for this step,
+      or None to read `rho_norm_top` from `pedestal_state`. For implicit
+      pedestals whose location moves, that fallback lags by one step.
+
+  Returns:
+    Boolean face mask that is True on faces immediately left of active IBC
+    cells.
+  """
+  profile_conditions_cell_mask = (
+      internal_boundary_condition_model.get_active_cell_mask(
+          runtime_params=runtime_params,
+          geo=geo,
+      )
+  )
+  if isinstance(pedestal_state, pedestal_state_lib.IBCPedestalState):
+    rho_norm_top = (
+        explicit_pedestal_structure.rho_norm_top
+        if explicit_pedestal_structure is not None
+        else pedestal_state.rho_norm_top
+    )
+    pedestal_cell_mask = pedestal_model_output_lib.pedestal_ibc_cell_mask(
+        geo=geo,
+        rho_norm_top=rho_norm_top,
+        pedestal_profile_form=(
+            runtime_params.pedestal.structure.pedestal_profile_form
+        ),
+    )
+    active_cell_mask = jax.lax.select(
+        pedestal_state.is_active,
+        pedestal_cell_mask,
+        profile_conditions_cell_mask,
+    )
+  else:
+    active_cell_mask = profile_conditions_cell_mask
+  return internal_boundary_conditions_lib.two_point_face_mask_from_cell_mask(
+      active_cell_mask
+  )
