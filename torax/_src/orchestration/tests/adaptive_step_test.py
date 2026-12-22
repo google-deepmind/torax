@@ -166,6 +166,28 @@ class AdaptiveStepTest(parameterized.TestCase):
           allow_one_step_below_min_dt=True,
           expected=False,
       ),
+      dict(
+          testcase_name='dt_is_zero_with_allow_below_min_dt',
+          solver_error_state=1,
+          dt=0.0,
+          runtime_params_numerics_updates={},
+          runtime_params_time_step_calculator_updates={'min_dt': 0.1},
+          sim_state_updates={},
+          attempt=0,
+          allow_one_step_below_min_dt=True,
+          expected=False,
+      ),
+      dict(
+          testcase_name='dt_is_negative_with_allow_below_min_dt',
+          solver_error_state=1,
+          dt=-0.05,
+          runtime_params_numerics_updates={},
+          runtime_params_time_step_calculator_updates={'min_dt': 0.1},
+          sim_state_updates={},
+          attempt=0,
+          allow_one_step_below_min_dt=True,
+          expected=False,
+      ),
   )
   def test_cond_fun(
       self,
