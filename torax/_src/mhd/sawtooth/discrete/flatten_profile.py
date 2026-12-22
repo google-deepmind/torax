@@ -330,9 +330,13 @@ def _redistribute_profile(
   # Normalized coordinates:
   # r_core in [0, 1] from magnetic axis to q=1 surface.
   # xi_mix in [0, 1] from q=1 surface to mixing radius.
+  # Guard zero denominators on empty zones so reverse-mode AD through jnp.where
+  # stays finite when rho_norm_q1 is 0 or equals rho_norm_mixing.
   drho_mix = rho_norm_mixing - rho_norm_q1
-  r_core = rho_norm / rho_norm_q1
-  xi_mix = (rho_norm - rho_norm_q1) / drho_mix
+  safe_rho_norm_q1 = jnp.where(rho_norm_q1 != 0.0, rho_norm_q1, 1.0)
+  safe_drho_mix = jnp.where(drho_mix != 0.0, drho_mix, 1.0)
+  r_core = rho_norm / safe_rho_norm_q1
+  xi_mix = (rho_norm - rho_norm_q1) / safe_drho_mix
 
   # Zone masks. Restrict the flat zone to the redistribution mask so that a
   # q = 1 surface beyond the last mixed cell cannot add unmixed cells to the
@@ -378,9 +382,12 @@ def _redistribute_profile(
   )
 
   # Analytical solution for C (profile value at q=1).
+  safe_core_shape_integral = jnp.where(
+      jnp.any(redistribution_mask), core_shape_integral, 1.0
+  )
   redistributed_value_q1 = (
       original_integrated_quantity - edge_shape_integral
-  ) / core_shape_integral
+  ) / safe_core_shape_integral
 
   # Reconstruct profile using the same shape functions.
   new_profile = (

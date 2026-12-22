@@ -13,6 +13,7 @@
 # limitations under the License.
 
 from collections.abc import Callable
+import dataclasses
 import functools
 
 from absl.testing import absltest
@@ -246,6 +247,41 @@ class FlattenProfileTest(parameterized.TestCase):
     self._check_total_conservation(
         initial_profile.value, flattened_profile.value
     )
+
+  @parameterized.named_parameters(
+      dict(testcase_name='q1_equals_last_cell', rho_q1=None, rho_mix=None),
+      dict(testcase_name='q1_zero_empty_mask', rho_q1=0.0, rho_mix=0.0),
+      dict(testcase_name='q1_zero_active_mix', rho_q1=0.0, rho_mix=0.3),
+  )
+  def test_density_grad_finite_on_degenerate_zone_widths(
+      self, rho_q1: float | None, rho_mix: float | None
+  ):
+    initial_profile = self._create_profile(
+        5.0 - 4.0 * np.linspace(0, 1, _NRHO) ** 2
+    )
+    last_cell = float(self.geo.rho_norm[-1])
+    q1_val = last_cell if rho_q1 is None else rho_q1
+    mix_val = last_cell if rho_mix is None else rho_mix
+    mask = self._get_redistribution_mask(mix_val)
+
+    def loss_fn(values, q1):
+      flattened = flatten_profile.flatten_density_profile(
+          rho_norm_q1=q1,
+          rho_norm_mixing=jnp.asarray(mix_val),
+          redistribution_mask=mask,
+          flattening_factor=jnp.asarray(1.01),
+          original_density_profile=dataclasses.replace(
+              initial_profile, value=values
+          ),
+          geo=self.geo,
+      )
+      return jnp.sum(flattened.value**2)
+
+    grad_values, grad_q1 = jax.grad(loss_fn, argnums=(0, 1))(
+        initial_profile.value, jnp.asarray(q1_val)
+    )
+    self.assertTrue(bool(jnp.all(jnp.isfinite(grad_values))))
+    self.assertTrue(bool(jnp.isfinite(grad_q1)))
 
   @parameterized.named_parameters(
       dict(
