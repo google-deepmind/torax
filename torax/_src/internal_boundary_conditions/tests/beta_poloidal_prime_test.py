@@ -358,10 +358,32 @@ class BetaPoloidalPrimeIBCTest(parameterized.TestCase):
     )
 
   def test_two_point_face_mask_active_at_edge(self):
-    geo, _, ibc_out = self._setup_model_and_profiles(rho_norm_edge=0.7)
-    mask = ibc_out.get_two_point_face_mask(geo)
+    _, _, ibc_out = self._setup_model_and_profiles(rho_norm_edge=0.7)
+    mask = ibc_out.get_two_point_face_mask()
     self.assertTrue(np.any(mask))
     self.assertFalse(mask[0])
+
+  def test_get_active_cell_mask_matches_edge_region(self):
+    config_dict = default_configs.get_default_config_dict()
+    config_dict['geometry'] = {'model_name': 'circular', 'n_rho': 10}
+    config_dict['profile_conditions']['internal_boundary_conditions'] = {
+        'model_name': 'beta_poloidal_prime',
+        'rho_norm_edge': 0.7,
+        'beta_poloidal_prime': 1.5,
+        'T_i_T_e_ratio': 1.0,
+        'n_e_edge': 2.0e19,
+    }
+    torax_config = config.ToraxConfig.from_dict(config_dict)
+    runtime_params = build_runtime_params.RuntimeParamsProvider.from_config(
+        torax_config
+    )(t=0.0)
+    geo = torax_config.geometry.build_runtime_params(0.0).geometry
+    cell_mask = (
+        beta_poloidal_prime.BetaPoloidalPrimeIBCModel().get_active_cell_mask(
+            runtime_params, geo
+        )
+    )
+    np.testing.assert_array_equal(cell_mask, [False] * 7 + [True] * 3)
 
   def test_greenwald_density_conversion(self):
     f_GW = 0.4

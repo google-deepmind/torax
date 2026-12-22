@@ -1012,7 +1012,7 @@ class TransportModelTest(parameterized.TestCase):
     core_profiles = mock.Mock()
 
     ibc = internal_boundary_conditions_lib.InternalBoundaryConditions.empty(geo)
-    expected_two_point_mask = ibc.get_two_point_face_mask(geo)
+    expected_two_point_mask = ibc.get_two_point_face_mask()
     coeffs, _ = combined_model(
         runtime_params,
         geo,

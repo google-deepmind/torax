@@ -79,6 +79,30 @@ def _pedestal_cell_mask(
   return pedestal_face_mask(rho_face_norm, rho_norm_top)[1:]
 
 
+def pedestal_ibc_cell_mask(
+    geo: geometry.Geometry,
+    rho_norm_top: array_typing.FloatScalar,
+    pedestal_profile_form: pedestal_runtime_params_lib.PedestalProfileForm,
+) -> array_typing.BoolVectorCell:
+  """Returns cells constrained by an active IBC pedestal."""
+  match pedestal_profile_form:
+    case pedestal_runtime_params_lib.PedestalProfileForm.MTANH:
+      # A pedestal top at or beyond the LCFS means no pedestal: Δ collapses to
+      # eps and would otherwise pin the last cell to a zero-width step.
+      return _pedestal_cell_mask(geo.rho_face_norm, rho_norm_top) & (
+          rho_norm_top < 1.0
+      )
+    case pedestal_runtime_params_lib.PedestalProfileForm.SET_AT_TOP:
+      # Single-point mask: pin values at the nearest cell to the pedestal top.
+      # Non-finite rho_norm_top (such as no_pedestal() = inf) pins no cells.
+      rho_norm_top_idx = jnp.argmin(jnp.abs(geo.rho_norm - rho_norm_top))
+      return (
+          jnp.zeros_like(geo.rho, dtype=bool)
+          .at[rho_norm_top_idx]
+          .set(jnp.isfinite(rho_norm_top))
+      )
+
+
 def _tanh_internal_boundary_conditions(
     structure: pedestal_structure.PedestalStructure,
     geo: geometry.Geometry,
@@ -130,11 +154,13 @@ def _tanh_internal_boundary_conditions(
   T_e_sep = core_profiles.kinetic.T_e.right_face_value
   n_e_sep = core_profiles.kinetic.n_e.right_face_value
 
-  # A pedestal top at or beyond the LCFS means no pedestal: Δ collapses to eps
-  # and would otherwise pin the last cell to a zero-width step at ~q_top.
-  ped_mask = _pedestal_cell_mask(
-      geo.rho_face_norm, structure.rho_norm_top
-  ) & (structure.rho_norm_top < 1.0)
+  ped_mask = pedestal_ibc_cell_mask(
+      geo=geo,
+      rho_norm_top=structure.rho_norm_top,
+      pedestal_profile_form=(
+          pedestal_runtime_params_lib.PedestalProfileForm.MTANH
+      ),
+  )
 
   def _mtanh_profile(val_top, val_sep):
     """Evaluate mtanh for one quantity."""
@@ -268,14 +294,10 @@ class IBCPedestalModelOutput(PedestalModelOutput):
             self.structure, geo, core_profiles
         )
       case pedestal_runtime_params_lib.PedestalProfileForm.SET_AT_TOP:
-        # Single-point mask: pin values at the nearest cell to the pedestal top.
-        rho_norm_top_idx = jnp.argmin(
-            jnp.abs(geo.rho_norm - self.structure.rho_norm_top)
-        )
-        pedestal_mask = (
-            jnp.zeros_like(geo.rho, dtype=bool)
-            .at[rho_norm_top_idx]
-            .set(True)
+        pedestal_mask = pedestal_ibc_cell_mask(
+            geo=geo,
+            rho_norm_top=self.structure.rho_norm_top,
+            pedestal_profile_form=pedestal_profile_form,
         )
         return internal_boundary_conditions_lib.InternalBoundaryConditions(
             T_i=jnp.where(pedestal_mask, self.structure.T_i_top, 0.0),

@@ -116,7 +116,7 @@ class QualikizTransportModelTest(parameterized.TestCase):
         qualikiz_based_transport_model.QualikizBasedTransportModel,
     )
     runtime_params, geo, core_profiles, _, ibc, _ = model_inputs
-    two_point_mask = ibc.get_two_point_face_mask(geo)
+    two_point_mask = ibc.get_two_point_face_mask()
     qualikiz_params = runtime_params.transport.core_transport_model_params[
         'qualikiz_based'
     ]
@@ -171,7 +171,7 @@ class QualikizTransportModelTest(parameterized.TestCase):
         qualikiz_based_transport_model.QualikizBasedTransportModel,
     )
     runtime_params, geo, core_profiles, _, ibc, _ = model_inputs
-    two_point_mask = ibc.get_two_point_face_mask(geo)
+    two_point_mask = ibc.get_two_point_face_mask()
     qualikiz_params = runtime_params.transport.core_transport_model_params[
         'qualikiz_based'
     ]
@@ -220,7 +220,7 @@ class QualikizTransportModelTest(parameterized.TestCase):
         qualikiz_based_transport_model.QualikizBasedTransportModel,
     )
     runtime_params_uncapped, geo, core_profiles, _, ibc, _ = uncapped_inputs
-    two_point_mask = ibc.get_two_point_face_mask(geo)
+    two_point_mask = ibc.get_two_point_face_mask()
     runtime_params_capped = capped_inputs[0]
 
     qualikiz_params_uncapped = (
@@ -324,7 +324,7 @@ class QualikizTransportModelTest(parameterized.TestCase):
     self.assertIsInstance(
         ql_params, qualikiz_based_transport_model.RuntimeParams
     )
-    two_point_mask = ibc.get_two_point_face_mask(geo)
+    two_point_mask = ibc.get_two_point_face_mask()
     base_inputs = model._prepare_qualikiz_inputs(
         transport=ql_params,
         geo=geo,

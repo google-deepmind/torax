@@ -16,6 +16,7 @@
 
 import dataclasses
 import enum
+from typing import override
 
 import jax
 import jax.numpy as jnp
@@ -156,6 +157,19 @@ class BetaPoloidalPrimeIBCModel(base_model.InternalBoundaryConditionModel):
   density profile and T_i / T_e ratio.
   """
 
+  @override
+  def get_active_cell_mask(
+      self,
+      runtime_params: runtime_params_lib.RuntimeParams,
+      geo: geometry.Geometry,
+  ) -> array_typing.BoolVectorCell:
+    params = runtime_params.profile_conditions.internal_boundary_conditions
+    assert isinstance(params, RuntimeParams), (
+        'Expected params to be beta_poloidal_prime.RuntimeParams, got'
+        f' {type(params)}.'
+    )
+    return geo.rho_norm >= params.rho_norm_edge
+
   def __call__(
       self,
       runtime_params: runtime_params_lib.RuntimeParams,
@@ -189,7 +203,7 @@ class BetaPoloidalPrimeIBCModel(base_model.InternalBoundaryConditionModel):
     psi_norm_edge = jnp.interp(
         params.rho_norm_edge, geo.rho_face_norm, core_profiles.psi_norm_face
     )
-    edge_mask = geo.rho_norm >= params.rho_norm_edge
+    edge_mask = self.get_active_cell_mask(runtime_params, geo)
 
     if params.n_e_edge_multiplier is not None:
       n_e_edge = (
