@@ -32,7 +32,7 @@ class LinesearchState:
     x: Current location.
     residual: Current residual.
     residual_norm: Norm of current residual.
-    step_size: Current step size.
+    step_size: Current dimensionless step-size multiplier scaling `direction`.
     accepted: Whether the current step satisfies accept_fn.
   """
 
@@ -55,6 +55,7 @@ def backtracking_linesearch(
     delta_reduction_factor: float,
     max_steps: int,
     vmap: bool = False,
+    min_step_size: jax.Array | float = 0.0,
 ) -> LinesearchState:
   """Performs backtracking line search.
 
@@ -77,9 +78,14 @@ def backtracking_linesearch(
     max_steps: Maximum number of backtracking steps.
     vmap: If True, evaluates trial steps in parallel using jax.vmap instead of
       sequentially with a while loop.
+    min_step_size: Lower bound on the dimensionless `step_size` multiplier
+      scaling `direction`. The full step (`step_size = 1.0`) is always tried
+      once, and further trials stop once `step_size <= min_step_size`.
+      Defaults to `0.0`.
 
   Returns:
-    LinesearchState with the accepted (or last tried) trial point.
+    LinesearchState with the accepted trial point, or the last valid trial
+    point (`accepted=False`) if no step satisfied `accept_fn`.
   """
   leaves = jax.tree.leaves(x_init)
   # Include Python float 0.0 (weakly typed in JAX) so integer/bool leaves
@@ -103,6 +109,7 @@ def backtracking_linesearch(
         delta_reduction_factor=delta_reduction_factor,
         max_steps=max_steps,
         dtype=dtype,
+        min_step_size=min_step_size,
     )
 
   return _sequential_backtracking_linesearch(
@@ -113,6 +120,7 @@ def backtracking_linesearch(
       delta_reduction_factor=delta_reduction_factor,
       max_steps=max_steps,
       dtype=dtype,
+      min_step_size=min_step_size,
   )
 
 
@@ -124,20 +132,23 @@ def _vmapped_backtracking_linesearch(
     delta_reduction_factor: float,
     max_steps: int,
     dtype: jnp.dtype,
+    min_step_size: jax.Array | float,
 ) -> LinesearchState:
   """Performs backtracking line search in parallel using jax.vmap."""
   # Generate step sizes: [1.0, eta, eta^2, ..., eta^(max_steps-1)]
-  step_sizes = delta_reduction_factor ** jnp.arange(
-      max_steps,
-      dtype=dtype,
-  )
+  indices = jnp.arange(max_steps)
+  step_sizes = delta_reduction_factor ** indices.astype(dtype)
 
   vmapped_trial_step = jax.vmap(evaluate_step)
   xs, residuals, norms, accepteds = vmapped_trial_step(step_sizes)
+  # Ignore trials at or below min_step_size (always keeping step_size = 1.0) so
+  # vmap cannot accept steps that sequential backtracking would skip.
+  valid_steps = (indices == 0) | (step_sizes > min_step_size)
+  accepteds = accepteds & valid_steps
 
-  # Extract the first state where accept is True.
-  # If no step was found, return the smallest trial step (last in the array).
-  i = jnp.where(jnp.any(accepteds), jnp.argmax(accepteds), -1)
+  # Extract the first accepted state, or the last valid trial if none passed.
+  last_valid = jnp.max(jnp.where(valid_steps, indices, 0))
+  i = jnp.where(jnp.any(accepteds), jnp.argmax(accepteds), last_valid)
   x = jax.tree.map(lambda arr: arr[i], xs)
   res = jax.tree.map(lambda arr: arr[i], residuals)
   norm = norms[i]
@@ -166,6 +177,7 @@ def _sequential_backtracking_linesearch(
     delta_reduction_factor: float,
     max_steps: int,
     dtype: jnp.dtype,
+    min_step_size: jax.Array | float,
 ) -> LinesearchState:
   """Performs backtracking line search sequentially using jax.lax.while_loop."""
   init_state = LinesearchState(
@@ -178,10 +190,9 @@ def _sequential_backtracking_linesearch(
   )
 
   def cond_fun(state: LinesearchState) -> jt.Bool[jax.Array, ""]:
-    return jnp.logical_and(
-        state.iteration < max_steps,
-        jnp.logical_not(state.accepted),
-    )
+    next_step_size = (delta_reduction_factor ** state.iteration).astype(dtype)
+    above_min_step = (state.iteration == 0) | (next_step_size > min_step_size)
+    return (state.iteration < max_steps) & ~state.accepted & above_min_step
 
   def body_fun(state: LinesearchState) -> LinesearchState:
     step_size = (delta_reduction_factor ** state.iteration).astype(dtype)

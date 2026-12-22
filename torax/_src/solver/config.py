@@ -173,9 +173,10 @@ class NewtonRaphsonThetaMethodConfig(SolverConfigBase):
     log_iterations: If `True`, logs information about the internal state of the
       Newton-Raphson solver. For the first iteration, this contains the initial
       residual value and time-step size. For subsequent iterations, this
-      contains the iteration step number, the current value of the residual, and
-      the current value of `tau`, which is the relative reduction in Newton step
-      size compared to the original Newton step size. If the solver does not
+      contains the iteration step number, the current value of the residual,
+      the current value of `tau` (the relative reduction in Newton step size
+      compared to the original Newton step size), and `max(|delta_x|)` of the
+      full scaled Newton step before line-search damping. If the solver does not
       converge, then these inner iterations will restart at a smaller timestep
       size if `allow_backtracking=True` in the `time_step_calculator`
       config dict.
@@ -197,16 +198,37 @@ class NewtonRaphsonThetaMethodConfig(SolverConfigBase):
       iterative solver.
     residual_coarse_tol: If the solver hits an exit criterion due to small steps
       or many iterations, but the residual is still below `residual_coarse_tol`
-      and reduced by at least `residual_coarse_rtol` relative to the initial
-      residual, then the step is allowed to successfully pass, and a warning is
-      passed to the user. Note that differentiating through the Newton-Raphson
-      solver uses implicit differentiation (`jax.lax.custom_root`), which is
-      only valid at a converged root. When taking gradients through a
-      simulation, consider setting `residual_coarse_tol` equal to `residual_tol`
-      to disable this fallback and force `dt` backtracking until every step
-      converges to `residual_tol`.
-    residual_coarse_rtol: Maximum allowed ratio `residual / initial_residual`
-      for coarse-tolerance acceptance.
+      and below `residual_rtol` times the initial residual, then the step is
+      allowed to successfully pass, and a warning is passed to the user. Note
+      that differentiating through the Newton-Raphson solver uses implicit
+      differentiation (`jax.lax.custom_root`), which is only valid at a
+      converged root. When taking gradients through a simulation, consider
+      setting `residual_coarse_tol` equal to `residual_tol` to disable both this
+      fallback and step-size exits above `residual_tol`, and force `dt`
+      backtracking until every step converges to `residual_tol`.
+    residual_rtol: Relative residual tolerance in `(0, 1]`, requiring
+      `residual <= residual_rtol * initial_residual` in addition to the
+      absolute tolerance (AND logic, unlike `fixed_point_rtol`, which uses OR
+      logic). Applies to both fine (`residual_tol`) and coarse
+      (`residual_coarse_tol`) acceptance so small-timestep backtracking cannot
+      exit with zero update just because the initial residual is below
+      `residual_tol`. Initial residuals at or below a dtype-scaled
+      steady-state floor (`1e3` times floating-point machine epsilon in
+      float64 to absorb cancellation noise, or `10` times machine epsilon in
+      float32 to stay well below `residual_tol`, capped at `residual_tol`)
+      still exit immediately. Set to `1.0` to disable extra fine-tolerance
+      tightening and require only strict residual decrease for coarse
+      acceptance.
+    step_tol: Tolerance on `max(|delta_x|)` of the full Newton step (before
+      line-search scaling by `tau`), where each evolving channel is normalized
+      by its characteristic profile scale. After at least one iteration, the
+      solver exits with `solver_error_state = 0` when `max(|delta_x|) <
+      step_tol` and either the residual is at or below `residual_tol` or the
+      coarse residual criteria hold. This avoids wasted iterations on
+      floating-point noise floors while preventing collapsed line searches
+      (tiny `tau`) from passing as converged. To enforce a tighter
+      `residual_tol`, also lower `residual_coarse_tol` or `step_tol`. Set to
+      `0.0` to disable.
     tau_min: `tau` is the relative reduction in step size (`delta /
       delta_original`) following backtracking line search, where
       `delta_original` is the step in state $x$ that minimizes the linearized
@@ -236,7 +258,10 @@ class NewtonRaphsonThetaMethodConfig(SolverConfigBase):
   # tolerances altogether if no longer needed after the solver improvements.
   residual_tol: float = 1e-5
   residual_coarse_tol: float = 1e-3
-  residual_coarse_rtol: float = 0.1
+  residual_rtol: Annotated[float, pydantic.Field(gt=0.0, le=1.0)] = 0.1
+  step_tol: Annotated[
+      float, pydantic.Field(ge=0.0, allow_inf_nan=False)
+  ] = 1e-6
   tau_min: float = 0.01
   vmap_linesearch: Annotated[bool, torax_pydantic.JAX_STATIC] = False
   max_linesearch_steps: Annotated[
@@ -253,7 +278,8 @@ class NewtonRaphsonThetaMethodConfig(SolverConfigBase):
         maxiter=self.n_max_iterations,
         residual_atol=self.residual_tol,
         residual_coarse_atol=self.residual_coarse_tol,
-        residual_coarse_rtol=self.residual_coarse_rtol,
+        residual_rtol=self.residual_rtol,
+        step_tol=self.step_tol,
         tau_min=self.tau_min,
         initial_guess_mode=self.initial_guess_mode.value,  # pyrefly: ignore[bad-argument-type]
         log_iterations=self.log_iterations,

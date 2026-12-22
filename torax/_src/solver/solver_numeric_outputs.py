@@ -30,8 +30,9 @@ class SolverNumericOutputs:
   Attributes:
     outer_solver_iterations: Number of iterations performed in the outer loop of
       the solver.
-    solver_error_state: 0 if solver converged with fine tolerance for this step
-      1 if solver did not converge for this step (was above coarse tol) 2 if
+    solver_error_state: 0 if solver converged within fine residual tolerance or
+      step-size tolerance for this step. 1 if solver did not converge for this
+      step (above coarse tolerance or insufficient relative reduction). 2 if
       solver converged within coarse tolerance. Allowed to pass with a warning.
       Occasional error=2 has low impact on final sim state.
     inner_solver_iterations: Total number of iterations performed in the solver
