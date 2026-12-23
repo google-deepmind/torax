@@ -249,9 +249,12 @@ class JitRunLoopTest(parameterized.TestCase):
     # for implicit differentiation).
     # Use a coarser radial grid to keep the full 0->80s rampup trajectory fast
     # while exercising Newton-Raphson implicit differentiation with backtracking
-    # and QLKNN.
+    # and QLKNN. Set residual_tol to 1e-4 so convergence sits cleanly above the
+    # float32 QLKNN residual noise floor (~1e-5) and avoids spurious step-count
+    # flips between the +eps and -eps finite-difference runs.
     torax_config.update_fields({
-        'solver.residual_coarse_tol': 1e-5,
+        'solver.residual_tol': 1e-4,
+        'solver.residual_coarse_tol': 1e-4,
         'solver.vmap_linesearch': False,
         'geometry.n_rho': 15,
     })
@@ -295,14 +298,13 @@ class JitRunLoopTest(parameterized.TestCase):
     (_, aux), grad_vjp = value_and_grad_fn(I_p_new_values)
 
     # jax.test_util.check_grads could be used here, but its very slow.
-    # The +eps and -eps runs can take different numbers of time steps, and the
-    # finite difference is then noisy for small eps, by an amount that depends
-    # on float32 QLKNN rounding: with eps at 0.5% of I_p it can be off by 70%,
-    # while with 10% it stays within 4% of the gradient.
+    # Use a step near the float32 central finite-difference optimum
+    # (eps_f32^(1/3) ~ 5e-3) to balance float32 QLKNN roundoff against
+    # O(eps^2) truncation error.
     # Reuse the compiled value_and_grad executable to avoid a second XLA
     # compilation of `fun`.
     index = 1
-    eps = 0.1 * I_p_new_values[index]
+    eps = 5e-3 * I_p_new_values[index]
     eps_vec = (
         jax.nn.one_hot(index, len(I_p_new_values), dtype=jnp.float64) * eps
     )
@@ -320,7 +322,7 @@ class JitRunLoopTest(parameterized.TestCase):
           jnp.zeros_like(error_states[: final_i + 1]),
       )
 
-    chex.assert_trees_all_close(grad_diff, grad_vjp[index], rtol=0.1)
+    chex.assert_trees_all_close(grad_diff, grad_vjp[index], rtol=1e-3)
 
   def test_progress_bar_update(self):
     torax_config = torax.ToraxConfig.from_dict(
