@@ -44,12 +44,11 @@ _PLOT_CONFIG_NAMES: Final[tuple[str, ...]] = (
 # test_data_file_compatible_with_plot_configs.
 _REPRESENTATIVE_DATA_FILES: Final[tuple[str, ...]] = (
     'test_iterhybrid_rampup.nc',
-    'test_iterhybrid_predictor_corrector_mavrin_n_e_ratios_lengyel.nc',
+    'test_iterhybrid_extended_physics.nc',
     'test_iterhybrid_rampup_sawtooth.nc',
-    'test_iterhybrid_predictor_corrector_Lmode_combined.nc',
-    'test_iterhybrid_predictor_corrector_eqdsk.nc',
+    'test_iterhybrid_lh_transition_internal_boundary_condition.nc',
+    'test_iterhybrid_eqdsk_tglfnn_ukaea_rotation.nc',
     'test_imas_profiles_and_geo.nc',
-    'test_iterhybrid_predictor_corrector_rotation.nc',
     'test_circular_combined_features.nc',
 )
 

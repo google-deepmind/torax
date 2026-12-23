@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Based on test_iterhybrid_predictor_corrector but with radiation collapse.
+"""Based on iterhybrid_base but with radiation collapse.
 
 The goal of this test is for the temperature to drop below 5eV, triggering an
 exit with `state.SimError.LOW_TEMPERATURE_COLLAPSE`. We achieve this by
@@ -24,9 +24,9 @@ and turning off the fusion source.
 
 import copy
 
-from torax.tests.test_data import test_iterhybrid_predictor_corrector
+from torax.tests.test_data import iterhybrid_base
 
-CONFIG = copy.deepcopy(test_iterhybrid_predictor_corrector.CONFIG)
+CONFIG = copy.deepcopy(iterhybrid_base.CONFIG)
 
 
 # Increase density over the course of the simulation

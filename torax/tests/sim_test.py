@@ -43,11 +43,6 @@ _ALL_PROFILES: Final[Sequence[str]] = (
     output_keys.N_E,
 )
 
-# Some QLKNN configs amplify float32 rounding differences late in the run.
-# Results from different CPU and GPU types agree to about 1e-5 for most of the
-# run, and differ by up to 3e-2 by the end.
-_RTOL_STIFF: Final[float] = 5e-2
-
 # Solver diagnostics that depend on rounding, excluded from full-output checks.
 _SOLVER_DIAGNOSTICS: Final[Sequence[str]] = (
     'solver_iterations',
@@ -113,137 +108,25 @@ class SimTest(sim_test_case.SimTestCase):
           'test_circular_timedependence',
           'test_circular_timedependence.py',
       ),
-      # Tests full integration for ITER-hybrid-like config.
-      # Predictor-corrector solver.
-      (
-          'test_iterhybrid_predictor_corrector',
-          'test_iterhybrid_predictor_corrector.py',
-          _ALL_PROFILES,
-          _RTOL_STIFF,
-      ),
-      # ITERhybrid_predictor_corrector with EQDSK geometry.
-      # See https://github.com/google-deepmind/torax/pull/482 for a plot
-      # of the CHEASE vs EQDSK sim test comparison.
-      # psi crosses zero in this geometry, so a purely relative check on it is
-      # ill-conditioned. Use the default rtol with an absolute tolerance.
-      (
-          'test_iterhybrid_predictor_corrector_eqdsk',
-          'test_iterhybrid_predictor_corrector_eqdsk.py',
-          _ALL_PROFILES,
-          None,
-          1e-3,
-      ),
-      # Predictor-corrector solver with clipped QLKNN inputs.
-      (
-          'test_iterhybrid_predictor_corrector_clip_inputs',
-          'test_iterhybrid_predictor_corrector_clip_inputs.py',
-          _ALL_PROFILES,
-          _RTOL_STIFF,
-      ),
-      # Predictor-corrector solver with non-constant Z_eff profile.
-      # Rounding can change the number of steps taken, so compare on the
-      # reference times rather than step by step.
+      # Extended-physics ITER-hybrid scenario with Newton-Raphson, QLKNN
+      # (clip_inputs), Lin-Liu ECRH/ECCD, cyclotron and Mavrin radiation
+      # (Ne+W via n_e_ratios), ExB rotation with Kim poloidal velocity,
+      # Angioni-Sauter neoclassical transport, and forward Extended Lengyel.
       dict(
-          testcase_name='test_iterhybrid_predictor_corrector_zeffprofile',
-          config_name='test_iterhybrid_predictor_corrector_zeffprofile.py',
-          rtol=_RTOL_STIFF,
+          testcase_name='test_iterhybrid_extended_physics',
+          config_name='test_iterhybrid_extended_physics.py',
           compare_on_time_grid=True,
       ),
-      # Predictor-corrector solver with a time-dependent isotope mix.
+      # Predictor-corrector solver with EQDSK geometry (I_p from geometry) and
+      # TGLFNNukaea transport with rotation. psi crosses zero in this geometry,
+      # so a purely relative check on it is ill-conditioned; use an absolute
+      # tolerance alongside rtol=1e-5.
       (
-          'test_iterhybrid_predictor_corrector_timedependent_isotopes',
-          'test_iterhybrid_predictor_corrector_timedependent_isotopes.py',
-      ),
-      # Predictor-corrector solver with tungsten.
-      (
-          'test_iterhybrid_predictor_corrector_tungsten',
-          'test_iterhybrid_predictor_corrector_tungsten.py',
-          _ALL_PROFILES,
-          _RTOL_STIFF,
-      ),
-      # Predictor-corrector solver with ECCD Lin Liu model.
-      (
-          'test_iterhybrid_predictor_corrector_ec_linliu',
-          'test_iterhybrid_predictor_corrector_ec_linliu.py',
-      ),
-      # Predictor-corrector solver with constant fraction of Pin radiation
-      # Float32 QLKNN rounding differences reach 4e-4.
-      (
-          'test_iterhybrid_predictor_corrector_constant_fraction_impurity_radiation',
-          'test_iterhybrid_predictor_corrector_constant_fraction_impurity_radiation.py',
-          _ALL_PROFILES,
-          1e-3,
-      ),
-      # Predictor-corrector solver with Mavrin polynomial model for radiation.
-      (
-          'test_iterhybrid_predictor_corrector_mavrin_impurity_radiation',
-          'test_iterhybrid_predictor_corrector_mavrin_impurity_radiation.py',
-          _ALL_PROFILES,
-          _RTOL_STIFF,
-      ),
-      # Predictor-corrector with Mavrin radiation and n_e_ratios impurity mode.
-      (
-          'test_iterhybrid_predictor_corrector_mavrin_n_e_ratios',
-          'test_iterhybrid_predictor_corrector_mavrin_n_e_ratios.py',
-          _ALL_PROFILES,
-          _RTOL_STIFF,
-      ),
-      # Predictor-corrector w/ Mavrin, n_e_ratios, forward lengyel
-      (
-          'test_iterhybrid_predictor_corrector_mavrin_n_e_ratios_lengyel',
-          'test_iterhybrid_predictor_corrector_mavrin_n_e_ratios_lengyel.py',
-          _ALL_PROFILES,
-          _RTOL_STIFF,
-      ),
-      # Predictor-corrector solver with constant pressure pedestal model.
-      # Float32 QLKNN rounding differences reach 2e-4.
-      (
-          'test_iterhybrid_predictor_corrector_set_ptop_ttopratio_ntop',
-          'test_iterhybrid_predictor_corrector_set_ptop_ttopratio_ntop.py',
-          _ALL_PROFILES,
-          1e-3,
-      ),
-      # Predictor-corrector solver with cyclotron radiation heat sink
-      (
-          'test_iterhybrid_predictor_corrector_cyclotron',
-          'test_iterhybrid_predictor_corrector_cyclotron.py',
-          _ALL_PROFILES,
-          _RTOL_STIFF,
-      ),
-      # Predictor-corrector solver with neoclassical transport
-      (
-          'test_iterhybrid_predictor_corrector_neoclassical',
-          'test_iterhybrid_predictor_corrector_neoclassical.py',
-      ),
-      # Predictor-corrector solver with TGLFNNukaea transport
-      (
-          'test_iterhybrid_predictor_corrector_tglfnn_ukaea',
-          'test_iterhybrid_predictor_corrector_tglfnn_ukaea.py',
+          'test_iterhybrid_eqdsk_tglfnn_ukaea_rotation',
+          'test_iterhybrid_eqdsk_tglfnn_ukaea_rotation.py',
           _ALL_PROFILES,
           1e-5,
-      ),
-      # Predictor-corrector solver with rotation.
-      # Float32 QLKNN rounding across CPU types can flip the ITG threshold and
-      # change the adaptive chi step count, so compare on the reference times.
-      dict(
-          testcase_name='test_iterhybrid_predictor_corrector_rotation',
-          config_name='test_iterhybrid_predictor_corrector_rotation.py',
-          rtol=0.15,
-          compare_on_time_grid=True,
-      ),
-      # L-mode iterhybrid variant with combined transport model and overwrites
-      (
-          'test_iterhybrid_predictor_corrector_Lmode_combined',
-          'test_iterhybrid_predictor_corrector_Lmode_combined.py',
-          _ALL_PROFILES,
-          _RTOL_STIFF,
-      ),
-      # Predictor-corrector solver with TGLFNNukaea transport and rotation
-      (
-          'test_iterhybrid_predictor_corrector_tglfnn_ukaea_rotation',
-          'test_iterhybrid_predictor_corrector_tglfnn_ukaea_rotation.py',
-          _ALL_PROFILES,
-          1e-5,
+          1e-3,
       ),
       # Newton-Raphson with TGLFNNukaea and off-axis heating (hollow T_e)
       (

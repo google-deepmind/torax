@@ -103,7 +103,7 @@ class OutputKeysTest(parameterized.TestCase):
   def test_validate_grid_types_against_nc_benchmark(self):
     """Validates grid_type annotations in output_keys.py against NetCDF benchmark file."""
     data_dir = paths.test_data_dir()
-    nc_file = os.path.join(data_dir, "test_iterhybrid_predictor_corrector.nc")
+    nc_file = os.path.join(data_dir, "test_iterhybrid_extended_physics.nc")
     self.assertTrue(
         os.path.exists(nc_file),
         msg=f"NetCDF benchmark file not found: {nc_file}",

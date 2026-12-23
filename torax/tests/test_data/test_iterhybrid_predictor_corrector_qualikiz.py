@@ -12,13 +12,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Same as iterhybrid_predictor_corrector but with qualikiz."""
+"""Same as iterhybrid_base but with qualikiz."""
 
 import copy
 
-from torax.tests.test_data import test_iterhybrid_predictor_corrector
+from torax.tests.test_data import iterhybrid_base
 
-CONFIG = copy.deepcopy(test_iterhybrid_predictor_corrector.CONFIG)
+CONFIG = copy.deepcopy(iterhybrid_base.CONFIG)
 
 CONFIG['transport'] = {
     'core_transport_models': {

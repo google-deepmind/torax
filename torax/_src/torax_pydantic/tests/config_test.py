@@ -53,7 +53,7 @@ class ConfigTest(parameterized.TestCase):
   @parameterized.parameters(
       "test_implicit",
       "test_circular_combined_features",
-      "test_iterhybrid_predictor_corrector",
+      "test_iterhybrid_extended_physics",
       "test_iterhybrid_rampup",
       "test_iterhybrid_rampup_restart",
   )
@@ -121,7 +121,7 @@ class ConfigTest(parameterized.TestCase):
   def test_geometry_direct_nrho_hires_factor_update(self):
 
     config_dict = config_loader.import_module(
-        "tests/test_data/test_iterhybrid_predictor_corrector.py",
+        "tests/test_data/test_iterhybrid_extended_physics.py",
     )["CONFIG"]
     torax_config = config.ToraxConfig.from_dict(config_dict)
 
@@ -160,7 +160,7 @@ class ConfigTest(parameterized.TestCase):
   def test_n_rho_updated_from_full_geometry_dict_update(self):
 
     config_dict = config_loader.import_module(
-        "tests/test_data/test_iterhybrid_predictor_corrector.py",
+        "tests/test_data/test_iterhybrid_rampup.py",
     )["CONFIG"]
     torax_config = config.ToraxConfig.from_dict(config_dict)
 

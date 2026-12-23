@@ -28,7 +28,7 @@ from torax._src.torax_pydantic import config
 
 ExampleConfig: TypeAlias = Literal[
     'basic_config',
-    'iterhybrid_predictor_corrector',
+    'iterhybrid_extended_physics',
     'iterhybrid_rampup',
     'step_flattop_bgb',
 ]

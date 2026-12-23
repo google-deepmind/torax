@@ -78,18 +78,18 @@ class CoreProfilesTest(sim_test_case.SimTestCase):
     """Tests a round trip of TORAX simulation with IMAS IDS.
 
     The test:
-        -Runs once with test_iterhybrid_predictor_corrector config,
+        -Runs once with test_iterhybrid_extended_physics config,
         -Outputs the initial time slice into a core_profiles IDS,
         -Updates the initial config from the IDS profiles,
         -Runs the simulation again and compare the 2 runs.
     """
-    # test_iterhybrid_predictor_corrector amplifies float32 QLKNN rounding
-    # differences late in the run. See _RTOL_STIFF in tests/sim_test.py.
+    # test_iterhybrid_extended_physics uses QLKNN, where float32 rounding
+    # differences can grow over the run.
     rtol = 5e-2
     atol = 0
     # Input core_profiles reading and config loading
     config_dict = self._get_config_dict(
-        "test_iterhybrid_predictor_corrector.py"
+        "test_iterhybrid_extended_physics.py"
     )
     torax_config = config.ToraxConfig.from_dict(config_dict)
     # Run Sim
@@ -113,16 +113,20 @@ class CoreProfilesTest(sim_test_case.SimTestCase):
         times,  # pyrefly: ignore[bad-argument-type]
     )
     # Modifying the input config profiles_conditions class with the IDS filled
-    # from the previous simulation.
+    # from the previous simulation. Preserve toroidal_angular_velocity since
+    # core_profiles_to_IMAS does not serialize rotation.
     core_profiles_conditions = input_core_profiles.profile_conditions_from_IMAS(
         filled_ids
     )
     config_dict["profile_conditions"] = {
         **core_profiles_conditions,
+        "toroidal_angular_velocity": config_dict["profile_conditions"][
+            "toroidal_angular_velocity"
+        ],
     }
     new_torax_config = config.ToraxConfig.from_dict(config_dict)
     ref_profiles, ref_time = self._get_refs(
-        "test_iterhybrid_predictor_corrector.nc", _ALL_PROFILES
+        "test_iterhybrid_extended_physics.nc", _ALL_PROFILES
     )
     # Running simulation again with the new config
     imas_results = torax.run_simulation(
@@ -132,15 +136,12 @@ class CoreProfilesTest(sim_test_case.SimTestCase):
 
     self.assertEqual(imas_results.sim_error, torax.SimError.NO_ERROR)
 
-    self._check_profiles_vs_expected(
-        t=imas_xr.time.values,
+    self._check_profiles_on_time_grid(
+        imas_xr,
         ref_time=ref_time,
         ref_profiles=ref_profiles,
         rtol=rtol,
         atol=atol,
-        output_file=None,
-        ds=imas_xr,
-        write_output=False,
     )
 
   def test_round_trip_IMAS_TORAX_IMAS(
