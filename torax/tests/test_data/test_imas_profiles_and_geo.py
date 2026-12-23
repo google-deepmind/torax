@@ -12,18 +12,17 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Tests combined IMAS geometry and profiles.
+"""Tests combined multi-slice IMAS geometry and profiles.
 
-Load existing test_iterhybrid_predictor_corrector config and updates it with
-IMAS geometry and profiles. Different ways of dumping IMAS data into config are
-used: via geometry loader, directly load all keys from the IMAS loader or just
-a specific key.
+Loads multi-slice IMAS equilibrium geometry (with trapped_fraction_source='file'
+and prescribed psi from geometry), IMAS profile conditions, IMAS impurity
+composition in n_e_ratios_Z_eff mode, and Mavrin impurity radiation.
 """
 import copy
 
 from torax._src.imas_tools.input import core_profiles
 from torax._src.imas_tools.input import loader
-from torax.tests.test_data import test_iterhybrid_predictor_corrector
+from torax.tests.test_data import iterhybrid_base
 
 imas_profiles1 = loader.load_imas_data(
     "core_profiles_ddv4_iterhybrid_rampup_conditions.nc", "core_profiles"
@@ -39,10 +38,17 @@ imas_data2 = core_profiles.plasma_composition_from_IMAS(
     main_ions_symbols=["D", "T"],
 )
 
-CONFIG = copy.deepcopy(test_iterhybrid_predictor_corrector.CONFIG)
+CONFIG = copy.deepcopy(iterhybrid_base.CONFIG)
 CONFIG["geometry"] = {
     "model_name": "imas",
-    "imas_filepath": "ITERhybrid_COCOS17_IDS_ddv4.nc",
+    "imas_filepath": "ITERhybrid_rampup_11_time_slices_COCOS17_IDS_ddv4.nc",
+    "trapped_fraction_source": "file",
+}
+CONFIG["numerics"]["evolve_current"] = False
+CONFIG["time_step_calculator"] = {
+    "calculator_type": "fixed",
+    "dt": 2.0,
+    "t_final": 10.0,
 }
 # Dump all profile_conditions from the first IDS loaded.
 CONFIG["profile_conditions"] = {
@@ -65,3 +71,14 @@ CONFIG["plasma_composition"] = {
     },
     "Z_eff": 1.6,  # sets impurity density
 }
+CONFIG["sources"]["impurity_radiation"] = {
+    "model_name": "mavrin_fit",
+}
+# Use rampup-scale heating and pedestal values to match the rampup IMAS
+# equilibrium and profiles.
+CONFIG["sources"]["generic_heat"]["P_total"] = 10.0e6
+CONFIG["pedestal"]["structure_model"].update({
+    "T_i_top": 1.0,
+    "T_e_top": 1.0,
+    "n_e_top": 0.3e20,
+})

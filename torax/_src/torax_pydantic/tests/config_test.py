@@ -52,7 +52,7 @@ class ConfigTest(parameterized.TestCase):
 
   @parameterized.parameters(
       "test_implicit",
-      "test_bohmgyrobohm_all",
+      "test_circular_combined_features",
       "test_iterhybrid_predictor_corrector",
       "test_iterhybrid_rampup",
       "test_iterhybrid_rampup_restart",

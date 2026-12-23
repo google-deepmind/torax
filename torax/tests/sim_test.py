@@ -79,13 +79,16 @@ class SimTest(sim_test_case.SimTestCase):
           'test_implicit',
           'test_implicit.py',
       ),
-      # Circular-geometry combo: BgB + CGM + prescribed pedestal transport +
-      # smoothing_zones, prescribed generic_current and fast ions, relativistic
-      # bremsstrahlung with time-dependent Z_eff/Z_override, particle sources,
-      # and linear solver with D_pereverzev=0.
+      # Circular-geometry multi-feature test: BgB + CGM + overwrite edge
+      # particle patch + prescribed pedestal transport + smoothing_zones,
+      # prescribed generic_current and fast ions, fusion and relativistic
+      # bremsstrahlung with time-dependent D/T isotopes, radial Z_eff, and
+      # Z_override, set_p_top_n_top pedestal, j_ohmic psi initialization,
+      # sinusoidal v_loop BC, particle sources, and tolerance-based fixed-point
+      # linear solver with D_pereverzev=0.
       (
-          'test_circular_physics_combo',
-          'test_circular_physics_combo.py',
+          'test_circular_combined_features',
+          'test_circular_combined_features.py',
           (
               *_ALL_PROFILES,
               output_keys.n_fast_ion_key('nbi_D'),
@@ -103,42 +106,12 @@ class SimTest(sim_test_case.SimTestCase):
           'test_all_transport_fusion_qlknn',
           'test_all_transport_fusion_qlknn.py',
       ),
-      # Tests CHEASE geometry. Implicit solver. Heat transport only.
+      # Tests time-dependent pedestal, P_total, I_p, prescribed time-dependent
+      # n_e (tied to GW frac with evolving I_p), implicit pedestal evaluation,
+      # and internal boundary conditions on circular geometry.
       (
-          'test_chease',
-          'test_chease.py',
-      ),
-      # Tests CHEASE geometry with psi initialized from prescribed jtot.
-      (
-          'test_psichease_prescribed_jtot',
-          'test_psichease_prescribed_jtot.py',
-      ),
-      # Tests CHEASE geometry with psi initialized from prescribed johm.
-      (
-          'test_psichease_prescribed_johm',
-          'test_psichease_prescribed_johm.py',
-      ),
-      # Tests time-dependent pedestal, P_total, I_p, and internal boundary
-      # conditions.
-      (
-          'test_timedependence',
-          'test_timedependence.py',
-      ),
-      # Tests prescribed time-dependent n_e (tied to GW frac with evolving I_p).
-      (
-          'test_prescribed_timedependent_ne',
-          'test_prescribed_timedependent_ne.py',
-      ),
-      # Tests full integration for ITER-baseline-like config. Linear solver.
-      (
-          'test_iterbaseline_mockup',
-          'test_iterbaseline_mockup.py',
-      ),
-      # Tests full integration for ITER-hybrid-like config. Linear solver.
-      (
-          'test_iterhybrid_mockup',
-          'test_iterhybrid_mockup.py',
-          _ALL_PROFILES,
+          'test_circular_timedependence',
+          'test_circular_timedependence.py',
       ),
       # Tests full integration for ITER-hybrid-like config.
       # Predictor-corrector solver.
@@ -222,13 +195,6 @@ class SimTest(sim_test_case.SimTestCase):
           _ALL_PROFILES,
           _RTOL_STIFF,
       ),
-      # Predictor-corrector with Mavrin and n_e_ratios_Z_eff impurity mode.
-      (
-          'test_iterhybrid_predictor_corrector_mavrin_n_e_ratios_z_eff',
-          'test_iterhybrid_predictor_corrector_mavrin_n_e_ratios_z_eff.py',
-          _ALL_PROFILES,
-          _RTOL_STIFF,
-      ),
       # Predictor-corrector solver with constant pressure pedestal model.
       # Float32 QLKNN rounding differences reach 2e-4.
       (
@@ -294,13 +260,6 @@ class SimTest(sim_test_case.SimTestCase):
           'test_iterhybrid_rampup_sawtooth',
           'test_iterhybrid_rampup_sawtooth.py',
       ),
-      # Similar to test_iterhybrid_rampup with multi-slice IMAS geometry and
-      # prescribed psi from geometry (evolve_current=False,
-      # psi_source='geometry').
-      (
-          'test_iterhybrid_rampup_imas_psi_from_geometry',
-          'test_iterhybrid_rampup_imas_psi_from_geometry.py',
-      ),
       # Tests LH transition with ADAPTIVE_TRANSPORT
       # TODO(b/331171303): Reinstate when fixed.
       # (
@@ -313,40 +272,20 @@ class SimTest(sim_test_case.SimTestCase):
           'test_iterhybrid_lh_transition_internal_boundary_condition',
           'test_iterhybrid_lh_transition_internal_boundary_condition.py',
       ),
-      # Tests current diffusion with vloop BC.
-      # Initial I_p from parameters and psi from CHEASE, varying vloop BC.
-      (
-          'test_psichease_ip_parameters_vloop_varying',
-          'test_psichease_ip_parameters_vloop_varying.py',
-      ),
-      # Tests current diffusion with vloop BC.
-      # Initial I_p and psi from CHEASE.
-      (
-          'test_psichease_ip_chease_vloop',
-          'test_psichease_ip_chease_vloop.py',
-      ),
-      # Tests current diffusion with vloop BC.
-      # Initial I_p from parameters and psi from current_profile_nu formula.
-      (
-          'test_psichease_prescribed_jtot_vloop',
-          'test_psichease_prescribed_jtot_vloop.py',
-      ),
       (
           'test_implicit_short_optimizer',
           'test_implicit_short_optimizer.py',
       ),
-      # Tests full integration for ITER-hybrid-like config with IMAS geometry.
-      (
-          'test_iterhybrid_predictor_corrector_imas',
-          'test_iterhybrid_predictor_corrector_imas.py',
-          _ALL_PROFILES,
-          _RTOL_STIFF,
-      ),
-      # Tests full integration for ITER-hybrid-based config with IMAS geometry
-      # and profiles.
+      # Tests full integration for ITER-hybrid-based config with multi-slice
+      # IMAS geometry (trapped_fraction_source='file', evolve_current=False,
+      # I_p_source='geometry', psi_source='geometry'), IMAS profiles,
+      # n_e_ratios_Z_eff, and Mavrin impurity radiation. Includes
+      # j_parallel_bootstrap to verify trapped_fraction_source='file' with
+      # current evolution disabled.
       (
           'test_imas_profiles_and_geo',
           'test_imas_profiles_and_geo.py',
+          (*_ALL_PROFILES, output_keys.J_PARALLEL_BOOTSTRAP),
       ),
       # Tests STEP scenario with Bohm-GyroBohm transport
       (
@@ -542,7 +481,7 @@ class SimTest(sim_test_case.SimTestCase):
     expected since the boundary condition numerics are different, but should be
     close. This is a strong test that the VLoop BC is working as expected.
     """
-    test_config = 'test_timedependence'
+    test_config = 'test_circular_timedependence'
 
     # Run the first sim with fixed dt so both runs share the exact same time
     # grid (avoiding adaptive-dt drift when replaying v_loop_lcfs).

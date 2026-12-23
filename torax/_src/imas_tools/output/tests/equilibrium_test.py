@@ -13,49 +13,40 @@
 # limitations under the License.
 
 from absl.testing import absltest
-from absl.testing import parameterized
 import numpy as np
 from torax._src.imas_tools.input import loader
 from torax._src.imas_tools.output import equilibrium as output_equilibrium
 from torax._src.orchestration import run_simulation
-from torax._src.test_utils import sim_test_case
+from torax._src.test_utils import default_configs
 from torax._src.torax_pydantic import config
 
 
-class EquilibriumTest(sim_test_case.SimTestCase):
+class EquilibriumTest(absltest.TestCase):
   """Unit tests for the `toraximastools.equilibrium` module."""
 
-  @parameterized.parameters([
-      dict(
-          config_name='test_iterhybrid_predictor_corrector_imas.py',
-          rtol=2e-2,
-          atol=1e-8,
-      ),
-  ])
-  def test_IMAS_geometry_input_output_roundtrip(
-      self,
-      config_name,
-      rtol: float | None = None,
-      atol: float | None = None,
-  ):
+  def test_IMAS_geometry_input_output_roundtrip(self):
     """Test the default IMAS geometry can be built and converted back to IDS."""
+    rtol = 2e-2
+    atol = 1e-8
     # Input equilibrium reading.
-    config_dict = self._get_config_dict(config_name)
     equilibrium_in = loader.load_imas_data(
-        config_dict['geometry']['imas_filepath'],
+        'ITERhybrid_COCOS17_IDS_ddv4.nc',
         'equilibrium',
     )
     # Build TORAXSimState object and write output to equilibrium IDS.
     # Improve resolution to compare the input without losing too much
     # information.
-    config_dict['geometry']['n_rho'] = (
-        len(equilibrium_in.time_slice[0].profiles_1d.rho_tor_norm) - 1
-    )  # rho_tor_norm is the face grid, subtract one for cell grid.
-
-    config_dict['geometry']['equilibrium_object'] = equilibrium_in
-    config_dict['geometry']['imas_filepath'] = None
-    # Set the current to be consistent with the input psi.
+    config_dict = default_configs.get_fast_sim_config_dict()
+    config_dict['geometry'] = {
+        'model_name': 'imas',
+        'equilibrium_object': equilibrium_in,
+        'trapped_fraction_source': 'file',
+        # rho_tor_norm is the face grid, subtract one for cell grid.
+        'n_rho': len(equilibrium_in.time_slice[0].profiles_1d.rho_tor_norm) - 1,
+    }
+    # Set the current and psi source to be consistent with the input psi.
     config_dict['profile_conditions']['I_p'] = 11.75e6
+    config_dict['profile_conditions']['psi_source'] = 'geometry'
     torax_config = config.ToraxConfig.from_dict(config_dict)
     sim_state, post_processed_outputs, _ = run_simulation.prepare_simulation(
         torax_config

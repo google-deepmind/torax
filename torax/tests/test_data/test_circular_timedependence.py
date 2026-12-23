@@ -12,25 +12,18 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Tests time dependent boundary conditions and sources.
+"""Tests time-dependent boundary conditions, sources, and pedestals.
 
-I_p from parameters. implicit + pereverzev-corrigan, T_i+T_e+Psi, Pei standard
-dens, pedestal, chi from QLKNN. Includes time dependent I_p, Ptot, and
-pedestal, mocking up current-overshoot and an LH transition
+Circular geometry with I_p from parameters, implicit + Pereverzev-Corrigan,
+T_i+T_e+psi evolution, prescribed time-dependent n_e tied to Greenwald fraction,
+implicit pedestal evaluation, QLKNN transport, and prescribed internal boundary
+conditions for T_i and T_e.
 """
 
 CONFIG = {
-    'pedestal': {
-        'explicit_pedestal': False,
-        'structure_model': {
-            'model_name': 'set_T_top_n_top',
-            'T_i_top': {0: 2, 4: 2, 6: 5, 8: 4},
-            'T_e_top': {0: 2, 4: 2, 6: 5, 8: 4},
-        },
-    },
     'profile_conditions': {
         'I_p_source': 'profile_conditions',
-        'psi_source': 'geometry',
+        'psi_source': 'j',
         'T_i': {0.0: {0.0: 10.0, 1.0: 1.0}},
         'T_e': {0.0: {0.0: 10.0, 1.0: 1.0}},
         'I_p': {0: 5e6, 4: 15e6, 6: 12e6, 8: 12e6},
@@ -39,6 +32,17 @@ CONFIG = {
         'normalize_n_e': True,
         'n_e_bar': 0.85,
         'n_e': {0: {0.0: 1.5, 1.0: 1.0}},
+        'internal_boundary_conditions': {
+            'model_name': 'prescribed',
+            'T_i': {
+                0.0: {(0.8, 1.0): {0.8: 2.0, 1.0: 1.0}},
+                4.0: {(0.8, 1.0): {0.8: 4.0, 1.0: 1.0}},
+            },
+            'T_e': {
+                0.0: {(0.8, 1.0): {0.8: 2.0, 1.0: 1.0}},
+                4.0: {(0.8, 1.0): {0.8: 4.0, 1.0: 1.0}},
+            },
+        },
     },
     'numerics': {
         'evolve_current': True,
@@ -47,8 +51,7 @@ CONFIG = {
     },
     'plasma_composition': {},
     'geometry': {
-        'model_name': 'chease',
-        'geometry_file': 'iterhybrid.mat2cols',
+        'model_name': 'circular',
     },
     'sources': {
         'generic_heat': {
@@ -68,6 +71,18 @@ CONFIG = {
             'gaussian_location': 0.4,
         },
     },
+    'pedestal': {
+        'explicit_pedestal': False,
+        'structure_model': {
+            'model_name': 'set_T_top_n_top',
+            'T_i_top': {0: 2, 4: 2, 6: 5, 8: 4},
+            'T_e_top': {0: 2, 4: 2, 6: 5, 8: 4},
+        },
+        'formation_model': {
+            'model_name': 'prescribed',
+            'pedestal_active': ({0: False, 4: True}, 'step'),
+        },
+    },
     'transport': {
         'core_transport_models': {
             'qlknn': {
@@ -83,7 +98,13 @@ CONFIG = {
                 'rho_max': 0.3,
             },
         },
-        'smoothing_width': 0.1,
+        'smoothing_zones': [
+            {
+                'rho_min': 0.3,
+                'rho_max': 1.0,
+                'smoothing_width': 0.1,
+            },
+        ],
     },
     'solver': {
         'solver_type': 'linear',
