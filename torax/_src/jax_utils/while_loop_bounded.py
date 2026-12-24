@@ -14,7 +14,6 @@
 """Implementation of a differentiable jax.lax.while_loop with a maximum number of steps."""
 
 from typing import Any, Callable, Literal
-import chex
 import jax
 from jax import numpy as jnp
 from jax.experimental import hijax
@@ -40,7 +39,7 @@ def while_loop_bounded[State](
     init_val: State,
     max_steps: int,
     implementation: Literal['scan', 'while_loop'] = 'while_loop',
-) -> tuple[State, chex.Numeric, State]:
+) -> tuple[State, jax.Array, State]:
   """A bounded reverse-mode differentiable while_loop.
 
   `jax.lax.while_loop` is not reverse-mode differentiable. If we make the
@@ -97,7 +96,7 @@ def _while_loop_bounded_scan[State](
     init_val: State,
     max_steps: int,
     scan_unroll: int = 1,
-) -> tuple[State, chex.Numeric, State]:
+) -> tuple[State, jax.Array, State]:
   """A reverse-mode differentiable while_loop using jax.lax.scan."""
   # Initial carry for the scan: (current_state, counter,
   # while_loop_condition_met)
@@ -144,7 +143,7 @@ def _while_loop_bounded_while_loop[State](
     body_fun: Callable[[State], State],
     init_val: State,
     max_steps: int,
-) -> tuple[State, chex.Numeric, State]:
+) -> tuple[State, jax.Array, State]:
   """A bounded reverse-mode differentiable while_loop."""
 
   cond_aux, converted_cond_fun = (

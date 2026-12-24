@@ -30,8 +30,6 @@ from torax._src.orchestration import step_function
 from torax._src.output_tools import post_processing
 import tqdm
 
-type Counter = array_typing.IntScalar
-
 
 @jax.tree_util.register_dataclass
 @dataclasses.dataclass(frozen=True)
@@ -113,7 +111,7 @@ def run_loop_jit(
     initial_post_processed_outputs: (
         post_processing.PostProcessedOutputs | None
     ) = None,
-) -> tuple[sim_state.SimState, post_processing.PostProcessedOutputs, Counter]:
+) -> tuple[sim_state.SimState, post_processing.PostProcessedOutputs, jax.Array]:
   """Runs the simulation loop under jax.jit.
 
   Args:
@@ -247,7 +245,7 @@ def run_loop_jit(
 
   states_history, post_processed_outputs_history = history
 
-  return states_history, post_processed_outputs_history, final_i  # pyrefly: ignore[bad-return]
+  return states_history, post_processed_outputs_history, final_i
 
 
 def _get_max_steps(
