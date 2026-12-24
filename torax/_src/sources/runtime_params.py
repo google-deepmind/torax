@@ -24,7 +24,9 @@ import jax.numpy as jnp
 from torax._src import array_typing
 from torax._src import interpolated_param
 from torax._src.geometry import geometry
+from torax._src.output_tools import output_grid_context
 from torax._src.physics import fast_ion as fast_ion_lib
+import xarray as xr
 
 TimeInterpolatedInput = interpolated_param.TimeInterpolatedInput
 
@@ -97,6 +99,27 @@ class SourceOutput:
             else None
         ),
     )
+
+  def to_xr_datatree(
+      self,
+      context: output_grid_context.OutputGridContext,
+  ) -> xr.DataTree | None:
+    """Builds an xr.DataTree of auxiliary model-specific outputs, or None.
+
+    Standard source profile channels (`power_density_i`, `power_density_e`,
+    `j_parallel`, `particle_source_e`) are serialized into `/profiles` by
+    `CoreSources.to_output_dict`. Subclasses with extra diagnostic outputs can
+    override this method to populate `/auxiliary/sources/<source_name>`.
+
+    Args:
+      context: Output grid context for building datasets.
+
+    Returns:
+      An xr.DataTree of auxiliary source outputs, or None if the source does
+      not export auxiliary outputs.
+    """
+    del context
+    return None
 
 
 @enum.unique

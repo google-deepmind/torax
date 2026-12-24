@@ -27,6 +27,7 @@ from torax._src.output_tools import output_grid_context
 from torax._src.output_tools import output_keys
 from torax._src.physics import fast_ion as fast_ion_lib
 from torax._src.sources import runtime_params
+import xarray as xr
 
 # pylint: disable=invalid-name
 
@@ -44,33 +45,6 @@ def j_parallel_to_psi_source(
       8 * geo.vpr * jnp.pi**2 * constants.CONSTANTS.mu_0 * geo.Phi_b / geo.F**2
   )
   return -total_j_dot_B * prefactor
-
-
-def _asarray_source_output(output: SourceOutput) -> SourceOutput:
-  """Converts non-None profile arrays in SourceOutput to JAX arrays."""
-  return SourceOutput(
-      power_density_i=(
-          jnp.asarray(output.power_density_i)
-          if output.power_density_i is not None
-          else None
-      ),
-      power_density_e=(
-          jnp.asarray(output.power_density_e)
-          if output.power_density_e is not None
-          else None
-      ),
-      j_parallel=(
-          jnp.asarray(output.j_parallel)
-          if output.j_parallel is not None
-          else None
-      ),
-      particle_source_e=(
-          jnp.asarray(output.particle_source_e)
-          if output.particle_source_e is not None
-          else None
-      ),
-      fast_ions=output.fast_ions,
-  )
 
 
 def extract_fast_ions(
@@ -197,6 +171,26 @@ class CoreSources:
         qei=QeiInfo.zeros(geo),
     )
 
+  def to_xr_datatree(
+      self, context: output_grid_context.OutputGridContext
+  ) -> xr.DataTree | None:
+    """Builds an xr.DataTree of auxiliary source outputs, or None.
+
+    Args:
+      context: Output grid context for building datasets.
+
+    Returns:
+      An xr.DataTree containing auxiliary outputs keyed by source name, or None
+      if no source exports auxiliary outputs.
+    """
+    children = {}
+    for name, output in self.sources.items():
+      if (source_tree := output.to_xr_datatree(context)) is not None:
+        children[name] = source_tree
+    if not children:
+      return None
+    return xr.DataTree(children=children)
+
   def total_psi_sources(self, geo: geometry.Geometry) -> array_typing.Array:
     """Returns the total poloidal flux source terms on the cell grid.
 
@@ -254,7 +248,7 @@ class CoreSources:
   ) -> Self:
     """Constructs CoreSources from evaluated source outputs."""
     sources = {
-        name: _asarray_source_output(output)
+        name: jax.tree.map(jnp.asarray, output)
         for name, output in source_outputs.items()
         if name in standard_sources
     }
@@ -273,7 +267,7 @@ class CoreSources:
     sources = dict(self.sources)
     for name, output in source_outputs.items():
       if name in source_models.standard_sources:
-        sources[name] = _asarray_source_output(output)
+        sources[name] = jax.tree.map(jnp.asarray, output)
     return dataclasses.replace(
         self,
         sources=sources,

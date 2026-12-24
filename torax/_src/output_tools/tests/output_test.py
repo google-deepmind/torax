@@ -38,6 +38,7 @@ from torax._src.orchestration import sim_error as sim_error_lib
 from torax._src.orchestration import sim_state
 from torax._src.output_tools import impurity_radiation
 from torax._src.output_tools import output
+from torax._src.output_tools import output_grid_context
 from torax._src.output_tools import output_keys
 from torax._src.output_tools import post_processing
 from torax._src.solver import solver_numeric_outputs
@@ -59,6 +60,28 @@ DictKey = tree_util.DictKey
 
 def _stack_pytrees(*trees):
   return jax.tree.map(lambda *xs: jnp.stack(xs), *trees)
+
+
+@jax.tree_util.register_dataclass
+@dataclasses.dataclass(frozen=True, eq=False)
+class _CustomSourceOutput(core_sources_lib.SourceOutput):
+  my_metric: jax.Array = dataclasses.field(
+      default_factory=lambda: jnp.zeros(4)
+  )
+
+  def to_xr_datatree(
+      self, context: output_grid_context.OutputGridContext
+  ) -> xr.DataTree | None:
+    key = output_keys.OutputKey(
+        'my_metric',
+        units=output_keys.Units.DIMENSIONLESS,
+        grid_type=output_keys.GridType.CELL,
+    )
+    return xr.DataTree(
+        dataset=context.build_dataset(
+            {str(key): context.pack(key, self.my_metric)}
+        )
+    )
 
 
 class StateHistoryTest(parameterized.TestCase):
@@ -239,6 +262,49 @@ class StateHistoryTest(parameterized.TestCase):
     model_state_tree = output_xr.children[output_keys.MODEL_STATE]
     self.assertIn(output_keys.PEDESTAL, model_state_tree.children)
     self.assertLen(self.history.model_states, 1)
+
+  def test_sources_auxiliary_output_omitted_by_default(self):
+    output_xr = self.history.simulation_output_to_xr()
+    self.assertIn(output_keys.AUXILIARY, output_xr.children)
+    self.assertNotIn(
+        output_keys.SOURCES,
+        output_xr.children[output_keys.AUXILIARY].children,
+    )
+
+  def test_sources_auxiliary_output_is_saved(self):
+    metric_val = jnp.ones(self.geo.rho.shape) * 123.0
+    custom_source_profiles = dataclasses.replace(
+        self.source_profiles,
+        sources={
+            **self.source_profiles.sources,
+            'test_source': _CustomSourceOutput(
+                power_density_e=jnp.ones(self.geo.rho.shape),
+                my_metric=metric_val,
+            ),
+        },
+    )
+    sim_state_with_aux = dataclasses.replace(
+        self.sim_state,
+        core_sources=custom_source_profiles,
+    )
+    history_with_aux = output.StateHistory(
+        sim_error=sim_error_lib.SimError.NO_ERROR,
+        state_history=_stack_pytrees(sim_state_with_aux),
+        post_processed_outputs_history=_stack_pytrees(self._output_state),
+        torax_config=self.torax_config,
+    )
+    output_with_aux_xr = history_with_aux.simulation_output_to_xr()
+    self.assertIn(output_keys.AUXILIARY, output_with_aux_xr.children)
+    auxiliary_tree = output_with_aux_xr.children[output_keys.AUXILIARY]
+    self.assertIn(output_keys.SOURCES, auxiliary_tree.children)
+    sources_tree = auxiliary_tree.children[output_keys.SOURCES]
+    self.assertEqual(list(sources_tree.children.keys()), ['test_source'])
+    test_ds = sources_tree.children['test_source'].dataset
+    self.assertIn('my_metric', test_ds.data_vars)
+    np.testing.assert_allclose(
+        test_ds['my_metric'].values,
+        [[123.0] * self.geo.rho.size],
+    )
 
   def test_geometry_is_saved(self):
     """Tests that the geometry is saved correctly."""
