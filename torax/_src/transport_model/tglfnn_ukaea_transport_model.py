@@ -212,15 +212,15 @@ class TGLFNNukaeaTransportModel(
           tglfnn_inputs,
           MULTIMACHINE_INPUT_RANGES,
       )
-    predictions = self.model.predict(tglfnn_inputs)
-
     # TODO(b/323504363): expose variance outputs
+    predictions = self.model.predict(tglfnn_inputs, return_variance=False)
+
     return (
         self._make_transport_coeffs(
-            ion_heat_flux_GB=predictions["efi_gb"][..., 0],
-            electron_heat_flux_GB=predictions["efe_gb"][..., 0],
+            ion_heat_flux_GB=predictions["efi_gb"],
+            electron_heat_flux_GB=predictions["efe_gb"],
             # TODO(b/323504363): Convert pfi to pfe for multi-ion plasmas
-            electron_particle_flux_GB=predictions["pfi_gb"][..., 0],
+            electron_particle_flux_GB=predictions["pfi_gb"],
             tglf_inputs=tglf_inputs,
             transport=transport,
             geo=geo,
