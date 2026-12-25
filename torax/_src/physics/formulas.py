@@ -97,11 +97,19 @@ def calc_dvar_dpsi(
   var_face = var.face_value()
   psi_face = psi.face_value()
 
-  # 2nd order forward difference stencil coefficients [2, -5, 4, -1] for axis
-  # second derivative evaluation via L'Hopital's rule.
-  coeffs = jnp.array([2.0, -5.0, 4.0, -1.0])
+  # Second-derivative weights from a cubic interpolant on the actual face
+  # positions. Normalize the coordinates: the scale cancels in the ratio.
+  rho = var.face_centers[:4] - var.face_centers[0]
+  x1, x2, x3 = (rho / rho[-1])[1:]
+  weights = jnp.array([
+      -2.0 * (x2 + x3) / (x1 * (x1 - x2) * (x1 - x3)),
+      -2.0 * (x1 + x3) / (x2 * (x2 - x1) * (x2 - x3)),
+      -2.0 * (x1 + x2) / (x3 * (x3 - x1) * (x3 - x2)),
+  ])
+  # Differences from the axis value avoid cancellation of constant offsets.
   axis_derivative = jnp.expand_dims(
-      jnp.dot(coeffs, var_face[:4]) / jnp.dot(coeffs, psi_face[:4]),
+      jnp.dot(weights, var_face[1:4] - var_face[0])
+      / jnp.dot(weights, psi_face[1:4] - psi_face[0]),
       axis=0,
   )
 
