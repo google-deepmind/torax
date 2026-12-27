@@ -14,7 +14,6 @@
 """Functions for calculating adaptive step function with whilei_loop."""
 import dataclasses
 
-import chex
 import jax
 from jax import numpy as jnp
 from torax._src import array_typing
@@ -41,7 +40,7 @@ from torax._src.time_step_calculator import time_step_calculator as time_step_ca
 @dataclasses.dataclass(frozen=True)
 class AdaptiveStepState:
   x_new: tuple[cell_variable.CellVariable, ...]
-  dt: chex.Numeric
+  dt: array_typing.FloatScalar
   solver_numeric_outputs: solver_numeric_outputs_lib.SolverNumericOutputs
   runtime_params: runtime_params_lib.RuntimeParams
   geo: geometry.Geometry
@@ -52,7 +51,7 @@ class AdaptiveStepState:
 def create_initial_state(
     input_state: sim_state.SimState,
     evolving_names: tuple[str, ...],
-    initial_dt: chex.Numeric,
+    initial_dt: array_typing.FloatScalar,
     runtime_params_t: runtime_params_lib.RuntimeParams,
     geo_t: geometry.Geometry,
 ) -> AdaptiveStepState:
@@ -91,6 +90,7 @@ def compute_state(
     edge_outputs: edge_base.EdgeModelOutputs | None,
     runtime_params_provider: build_runtime_params.RuntimeParamsProvider,
     model_state_t: model_state_lib.ModelState,
+    unused_allow_one_step_below_min_dt: array_typing.BoolScalar,
     solver: solver_lib.Solver,
     time_step_calculator: time_step_calculator_lib.TimeStepCalculator,
 ) -> tuple[AdaptiveStepState, dict[str, array_typing.IntScalar]]:
@@ -125,7 +125,7 @@ def compute_state(
       geometry=updated_geometry_state,
   )
   x_new, solver_numeric_outputs = solver(
-      t=input_state.t,  # pyrefly: ignore[bad-argument-type]
+      t=input_state.t,
       dt=dt,
       runtime_params_t=runtime_params_t,
       runtime_params_t_plus_dt=runtime_params_t_plus_dt,
@@ -155,17 +155,19 @@ def compute_state(
 
 
 def cond_fun(
+    i: array_typing.IntScalar,
     inputs: AdaptiveStepState,
-    unused_initial_dt: chex.Numeric,
+    unused_initial_dt: array_typing.FloatScalar,
     runtime_params_t: runtime_params_lib.RuntimeParams,
     unused_geo_t: geometry.Geometry,
-    input_state: sim_state.SimState,
+    unused_input_state: sim_state.SimState,
     unused_explicit_model_outputs: (
         explicit_model_outputs_lib.ExplicitModelOutputs
     ),
     unused_edge_outputs: edge_base.EdgeModelOutputs | None,
     unused_runtime_params_provider: build_runtime_params.RuntimeParamsProvider,
     unused_model_state_t: model_state_lib.ModelState,
+    allow_one_step_below_min_dt: array_typing.BoolScalar,
 ) -> array_typing.BoolScalar:
   """Condition function for the adaptive step to keep stepping."""
   solver_outputs = inputs.solver_numeric_outputs
@@ -177,27 +179,14 @@ def cond_fun(
   # If the solver did not converge we need to make a new step.
   solver_did_not_converge = solver_outputs.solver_error_state == 1
 
-  # If t + dt  is exactly the final time we may need a smaller step than
-  # min_dt to exactly reach the final time.
-  if runtime_params_t.time_step_calculator.exact_t_final:
-    at_exact_t_final = jnp.allclose(
-        input_state.t + next_dt,
-        runtime_params_t.time_step_calculator.t_final,
-    )
-  else:
-    at_exact_t_final = jnp.array(False)
-
   next_dt_too_small = next_dt < runtime_params_t.time_step_calculator.min_dt
-
-  take_another_step = jax.lax.cond(
-      solver_did_not_converge,
-      # If the solver did not converge then we check if we are at the exact
-      # final time and should take a smaller step. If not we also check if
-      # the next dt is too small, if so we should end the step.
-      lambda: jax.lax.cond(
-          at_exact_t_final, lambda: True, lambda: ~next_dt_too_small
-      ),
-      lambda: False,
+  # When a physics constraint, exact_t_final, or max_dt intentionally shortens
+  # dt to <= min_dt, allow attempt 0 even if dt < min_dt, and stop after
+  # attempt 0 rather than backtracking further below min_dt.
+  can_try_step = jnp.where(
+      allow_one_step_below_min_dt,
+      i == 0,
+      ~next_dt_too_small,
   )
 
-  return take_another_step & ~is_nan_next_dt
+  return solver_did_not_converge & can_try_step & ~is_nan_next_dt

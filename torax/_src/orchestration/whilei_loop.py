@@ -41,7 +41,7 @@ class WhileiLoopState:
 
 @functools.partial(jax.custom_jvp, nondiff_argnums=[0, 1])
 def whilei_loop(
-    cond_fun: Callable[[_State, tuple[Any, ...]], jax.Array],
+    cond_fun: Callable[[_Counter, _State, tuple[Any, ...]], jax.Array],
     compute_state: Callable[
         [_Counter, _LoopStatistics, tuple[Any, ...]],
         tuple[_State, _LoopStatistics],
@@ -57,7 +57,7 @@ def whilei_loop(
 
   i = 0
   state, loop_statistics = init_val
-  while cond_fun(state, *args):
+  while cond_fun(i, state, *args):
     state, loop_statistics = compute_state(i, loop_statistics, *args)
     i += 1
 
@@ -72,12 +72,12 @@ def whilei_loop(
   args is the gradient of the computed final state w.r.t the pytree args.
 
   Args:
-    cond_fun: A function that takes the current loop state and any other pytree
-      args and returns a boolean that indicates whether the loop should
-      continue. It is assumed that no pytrees are closed over into this
+    cond_fun: A function that takes the current counter, loop state, and any
+      other pytree args and returns a boolean that indicates whether the loop
+      should continue. It is assumed that no pytrees are closed over into this
       function.
-    compute_state: A function that takes the current counter, loop stats and
-      any other pytree args and returns the next state and loop statistics.
+    compute_state: A function that takes the current counter, loop stats and any
+      other pytree args and returns the next state and loop statistics.
     init_val: The initial state and initial loop statistics.
     *args: Additional pytree arguments to be passed to cond_fun and
       compute_state. The loop result state can be differentiated with respect to
@@ -97,7 +97,7 @@ def whilei_loop(
     )
 
   def whilei_loop_cond_fun(x: WhileiLoopState) -> jax.Array:
-    return cond_fun(x.state, *args)
+    return cond_fun(x.counter, x.state, *args)
 
   result = jax.lax.while_loop(
       whilei_loop_cond_fun,

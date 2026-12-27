@@ -28,12 +28,12 @@ from torax._src.time_step_calculator import time_step_calculator
 class ChiTimeStepCalculator(time_step_calculator.TimeStepCalculator):
   """TimeStepCalculator based on chi_max heuristic."""
 
-  def _next_dt(
+  def _compute_base_dt(
       self,
       runtime_params: time_step_calculator_params.RuntimeParams,
       sim_state: sim_state_lib.SimState,
   ) -> jax.Array:
-    """Calculates the next time step duration.
+    """Calculates the unconstrained base timestep duration.
 
     This calculation is a heuristic scaling of the maximum stable step
     size for the explicit method, using `chi_max` which combines thermal

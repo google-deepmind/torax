@@ -17,6 +17,7 @@ from unittest import mock
 from absl.testing import absltest
 from absl.testing import parameterized
 from jax import numpy as jnp
+from torax._src import array_typing
 from torax._src import jax_utils
 from torax._src.orchestration import adaptive_step
 from torax._src.orchestration import explicit_model_outputs as explicit_model_outputs_lib
@@ -72,7 +73,7 @@ class AdaptiveStepTest(parameterized.TestCase):
 
   def test_compute_state_smoke(self):
     initial_dt = 0.1
-    loop_statistics = {
+    loop_statistics: dict[str, array_typing.IntScalar] = {
         'inner_solver_iterations': jnp.array(0, jax_utils.get_int_dtype()),
     }
     explicit_source_outputs, _ = source_profile_builders.evaluate_basic_sources(
@@ -91,7 +92,7 @@ class AdaptiveStepTest(parameterized.TestCase):
     )
     adaptive_step_state, _ = adaptive_step.compute_state(
         i=0,
-        loop_statistics=loop_statistics,  # pyrefly: ignore[bad-argument-type]
+        loop_statistics=loop_statistics,
         initial_dt=initial_dt,
         runtime_params_t=self.runtime_params,
         geo_t=self.geo,
@@ -100,6 +101,7 @@ class AdaptiveStepTest(parameterized.TestCase):
         edge_outputs=None,
         runtime_params_provider=self.step_fn.runtime_params_provider,
         model_state_t=self.sim_state.model_state,
+        unused_allow_one_step_below_min_dt=False,
         solver=self.step_fn.solver,
         time_step_calculator=self.step_fn.time_step_calculator,
     )
@@ -134,25 +136,34 @@ class AdaptiveStepTest(parameterized.TestCase):
           expected=False,
       ),
       dict(
-          testcase_name='solver_did_not_converge_dt_too_small_at_t_final',
-          solver_error_state=1,
-          dt=0.1,
-          runtime_params_numerics_updates={},
-          runtime_params_time_step_calculator_updates={
-              't_final': 0.1,
-              'exact_t_final': True,
-              'min_dt': 0.2,
-          },
-          sim_state_updates={'t': 0.0},
-          expected=True,
-      ),
-      dict(
           testcase_name='dt_is_nan',
           solver_error_state=1,
           dt=jnp.nan,
           runtime_params_numerics_updates={},
           runtime_params_time_step_calculator_updates={},
           sim_state_updates={},
+          expected=False,
+      ),
+      dict(
+          testcase_name='allow_one_step_below_min_dt_first_attempt',
+          solver_error_state=1,
+          dt=0.05,
+          runtime_params_numerics_updates={},
+          runtime_params_time_step_calculator_updates={'min_dt': 0.1},
+          sim_state_updates={},
+          attempt=0,
+          allow_one_step_below_min_dt=True,
+          expected=True,
+      ),
+      dict(
+          testcase_name='allow_one_step_below_min_dt_stops_after_first_attempt',
+          solver_error_state=1,
+          dt=0.05,
+          runtime_params_numerics_updates={},
+          runtime_params_time_step_calculator_updates={'min_dt': 0.1},
+          sim_state_updates={},
+          attempt=1,
+          allow_one_step_below_min_dt=True,
           expected=False,
       ),
   )
@@ -164,6 +175,8 @@ class AdaptiveStepTest(parameterized.TestCase):
       runtime_params_time_step_calculator_updates,
       sim_state_updates,
       expected,
+      attempt=0,
+      allow_one_step_below_min_dt=False,
   ):
     initial_dt = 0.1
     base_adaptive_step_state = adaptive_step.create_initial_state(
@@ -209,6 +222,7 @@ class AdaptiveStepTest(parameterized.TestCase):
     self.assertEqual(
         expected,
         adaptive_step.cond_fun(
+            jnp.array(attempt),
             adaptive_step_state,
             initial_dt,
             runtime_params,
@@ -218,6 +232,7 @@ class AdaptiveStepTest(parameterized.TestCase):
             mock.ANY,
             mock.ANY,
             mock.ANY,
+            jnp.array(allow_one_step_below_min_dt),
         ),
     )
 

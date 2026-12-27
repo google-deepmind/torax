@@ -90,12 +90,12 @@ class FromPreviousTimeStepCalculator(time_step_calculator.TimeStepCalculator):
         ),
     )
 
-  def _next_dt(
+  def _compute_base_dt(
       self,
       runtime_params: time_step_calculator_params.RuntimeParams,
       sim_state: sim_state_lib.SimState,
   ) -> jax.Array:
-    """Calculates the next time step duration based on the previous time step.
+    """Calculates the unconstrained base timestep from the previous step.
 
     On the first step (before any non-sawtooth step has completed), returns
     `initial_dt` (clipped to `max_dt`). On subsequent steps, returns the most

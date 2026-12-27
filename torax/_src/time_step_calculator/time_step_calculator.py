@@ -73,6 +73,22 @@ def _apply_dt_constraint(
   )
 
 
+def _clamp_to_t_final(
+    dt: jax.Array,
+    runtime_params: time_step_calculator_params.RuntimeParams,
+    sim_state: sim_state_lib.SimState,
+) -> jax.Array:
+  """Clamps `dt` to land on `t_final` when `exact_t_final` is enabled."""
+  crosses_t_final = (sim_state.t < runtime_params.t_final) * (
+      sim_state.t + dt > runtime_params.t_final
+  )
+  return jnp.where(
+      jnp.logical_and(runtime_params.exact_t_final, crosses_t_final),
+      runtime_params.t_final - sim_state.t,
+      dt,
+  )
+
+
 @dataclasses.dataclass(frozen=True, eq=False)
 class TimeStepCalculator(static_dataclass.StaticDataclass, abc.ABC):
   """Iterates over time during simulation.
@@ -84,7 +100,7 @@ class TimeStepCalculator(static_dataclass.StaticDataclass, abc.ABC):
   ts_state = ts.initial_state(runtime_params)
   t = 0.
   while not ts.is_done(t, t_final, tolerance):
-    dt = ts.next_dt(runtime_params, sim_state)
+    dt, _ = ts.compute_dt(runtime_params, sim_state)
     t += dt
     sim_state = <update sim_state with step of size dt>
   ```
@@ -120,44 +136,62 @@ class TimeStepCalculator(static_dataclass.StaticDataclass, abc.ABC):
       return float(t) >= (t_final - tolerance)
     return t >= (t_final - tolerance)
 
-  @jax.jit(
-      static_argnames=['self'],
-  )
-  def next_dt(
+  @jax.jit(static_argnames=['self'])
+  def compute_dt(
       self,
       runtime_params: time_step_calculator_params.RuntimeParams,
       sim_state: sim_state_lib.SimState,
       dt_constraint: time_step_constraint.TimeStepConstraint | None = None,
-  ) -> jax.Array:
-    """Returns the next time step duration.
+  ) -> tuple[jax.Array, jax.Array]:
+    """Computes the next timestep and flags sub-`min_dt` calculator clipping.
+
+    Adaptive stepping normally aborts with `REACHED_MIN_DT` when the proposed
+    timestep falls below `min_dt`. However, either a physics
+    `TimeStepConstraint` (such as landing on a prescribed crash time) or
+    `exact_t_final` clamping can intentionally shorten a valid base timestep to
+    `<= min_dt`. This helper returns both `dt` and `clipped_below_min_dt` to
+    separate three cases for adaptive callers:
+
+    - Neither `dt_constraint` nor `exact_t_final` shortens `base_dt` to
+      `<= min_dt`: `clipped_below_min_dt` is False and normal adaptive rules
+      apply.
+    - Base timestep is valid (`>= min_dt`) and `dt_constraint` or
+      `exact_t_final` shortens it to `<= min_dt`: `clipped_below_min_dt` is
+      True, so the caller allows one step below `min_dt` without overwriting
+      stateful calculator history.
+    - Calculator-proposed base timestep is already `< min_dt`:
+      `clipped_below_min_dt` is False even if `dt_constraint` or `exact_t_final`
+      shortens it further, so adaptive stepping still aborts with
+      `REACHED_MIN_DT`.
 
     Args:
       runtime_params: Time step calculator runtime parameters.
       sim_state: Current simulation state.
-      dt_constraint: Optional timestep constraint (transient cap and/or upcoming
-        event landing target) from physics models for the current step.
+      dt_constraint: Optional timestep constraint from physics models.
 
     Returns:
-      Duration of the next timestep [s].
+      A tuple `(dt, clipped_below_min_dt)` where `dt` is the next timestep [s]
+      and `clipped_below_min_dt` is True when `dt_constraint` or `exact_t_final`
+      shortened a valid base timestep to `<= min_dt`.
     """
-    dt = self._next_dt(
-        runtime_params,
-        sim_state,
+    # Unconstrained base timestep proposed by the calculator.
+    base_dt = self._compute_base_dt(runtime_params, sim_state)
+    # Apply any physics constraint, then clamp to t_final if enabled.
+    dt = (
+        _apply_dt_constraint(base_dt, runtime_params, sim_state, dt_constraint)
+        if dt_constraint is not None
+        else base_dt
     )
-    if dt_constraint is not None:
-      dt = _apply_dt_constraint(dt, runtime_params, sim_state, dt_constraint)
-    crosses_t_final = (sim_state.t < runtime_params.t_final) * (
-        sim_state.t + dt > runtime_params.t_final
+    dt = _clamp_to_t_final(dt, runtime_params, sim_state)
+
+    # Flag only when the calculator proposed a valid base_dt >= min_dt and
+    # dt_constraint or exact_t_final shortened it to <= min_dt.
+    clipped_below_min_dt = (
+        (base_dt >= runtime_params.min_dt)
+        & (dt <= runtime_params.min_dt)
+        & (dt < base_dt)
     )
-    dt = jax.lax.select(
-        jnp.logical_and(
-            runtime_params.exact_t_final,
-            crosses_t_final,
-        ),
-        runtime_params.t_final - sim_state.t,
-        dt,
-    )
-    return dt
+    return dt, clipped_below_min_dt
 
   def backtrack_dt(
       self,
@@ -172,9 +206,9 @@ class TimeStepCalculator(static_dataclass.StaticDataclass, abc.ABC):
     )
 
   @abc.abstractmethod
-  def _next_dt(
+  def _compute_base_dt(
       self,
       runtime_params: time_step_calculator_params.RuntimeParams,
       sim_state: sim_state_lib.SimState,
   ) -> jax.Array:
-    """Returns the next time step duration."""
+    """Returns the unconstrained base timestep duration [s]."""

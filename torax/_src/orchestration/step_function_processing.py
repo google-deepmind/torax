@@ -16,11 +16,14 @@
 
 import dataclasses
 import jax
+from jax import numpy as jnp
+from torax._src import array_typing
 from torax._src import model_state as model_state_lib
 from torax._src import models as models_lib
 from torax._src.config import build_runtime_params
 from torax._src.config import runtime_params as runtime_params_lib
 from torax._src.core_profiles import convertors
+from torax._src.core_profiles import core_profiles as core_profiles_lib
 from torax._src.core_profiles import solver_state
 from torax._src.edge import base as edge_base
 from torax._src.fvm import cell_variable
@@ -36,6 +39,7 @@ from torax._src.solver import (
 )
 from torax._src.sources import source_profile_builders
 from torax._src.time_step_calculator import time_step_calculator_state as time_step_calculator_state_lib
+from torax._src.time_step_calculator import time_step_constraint as time_step_constraint_lib
 
 # pylint: disable=invalid-name
 
@@ -135,6 +139,20 @@ def pre_step(
   )
 
 
+def get_time_step_constraint(
+    models: models_lib.Models,
+    runtime_params: runtime_params_lib.RuntimeParams,
+    geo: geometry.Geometry,
+    core_profiles: core_profiles_lib.CoreProfiles,
+) -> time_step_constraint_lib.TimeStepConstraint | None:
+  """Returns optional timestep constraints from active physics models."""
+  if models.mhd_models.discrete_sawtooth is None:
+    return None
+  return models.mhd_models.discrete_sawtooth.trigger_model.time_step_constraint(
+      runtime_params, geo, core_profiles
+  )
+
+
 @jax.jit(
     static_argnames=[
         'models',
@@ -143,8 +161,8 @@ def pre_step(
     inline=jax.Inline.XLA_LATE,
 )
 def finalize_outputs(
-    t: jax.Array,
-    dt: jax.Array,
+    t: array_typing.FloatScalar,
+    dt: array_typing.FloatScalar,
     x_new: tuple[cell_variable.CellVariable, ...],
     solver_numeric_outputs: solver_numeric_outputs_lib.SolverNumericOutputs,
     geometry_t_plus_dt: geometry.Geometry,
@@ -157,6 +175,7 @@ def finalize_outputs(
     input_post_processed_outputs: post_processing.PostProcessedOutputs,
     time_step_calculator_state_t: time_step_calculator_state_lib.TimeStepCalculatorState,
     model_state_t: model_state_lib.ModelState,
+    update_time_step_calculator_state: array_typing.BoolScalar = True,
 ) -> tuple[sim_state.SimState, post_processing.PostProcessedOutputs]:
   """Returns the final state and post-processed outputs."""
   updated_solver_state = convertors.solver_x_tuple_to_solver_state(
@@ -187,13 +206,19 @@ def finalize_outputs(
       time_step_calculator_state=time_step_calculator_state_t,
   )
 
-  # Update the time step calculator state.
+  # Update the time step calculator state unless preserving it (for example, on
+  # an externally truncated step <= min_dt).
   # time_step_calculator_state_t is the state before this time step, and
   # time_step_calculator_state_t_plus_dt is the state after this time step.
-  time_step_calculator_state_t_plus_dt = (
-      models.time_step_calculator.get_updated_state(
-          sim_state=output_state,
-      )
+  updated_time_step_calculator_state = (
+      models.time_step_calculator.get_updated_state(sim_state=output_state)
+  )
+  time_step_calculator_state_t_plus_dt = jax.tree.map(
+      lambda updated, prev: jnp.where(
+          update_time_step_calculator_state, updated, prev
+      ),
+      updated_time_step_calculator_state,
+      time_step_calculator_state_t,
   )
   output_state = dataclasses.replace(
       output_state,

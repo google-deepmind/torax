@@ -22,6 +22,7 @@ import dataclasses
 
 import jax
 import jax.numpy as jnp
+from torax._src import array_typing
 from torax._src import jax_utils
 from torax._src import model_state as model_state_lib
 from torax._src import models as models_lib
@@ -51,7 +52,7 @@ class Solver(static_dataclass.StaticDataclass, abc.ABC):
   )
   def __call__(
       self,
-      t: jax.Array,
+      t: array_typing.FloatScalar,
       dt: jax.Array,
       runtime_params_t: runtime_params_lib.RuntimeParams,
       runtime_params_t_plus_dt: runtime_params_lib.RuntimeParams,

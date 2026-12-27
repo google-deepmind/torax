@@ -36,7 +36,7 @@ class WhileiLoopTest(parameterized.TestCase):
     def f(alpha: jax.Array,) -> jax.Array:
       x = jnp.cos(alpha)
 
-      def cond_fun(state, unused_alpha):
+      def cond_fun(unused_counter, state, unused_alpha):
         _, counter = state
         return counter < terminating_step
 
@@ -85,7 +85,7 @@ class WhileiLoopTest(parameterized.TestCase):
     aux_output = 0
     x = jnp.cos(0.4)
 
-    def cond_fun(state, unused_alpha):
+    def cond_fun(unused_counter, state, unused_alpha):
       _, counter = state
       return counter < terminating_step
 
@@ -111,7 +111,7 @@ class WhileiLoopTest(parameterized.TestCase):
     def f(alpha: jax.Array, beta: jax.Array) -> jax.Array:
       x = jnp.cos(alpha)
 
-      def cond_fun(state, unused_alpha, unused_beta):
+      def cond_fun(unused_counter, state, unused_alpha, unused_beta):
         _, counter = state
         return counter < terminating_step
 

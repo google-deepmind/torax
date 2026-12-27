@@ -21,6 +21,7 @@ from torax._src.test_utils import default_configs
 from torax._src.time_step_calculator import chi_time_step_calculator
 from torax._src.time_step_calculator import fixed_time_step_calculator
 from torax._src.time_step_calculator import from_previous_time_step_calculator
+from torax._src.time_step_calculator import runtime_params as time_step_calculator_params
 from torax._src.time_step_calculator import time_step_constraint
 from torax._src.torax_pydantic import config
 
@@ -30,7 +31,7 @@ class TimeStepCalculatorTest(parameterized.TestCase):
   @parameterized.parameters(
       (0.0, True, 2.0), (4.0, True, 1.0), (4.0, False, 2.0)
   )
-  def test_next_dt_constant(self, t, exact_t_final, expected_dt):
+  def test_compute_dt_constant(self, t, exact_t_final, expected_dt):
     time_step_calculator_instance = (
         fixed_time_step_calculator.FixedTimeStepCalculator()
     )
@@ -46,7 +47,7 @@ class TimeStepCalculatorTest(parameterized.TestCase):
     sim_state, _, step_fn = run_simulation.prepare_simulation(torax_config)
 
     runtime_params_t = step_fn.runtime_params_provider(t=t)
-    dt = time_step_calculator_instance.next_dt(
+    dt, _ = time_step_calculator_instance.compute_dt(
         runtime_params=runtime_params_t.time_step_calculator,
         sim_state=sim_state,
     )
@@ -59,7 +60,7 @@ class TimeStepCalculatorTest(parameterized.TestCase):
       (4.0, True, 1.0),
       (4.0, False, 2.0),
   )
-  def test_next_dt_time_dependent(self, t, exact_t_final, expected_dt):
+  def test_compute_dt_time_dependent(self, t, exact_t_final, expected_dt):
     time_step_calculator_instance = (
         fixed_time_step_calculator.FixedTimeStepCalculator()
     )
@@ -79,7 +80,7 @@ class TimeStepCalculatorTest(parameterized.TestCase):
     sim_state, _, step_fn = run_simulation.prepare_simulation(torax_config)
 
     runtime_params_t = step_fn.runtime_params_provider(t=t)
-    dt = time_step_calculator_instance.next_dt(
+    dt, _ = time_step_calculator_instance.compute_dt(
         runtime_params=runtime_params_t.time_step_calculator,
         sim_state=sim_state,
     )
@@ -102,7 +103,7 @@ class TimeStepCalculatorTest(parameterized.TestCase):
     torax_config = config.ToraxConfig.from_dict(config_dict)
     sim_state, _, step_fn = run_simulation.prepare_simulation(torax_config)
     runtime_params_t = step_fn.runtime_params_provider(t=0.0)
-    dt = calculator.next_dt(
+    dt, _ = calculator.compute_dt(
         runtime_params=runtime_params_t.time_step_calculator,
         sim_state=sim_state,
     )
@@ -135,7 +136,7 @@ class TimeStepCalculatorTest(parameterized.TestCase):
           time_step_calculator_state=calculator.get_updated_state(sim_state),
       )
     runtime_params_t = step_fn.runtime_params_provider(t=0.0)
-    dt = calculator.next_dt(
+    dt, _ = calculator.compute_dt(
         runtime_params=runtime_params_t.time_step_calculator,
         sim_state=sim_state,
     )
@@ -169,7 +170,7 @@ class TimeStepCalculatorTest(parameterized.TestCase):
         sim_state,
         time_step_calculator_state=calculator.get_updated_state(sim_state),
     )
-    dt_after_initial_crash = calculator.next_dt(
+    dt_after_initial_crash, _ = calculator.compute_dt(
         runtime_params=runtime_params_t.time_step_calculator,
         sim_state=sim_state,
     )
@@ -188,7 +189,7 @@ class TimeStepCalculatorTest(parameterized.TestCase):
         sim_state,
         time_step_calculator_state=calculator.get_updated_state(sim_state),
     )
-    dt_after_normal_step = calculator.next_dt(
+    dt_after_normal_step, _ = calculator.compute_dt(
         runtime_params=runtime_params_t.time_step_calculator,
         sim_state=sim_state,
     )
@@ -205,7 +206,7 @@ class TimeStepCalculatorTest(parameterized.TestCase):
         sim_state,
         time_step_calculator_state=calculator.get_updated_state(sim_state),
     )
-    dt_after_later_crash = calculator.next_dt(
+    dt_after_later_crash, _ = calculator.compute_dt(
         runtime_params=runtime_params_t.time_step_calculator,
         sim_state=sim_state,
     )
@@ -341,7 +342,7 @@ class TimeStepConstraintTest(parameterized.TestCase):
           expected_dt=0.006,
       ),
   )
-  def test_next_dt_with_constraint(
+  def test_compute_dt_with_constraint(
       self,
       dt_constraint: time_step_constraint.TimeStepConstraint,
       expected_dt: float,
@@ -351,14 +352,103 @@ class TimeStepConstraintTest(parameterized.TestCase):
         self.sim_state,
         t=jnp.asarray(t, dtype=jnp.asarray(self.sim_state.t).dtype),
     )
-    dt = float(
-        self.calculator.next_dt(
-            runtime_params=self.runtime_params,
-            sim_state=sim_state,
-            dt_constraint=dt_constraint,
-        )
+    dt, _ = self.calculator.compute_dt(
+        runtime_params=self.runtime_params,
+        sim_state=sim_state,
+        dt_constraint=dt_constraint,
     )
-    self.assertAlmostEqual(dt, expected_dt, places=6)
+    self.assertAlmostEqual(float(dt), expected_dt, places=6)
+
+  @parameterized.named_parameters(
+      dict(
+          testcase_name='no_constraint',
+          base_dt=0.1,
+          min_dt=0.08,
+          dt_constraint=None,
+          expected_dt=0.1,
+          expected_clipped=False,
+      ),
+      dict(
+          testcase_name='constraint_shortens_above_min_dt',
+          base_dt=0.1,
+          min_dt=0.05,
+          dt_constraint=time_step_constraint.TimeStepConstraint(
+              next_event_dt=0.07
+          ),
+          expected_dt=0.07,
+          expected_clipped=False,
+      ),
+      dict(
+          testcase_name='constraint_shortens_below_min_dt',
+          base_dt=0.1,
+          min_dt=0.08,
+          dt_constraint=time_step_constraint.TimeStepConstraint(
+              next_event_dt=0.02
+          ),
+          expected_dt=0.02,
+          expected_clipped=True,
+      ),
+      dict(
+          testcase_name='exact_t_final_shortens_below_min_dt',
+          base_dt=0.1,
+          min_dt=0.08,
+          t=0.99,
+          exact_t_final=True,
+          dt_constraint=None,
+          expected_dt=0.01,
+          expected_clipped=True,
+      ),
+      dict(
+          testcase_name='event_inside_short_exact_t_final_step',
+          base_dt=0.1,
+          min_dt=0.08,
+          t=0.99,
+          exact_t_final=True,
+          dt_constraint=time_step_constraint.TimeStepConstraint(
+              next_event_dt=0.005
+          ),
+          expected_dt=0.005,
+          expected_clipped=True,
+      ),
+      dict(
+          testcase_name='base_dt_already_below_min_dt',
+          base_dt=0.05,
+          min_dt=0.08,
+          dt_constraint=time_step_constraint.TimeStepConstraint(
+              next_event_dt=0.02
+          ),
+          expected_dt=0.02,
+          expected_clipped=False,
+      ),
+  )
+  def test_compute_dt_clipped_below_min_dt(
+      self,
+      base_dt: float,
+      min_dt: float,
+      dt_constraint: time_step_constraint.TimeStepConstraint | None,
+      expected_dt: float,
+      expected_clipped: bool,
+      t: float = 0.0,
+      exact_t_final: bool = False,
+  ):
+    runtime_params = self.runtime_params
+    self.assertIsInstance(
+        runtime_params, time_step_calculator_params.FixedRuntimeParams
+    )
+    runtime_params = dataclasses.replace(
+        runtime_params, dt=base_dt, min_dt=min_dt, exact_t_final=exact_t_final
+    )
+    sim_state = dataclasses.replace(
+        self.sim_state,
+        t=jnp.asarray(t, dtype=jnp.asarray(self.sim_state.t).dtype),
+    )
+    dt, clipped_below_min_dt = self.calculator.compute_dt(
+        runtime_params=runtime_params,
+        sim_state=sim_state,
+        dt_constraint=dt_constraint,
+    )
+    self.assertAlmostEqual(float(dt), expected_dt, places=6)
+    self.assertEqual(bool(clipped_below_min_dt), expected_clipped)
 
 
 if __name__ == '__main__':

@@ -29,7 +29,6 @@ from torax._src.config import runtime_params as runtime_params_lib
 from torax._src.core_profiles import updaters
 from torax._src.edge import base as edge_base
 from torax._src.geometry import geometry
-
 from torax._src.mhd.sawtooth.discrete import sawtooth_solver as sawtooth_solver_lib
 from torax._src.orchestration import adaptive_step
 from torax._src.orchestration import explicit_model_outputs as explicit_model_outputs_lib
@@ -44,7 +43,6 @@ from torax._src.solver import (
     solver_numeric_outputs as solver_numeric_outputs_lib,
 )
 from torax._src.time_step_calculator import time_step_calculator as ts
-
 
 # pylint: disable=invalid-name
 
@@ -226,10 +224,11 @@ class SimulationStepFn:
         profiles which are being evolved.
       previous_post_processed_outputs: Post-processed outputs from the previous
         time step.
-      max_dt: The maximum time step duration to allow the simulation to take. If
-        set this will override the properties set in the time_step_calculator
-        config. If this is infinite, the time step duration will be chosen based
-        on the values set in the time_step_calculator config.
+      max_dt: Per-step upper bound on this step's duration [s] (for example,
+        the remaining time budget in `fixed_time_step`), independent of any
+        `max_dt` in the `time_step_calculator` config and potentially smaller
+        than `time_step_calculator.min_dt`. If infinite, the step duration
+        follows the `time_step_calculator` config.
       runtime_params_overrides: Runtime parameters to override the ones set in
         the runtime params provider.
 
@@ -265,6 +264,17 @@ class SimulationStepFn:
 
     def _step():
       """Take either the adaptive or fixed step, depending on the config."""
+      dt_constraint = step_function_processing.get_time_step_constraint(
+          models=self._solver.models,
+          runtime_params=runtime_params_t,
+          geo=geo_t,
+          core_profiles=input_state.core_profiles,
+      )
+      dt, clipped_below_min_dt = self.time_step_calculator.compute_dt(
+          runtime_params_t.time_step_calculator,
+          input_state,
+          dt_constraint=dt_constraint,
+      )
       step_args = (
           max_dt,
           runtime_params_t,
@@ -275,15 +285,21 @@ class SimulationStepFn:
           previous_post_processed_outputs,
           runtime_params_provider,
           model_state_t,
+          dt,
       )
-      # If dt backtracking is enabled, take the adaptive step if the max_dt is
-      # greater than the min_dt, otherwise take the fixed step.
       if runtime_params_provider.time_step_calculator.allow_backtracking:
-        return jax.lax.cond(
-            max_dt > runtime_params_t.time_step_calculator.min_dt,
-            self._adaptive_step,
-            self._fixed_step,
+        # Allow one step below `min_dt` when caller-imposed `max_dt` (such as
+        # `remaining_dt` in `fixed_time_step`), a physics timestep constraint,
+        # or `exact_t_final` shortens a valid `dt >= min_dt` to `<= min_dt`.
+        # If the calculator itself proposed `dt < min_dt`, leave this False so
+        # adaptive stepping still aborts with REACHED_MIN_DT.
+        min_dt = runtime_params_t.time_step_calculator.min_dt
+        allow_one_step_below_min_dt = clipped_below_min_dt | (
+            (dt >= min_dt) & (max_dt <= min_dt) & (max_dt < dt)
+        )
+        return self._adaptive_step(
             *step_args,
+            allow_one_step_below_min_dt=allow_one_step_below_min_dt,
         )
       else:
         return self._fixed_step(*step_args)
@@ -479,17 +495,16 @@ class SimulationStepFn:
       previous_post_processed_outputs: post_processing.PostProcessedOutputs,
       runtime_params_provider: build_runtime_params.RuntimeParamsProvider,
       model_state_t: model_state_lib.ModelState,
+      initial_dt: array_typing.FloatScalar,
+      allow_one_step_below_min_dt: array_typing.BoolScalar = False,
   ) -> tuple[
       sim_state.SimState,
       post_processing.PostProcessedOutputs,
   ]:
     """Performs a (possibly) adaptive simulation step."""
     evolving_names = runtime_params_t.numerics.evolving_names
-    initial_dt = self.time_step_calculator.next_dt(
-        runtime_params_t.time_step_calculator,
-        input_state,
-    )
     initial_dt = jnp.minimum(initial_dt, max_dt)
+    allow_one_step_below_min_dt = jnp.asarray(allow_one_step_below_min_dt)
     initial_loop_stats = {
         'inner_solver_iterations': jnp.array(0, jax_utils.get_int_dtype()),
     }
@@ -520,6 +535,7 @@ class SimulationStepFn:
         edge_outputs,
         runtime_params_provider,
         model_state_t,
+        allow_one_step_below_min_dt,
     )
     assert isinstance(
         result.state, adaptive_step.AdaptiveStepState
@@ -543,8 +559,8 @@ class SimulationStepFn:
     )
     output_state, post_processed_outputs = (
         step_function_processing.finalize_outputs(
-            t=input_state.t,  # pyrefly: ignore[bad-argument-type]
-            dt=result.state.dt,  # pyrefly: ignore[bad-argument-type]
+            t=input_state.t,
+            dt=result.state.dt,
             x_new=result.state.x_new,
             solver_numeric_outputs=final_solver_numeric_outputs,
             runtime_params_t_plus_dt=result.state.runtime_params,
@@ -557,6 +573,10 @@ class SimulationStepFn:
             input_post_processed_outputs=previous_post_processed_outputs,
             time_step_calculator_state_t=input_state.time_step_calculator_state,
             model_state_t=result.state.model_state,
+            # Preserve stateful calculator history (such as from_previous_dt)
+            # when an external bound shortens this step to <= min_dt, so the
+            # truncated dt does not shrink subsequent unconstrained steps.
+            update_time_step_calculator_state=~allow_one_step_below_min_dt,
         )
     )
     return output_state, post_processed_outputs
@@ -572,15 +592,12 @@ class SimulationStepFn:
       previous_post_processed_outputs: post_processing.PostProcessedOutputs,
       runtime_params_provider: build_runtime_params.RuntimeParamsProvider,
       model_state_t: model_state_lib.ModelState,
+      dt: array_typing.FloatScalar,
   ) -> tuple[
       sim_state.SimState,
       post_processing.PostProcessedOutputs,
   ]:
     """Performs a single simulation step."""
-    dt = self.time_step_calculator.next_dt(
-        runtime_params_t.time_step_calculator,
-        input_state,
-    )
     dt = jnp.minimum(dt, max_dt)
 
     runtime_params_t_plus_dt, geo_t_plus_dt, updated_geometry_state = (
@@ -608,7 +625,7 @@ class SimulationStepFn:
         geometry=updated_geometry_state,
     )
     x_new, solver_numeric_outputs = self._solver(
-        t=input_state.t,  # pyrefly: ignore[bad-argument-type]
+        t=input_state.t,
         dt=dt,
         runtime_params_t=runtime_params_t,
         runtime_params_t_plus_dt=runtime_params_t_plus_dt,
@@ -621,7 +638,7 @@ class SimulationStepFn:
     )
     output_state, post_processed_outputs = (
         step_function_processing.finalize_outputs(
-            t=input_state.t,  # pyrefly: ignore[bad-argument-type]
+            t=input_state.t,
             dt=dt,
             x_new=x_new,
             solver_numeric_outputs=solver_numeric_outputs,

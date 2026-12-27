@@ -33,7 +33,8 @@ class TimeStepConstraint:
 
   Attributes:
     next_event_dt: Time [s] until the next discrete event to land on (`+inf`
-      if none). Subject to look-ahead splitting in `TimeStepCalculator.next_dt`.
+      if none). Subject to look-ahead splitting in
+      `TimeStepCalculator.compute_dt`.
     transient_dt_cap: Maximum timestep [s] during an active transient window
       (`+inf` if unconstrained). Applied before look-ahead splitting.
   """

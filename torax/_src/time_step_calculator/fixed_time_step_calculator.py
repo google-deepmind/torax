@@ -29,7 +29,7 @@ from torax._src.time_step_calculator import time_step_calculator
 class FixedTimeStepCalculator(time_step_calculator.TimeStepCalculator):
   """TimeStepCalculator based on constant time steps."""
 
-  def _next_dt(
+  def _compute_base_dt(
       self,
       runtime_params: time_step_calculator_params.RuntimeParams,
       sim_state: sim_state_lib.SimState,
