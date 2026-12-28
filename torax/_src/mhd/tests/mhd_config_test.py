@@ -17,6 +17,7 @@ from unittest import mock
 from absl.testing import absltest
 from absl.testing import parameterized
 import jax
+import pydantic
 from torax._src import jax_utils
 from torax._src.config import build_runtime_params
 from torax._src.mhd import config as mhd_config
@@ -166,6 +167,20 @@ class MHDConfigTest(parameterized.TestCase):
           output.discrete_sawtooth.trigger_params.minimum_radius, 0.07
       )
       self.assertEqual(jax_utils.get_number_of_compiles(f), 1)
+
+  @parameterized.named_parameters(
+      dict(testcase_name='zero', crash_step_duration=0.0),
+      dict(testcase_name='negative', crash_step_duration=-1e-5),
+      dict(testcase_name='nan', crash_step_duration=float('nan')),
+      dict(testcase_name='inf', crash_step_duration=float('inf')),
+  )
+  def test_invalid_crash_step_duration_raises(self, crash_step_duration: float):
+    with self.assertRaises(pydantic.ValidationError):
+      discrete_sawtooth_config.DiscreteSawtoothConfig.from_dict({
+          'trigger_model': {'model_name': 'simple'},
+          'redistribution_model': {'model_name': 'simple'},
+          'crash_step_duration': crash_step_duration,
+      })
 
 
 if __name__ == '__main__':
