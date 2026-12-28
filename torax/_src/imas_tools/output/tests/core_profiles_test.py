@@ -23,7 +23,6 @@ from torax._src.imas_tools.output import core_profiles as output_core_profiles
 from torax._src.orchestration import run_simulation
 from torax._src.output_tools import output_keys
 from torax._src.test_utils import default_configs
-from torax._src.test_utils import sim_test_case
 from torax._src.torax_pydantic import config
 
 _ALL_PROFILES: Final[Sequence[str]] = (
@@ -32,11 +31,14 @@ _ALL_PROFILES: Final[Sequence[str]] = (
     output_keys.PSI,
     output_keys.Q,
     output_keys.N_E,
+    output_keys.Z_EFF,
+    output_keys.N_IMPURITY_TOTAL,
+    output_keys.J_PARALLEL_BOOTSTRAP,
 )
 
 
 # pylint: disable=invalid-name
-class CoreProfilesTest(sim_test_case.SimTestCase):
+class CoreProfilesTest(absltest.TestCase):
 
   def test_save_profiles_to_IMAS(self):
     """Test to check that multiple time slice can be saved into an IDS."""
@@ -72,77 +74,103 @@ class CoreProfilesTest(sim_test_case.SimTestCase):
         )
         filled_ids.validate()
 
-  def test_round_trip_with_IMAS_profiles(
-      self,
-  ):
-    """Tests a round trip of TORAX simulation with IMAS IDS.
-
-    The test:
-        -Runs once with test_iterhybrid_extended_physics config,
-        -Outputs the initial time slice into a core_profiles IDS,
-        -Updates the initial config from the IDS profiles,
-        -Runs the simulation again and compare the 2 runs.
-    """
-    # test_iterhybrid_extended_physics uses QLKNN, where float32 rounding
-    # differences can grow over the run.
-    rtol = 5e-2
-    atol = 0
-    # Input core_profiles reading and config loading
-    config_dict = self._get_config_dict(
-        "test_iterhybrid_extended_physics.py"
+  def test_round_trip_with_IMAS_profiles(self):
+    """Verifies IMAS profile and composition round-tripping on a 4-PDE run."""
+    config_dict = default_configs.get_fast_sim_config_dict(
+        geometry="chease", n_rho=15
     )
+    config_dict["numerics"] = {
+        "evolve_ion_heat": True,
+        "evolve_electron_heat": True,
+        "evolve_current": True,
+        "evolve_density": True,
+    }
+    config_dict["plasma_composition"] = {
+        "main_ion": {"D": 0.5, "T": 0.5},
+        "impurity": {
+            "impurity_mode": "n_e_ratios",
+            "species": {"Ne": 0.01, "W": 1e-5},
+        },
+    }
+    config_dict["profile_conditions"].update({
+        "psi_source": "geometry",
+        "n_e_bar_is_f_GW": True,
+        "normalize_n_e": True,
+        "n_e_bar": 0.8,
+    })
+    config_dict["neoclassical"] = {
+        "bootstrap_current": {},
+    }
+    config_dict["sources"].update({
+        "ohmic": {},
+        "ei_exchange": {},
+        "generic_current": {
+            "fraction_of_total_current": 0.2,
+            "gaussian_width": 0.05,
+            "gaussian_location": 0.4,
+        },
+        "generic_particle": {
+            "S_total": 2.0e20,
+            "deposition_location": 0.3,
+            "particle_width": 0.25,
+        },
+    })
+    config_dict["pedestal"] = {
+        "structure_model": {
+            "model_name": "set_T_top_n_top",
+            "T_i_top": 4.5,
+            "T_e_top": 4.5,
+            "n_e_top": 0.62e20,
+            "rho_norm_top": 0.9,
+        },
+    }
     torax_config = config.ToraxConfig.from_dict(config_dict)
-    # Run Sim
-    (
-        initial_state,
-        post_processed_outputs,
-        _,
-    ) = run_simulation.prepare_simulation(torax_config)
-    # Fill an IDS with the output of the simulation, from the initial time step.
-    core_profiles = [initial_state.core_profiles]
-    core_sources = [initial_state.core_sources]
-    geometry = [initial_state.geometry]
-    times = [initial_state.t]
-    post_processed_outputs = [post_processed_outputs]
+    ref_results = torax.run_simulation(
+        torax_config,
+        log_timestep_info=False,
+        progress_bar=False,
+    )
+    self.assertIs(ref_results.sim_error, torax.SimError.NO_ERROR)
+
     filled_ids = output_core_profiles.core_profiles_to_IMAS(
         torax_config,
-        post_processed_outputs,
-        core_profiles,
-        core_sources,
-        geometry,
-        times,  # pyrefly: ignore[bad-argument-type]
+        ref_results.post_processed_outputs[:1],
+        ref_results.core_profiles[:1],
+        ref_results.core_sources[:1],
+        ref_results.geometries[:1],
+        ref_results.times[:1],
     )
-    # Modifying the input config profiles_conditions class with the IDS filled
-    # from the previous simulation. Preserve toroidal_angular_velocity since
-    # core_profiles_to_IMAS does not serialize rotation.
-    core_profiles_conditions = input_core_profiles.profile_conditions_from_IMAS(
-        filled_ids
+    filled_ids.validate()
+    config_dict["profile_conditions"] = (
+        input_core_profiles.profile_conditions_from_IMAS(filled_ids)
     )
-    config_dict["profile_conditions"] = {
-        **core_profiles_conditions,
-        "toroidal_angular_velocity": config_dict["profile_conditions"][
-            "toroidal_angular_velocity"
-        ],
-    }
+    config_dict["plasma_composition"] = (
+        input_core_profiles.plasma_composition_from_IMAS(
+            filled_ids,
+            main_ions_symbols=["D", "T"],
+        )
+    )
     new_torax_config = config.ToraxConfig.from_dict(config_dict)
-    ref_profiles, ref_time = self._get_refs(
-        "test_iterhybrid_extended_physics.nc", _ALL_PROFILES
-    )
-    # Running simulation again with the new config
     imas_results = torax.run_simulation(
-        new_torax_config, progress_bar=False, max_steps=len(ref_time) * 2
+        new_torax_config,
+        log_timestep_info=False,
+        progress_bar=False,
     )
+    self.assertIs(imas_results.sim_error, torax.SimError.NO_ERROR)
+
+    ref_xr = ref_results.simulation_output_to_xr()
     imas_xr = imas_results.simulation_output_to_xr()
-
-    self.assertEqual(imas_results.sim_error, torax.SimError.NO_ERROR)
-
-    self._check_profiles_on_time_grid(
-        imas_xr,
-        ref_time=ref_time,
-        ref_profiles=ref_profiles,
-        rtol=rtol,
-        atol=atol,
-    )
+    np.testing.assert_allclose(imas_xr.time.values, ref_xr.time.values)
+    ref_profiles = ref_xr.children[output_keys.PROFILES].dataset
+    imas_profiles = imas_xr.children[output_keys.PROFILES].dataset
+    for profile_name in _ALL_PROFILES:
+      np.testing.assert_allclose(
+          imas_profiles[profile_name].to_numpy(),
+          ref_profiles[profile_name].to_numpy(),
+          rtol=1e-9,
+          atol=0,
+          err_msg=f"Mismatch for {profile_name}",
+      )
 
   def test_round_trip_IMAS_TORAX_IMAS(
       self,
