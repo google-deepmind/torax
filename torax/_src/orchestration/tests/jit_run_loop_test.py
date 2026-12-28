@@ -132,6 +132,30 @@ class JitRunLoopTest(parameterized.TestCase):
 
     self.assertEqual(jit_run_loop._get_max_steps(step_fn), expected_max_steps)
 
+  def test_get_max_steps_fixed_budgets_in_window_prescribed_crashes(self):
+    config_dict = default_configs.get_default_config_dict()
+    config_dict['time_step_calculator'] = {
+        'calculator_type': 'fixed',
+        't_initial': 0.0,
+        't_final': 0.5,
+        'dt': 0.1,
+        'allow_backtracking': False,
+    }
+    config_dict['mhd'] = {
+        'sawtooth': {
+            'trigger_model': {
+                'model_name': 'prescribed',
+                'crash_times': [-0.1, 0.0, 0.2, 0.5, 0.8],
+            },
+            'redistribution_model': {'model_name': 'simple'},
+        }
+    }
+    torax_config = torax.ToraxConfig.from_dict(config_dict)
+    step_fn = torax_experimental.make_step_fn(torax_config)
+
+    # 5 base steps + 2 * 2 in-window crashes (0.0, 0.2).
+    self.assertEqual(jit_run_loop._get_max_steps(step_fn), 9)
+
   def test_run_loop_fixed_default_and_explicit_max_steps(self):
     config_dict = default_configs.get_default_config_dict()
     config_dict['time_step_calculator'] = {
