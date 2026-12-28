@@ -12,8 +12,8 @@ Sawtooth Model
 Sawteeth are periodic oscillations in the core plasma temperature, density, and
 current caused by the growth and subsequent rapid reconnection of an m=1, n=1
 kink instability within the plasma volume where the safety factor, :math:`q`,
-drops below unity. The sawtooth crash is triggered by a state-dependent critical
-magnetic shear at the :math:`q=1` surface.
+drops below unity. A sawtooth crash is triggered either by a state-dependent
+criterion at the :math:`q=1` surface or at prescribed timestamps.
 
 The TORAX sawtooth model comprises two components:
 
@@ -23,7 +23,8 @@ The TORAX sawtooth model comprises two components:
 * Redistribution Model: Modifies the plasma profiles (temperature, density,
   poloidal flux) following a crash to simulate the rapid transport event.
 
-Currently only simple Trigger and Redistribution models are implemented.
+Currently ``simple`` and ``prescribed`` trigger models and a ``simple``
+redistribution model are implemented.
 
 The ``simple`` trigger model checks for the following conditions at each time
 step:
@@ -39,7 +40,14 @@ step:
 3.  **Critical magnetic shear:** The magnetic shear (:math:`\hat{s}`) at the
     :math:`q=1` surface must exceed a critical value (``s_critical``).
 
-The ``simple`` redistribution model mplements a simplified redistribution
+The ``prescribed`` trigger model triggers crashes at user-specified times
+(``crash_times``) whenever a :math:`q=1` surface exists beyond
+``minimum_radius``. If no :math:`q=1` surface exists at a prescribed time, that
+crash is skipped. The time step calculator adjusts PDE step sizes to land on
+each crash time, splitting the approach step to avoid tiny timesteps.
+Timestamps at or past ``t_final`` are ignored.
+
+The ``simple`` redistribution model implements a simplified redistribution
 process based on conserving particle number, energy, and current within a
 mixing radius.
 

@@ -14,9 +14,11 @@
 
 """Sawtooth model integration tests."""
 
+from collections.abc import Sequence
 import dataclasses
 import json
 import pathlib
+from typing import Any
 
 from absl.testing import absltest
 from absl.testing import parameterized
@@ -24,6 +26,7 @@ import jax
 import numpy as np
 from torax._src.config import build_runtime_params
 from torax._src.orchestration import initial_state as initial_state_lib
+from torax._src.orchestration import run_simulation
 from torax._src.orchestration import sim_error as sim_error_lib
 from torax._src.orchestration import step_function
 from torax._src.solver import solver_numeric_outputs
@@ -252,6 +255,72 @@ class SawtoothModelTest(parameterized.TestCase):
         output_state.solver_numeric_outputs.sawtooth_crash, np.array(True)
     )
     np.testing.assert_allclose(output_state.dt, _CRASH_STEP_DURATION)
+
+
+class PrescribedSawtoothModelTest(parameterized.TestCase):
+
+  @parameterized.named_parameters(
+      dict(
+          testcase_name='lookahead_splitting',
+          # With dt=0.1, 0.1 < 0.105 <= 0.15 splits the approach into two
+          # 0.0525 s half-steps instead of taking 0.1 s + a 0.005 s sliver.
+          crash_times=[0.105],
+          expected_times=[
+              0.0,
+              0.0525,
+              0.105,
+              0.105 + _CRASH_STEP_DURATION,
+              0.205 + _CRASH_STEP_DURATION,
+              0.3,
+          ],
+          expected_crashes=[False, False, False, True, False, False],
+      ),
+      dict(
+          testcase_name='direct_capping',
+          # With dt=0.1, 0.17 > 0.15 takes a full 0.1 s step first, then caps
+          # directly to 0.07 s to land on 0.17.
+          crash_times=[0.17],
+          expected_times=[
+              0.0,
+              0.1,
+              0.17,
+              0.17 + _CRASH_STEP_DURATION,
+              0.27 + _CRASH_STEP_DURATION,
+              0.3,
+          ],
+          expected_crashes=[False, False, False, True, False, False],
+      ),
+  )
+  def test_run_simulation_lands_on_prescribed_crash_time(
+      self,
+      crash_times: Sequence[float],
+      expected_times: Sequence[float],
+      expected_crashes: Sequence[bool],
+  ):
+    cfg_dict: dict[str, Any] = dict(
+        regenerate_sawtooth_refs.get_sawtooth_test_config_dict()
+    )
+    cfg_dict['mhd']['sawtooth']['trigger_model'] = {
+        'model_name': 'prescribed',
+        'crash_times': crash_times,
+    }
+    cfg_dict['time_step_calculator'] = {
+        'calculator_type': 'fixed',
+        't_initial': 0.0,
+        't_final': 0.3,
+        'dt': 0.1,
+        'allow_backtracking': False,
+        'exact_t_final': True,
+    }
+    history = run_simulation.run_simulation(
+        config.ToraxConfig.from_dict(cfg_dict), progress_bar=False
+    )
+    self.assertEqual(history.sim_error, sim_error_lib.SimError.NO_ERROR)
+    np.testing.assert_allclose(history.times, expected_times, atol=1e-7)
+    # solver_numeric_outputs[k] records the step ending at times[k], so
+    # sawtooth_crash is True at the post-crash state.
+    crashes = [bool(s.sawtooth_crash) for s in history.solver_numeric_outputs]
+    self.assertSequenceEqual(crashes, expected_crashes)
 
 
 if __name__ == '__main__':
