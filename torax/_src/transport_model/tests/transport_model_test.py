@@ -1149,7 +1149,7 @@ class TransportModelTest(parameterized.TestCase):
   ):
     matrix, _ = _build_smoothing_matrix_for_n_rho(n_rho)
     with self.subTest('no_nan'):
-      self.assertFalse(np.any(np.isnan(matrix)))
+      self.assertFalse(np.any(np.isnan(matrix)))  # pyrefly: ignore[no-matching-overload]
     with self.subTest('rows_normalized'):
       np.testing.assert_allclose(np.sum(matrix, axis=1), 1.0, atol=1e-6)
 

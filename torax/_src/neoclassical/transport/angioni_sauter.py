@@ -332,7 +332,7 @@ def _calculate_angioni_sauter_transport(
       + Lmn_e[:, 1, 2] * E_parallel_B_over_B2
   )
   chi_neo_e_bulk = math_utils.safe_divide(
-      num=-L_diag_e[1:],
+      num=-L_diag_e[1:],  # pyrefly: ignore[unsupported-operation]
       denom=(
           core_profiles.kinetic.n_e.face_value()[1:]
           * dpsi_drho_bulk**2
@@ -378,7 +378,7 @@ def _calculate_angioni_sauter_transport(
       + alpha * Lmn_e[:, 3, 2] * E_parallel_B_over_B2
   )
   chi_neo_i_bulk = math_utils.safe_divide(
-      num=-L_diag_i[1:],
+      num=-L_diag_i[1:],  # pyrefly: ignore[unsupported-operation]
       denom=(
           core_profiles.kinetic.n_i.face_value()[1:]
           * dpsi_drho_bulk**2
@@ -628,7 +628,7 @@ def _calculate_Kmn(
   Hp = 1.0 + 1.33 * alpha_I * (1.0 + 0.60 * alpha_I) / (1.0 + 1.79 * alpha_I)
   temp4_i = mu_i_star_eff * ftrap_d**3 * (1.0 + ftrap_d**6)
   K22_i = (
-      -F22_i_ftrapd / (1 + a2 * jnp.sqrt(mu_i_star_eff) + b2 * mu_i_star_eff)
+      -F22_i_ftrapd / (1 + a2 * jnp.sqrt(mu_i_star_eff) + b2 * mu_i_star_eff)  # pyrefly: ignore[unsupported-operation]
       - d2 * temp4_i / (1.0 + c2 * temp4_i) * Hp * FPS
   )
 

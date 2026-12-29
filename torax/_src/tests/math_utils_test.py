@@ -720,7 +720,7 @@ class MathUtilsTest(parameterized.TestCase):
     xs = jnp.array([-5.0, 0.5, 5.0])
     self.assertTrue(
         np.all(
-            np.isnan(
+            np.isnan(  # pyrefly: ignore[no-matching-overload]
                 math_utils.smooth_clip(
                     xs,
                     min_val,
@@ -859,7 +859,7 @@ class MathUtilsTest(parameterized.TestCase):
       self.assertTrue(all(np.isfinite(float(g)) for g in grads))
     self.assertTrue(
         np.all(
-            np.isnan(
+            np.isnan(  # pyrefly: ignore[no-matching-overload]
                 math_utils.smooth_clip(
                     xs, 0.0, 1.0, lower_margin=jnp.nan, upper_margin=0.1
                 )

@@ -124,7 +124,7 @@ class MavrinImpurityRadiationHeatSink(
     # The impurity radiation heat sink is a negative source, so we return a
     # negative profile.
     return (
-        core_sources.SourceOutput(power_density_e=-radiation_profile),
+        core_sources.SourceOutput(power_density_e=-radiation_profile),  # pyrefly: ignore[unsupported-operation]
         source_state,
     )
 

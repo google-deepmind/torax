@@ -446,7 +446,7 @@ class QualikizTransportModelTest(parameterized.TestCase):
           t_cv.face_grad(two_point_mask=two_point_mask) / t_cv.face_value()
       )
       flux = -chi * geo.g1_over_vpr_face * dlnt_drhon + v_heat * geo.g0_face
-      self.assertTrue(np.all(np.isfinite(v_heat)))
+      self.assertTrue(np.all(np.isfinite(v_heat)))  # pyrefly: ignore[no-matching-overload]
       np.testing.assert_allclose(
           flux[1:], (q_val * geom_factor)[1:], rtol=1e-12
       )

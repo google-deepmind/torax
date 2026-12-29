@@ -360,7 +360,7 @@ class CyclotronRadiationHeatSink(source.Source):
     rescaling_factor = P_cycl_total / denom
     Q_cycl = Q_cycl_shape * rescaling_factor
 
-    return core_sources.SourceOutput(power_density_e=-Q_cycl), source_state
+    return core_sources.SourceOutput(power_density_e=-Q_cycl), source_state  # pyrefly: ignore[unsupported-operation]
 
 
 class CyclotronRadiationHeatSinkConfig(base.SourceConfigBase):

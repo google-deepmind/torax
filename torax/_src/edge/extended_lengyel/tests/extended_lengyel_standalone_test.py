@@ -616,8 +616,8 @@ class ExtendedLengyelTest(parameterized.TestCase):
 
     # 1. Assert no NaNs in output.
     self.assertFalse(np.any(np.isnan(numerics.residual)))  # pyrefly: ignore[missing-attribute]
-    self.assertFalse(np.isnan(outputs.Z_eff_separatrix))
-    self.assertFalse(np.isnan(outputs.alpha_t))
+    self.assertFalse(np.isnan(outputs.Z_eff_separatrix))  # pyrefly: ignore[no-matching-overload]
+    self.assertFalse(np.isnan(outputs.alpha_t))  # pyrefly: ignore[no-matching-overload]
 
     # 2. Physics outcome should flag the issue.
     self.assertEqual(

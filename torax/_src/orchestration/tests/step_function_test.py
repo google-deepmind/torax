@@ -336,7 +336,7 @@ class StepFunctionTest(parameterized.TestCase):
         model_state_t=sim_state.model_state,
         initial_dt=jnp.array(config_dt),
     )
-    self.assertTrue(np.less_equal(output_state.dt, passed_max_dt))
+    self.assertTrue(np.less_equal(output_state.dt, passed_max_dt))  # pyrefly: ignore[no-matching-overload]
 
   def test_call_with_sawtooth_solver_smoke_test(self):
     """Smoke test for the boolean logic around the sawtooth solver.

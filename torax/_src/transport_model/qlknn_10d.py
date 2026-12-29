@@ -115,7 +115,7 @@ class QuaLiKizNDNN:
         outputs - self._target_prescale_bias
     ) / self._target_prescale_factor
 
-    return outputs
+    return outputs  # pyrefly: ignore[bad-return]
 
   @classmethod
   def from_json(cls, json_file) -> Self:

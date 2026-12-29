@@ -221,8 +221,8 @@ class TokaMakerGeometryTest(parameterized.TestCase):
         .build_runtime_params(0.0)
         .geometry
     )
-    self.assertTrue(np.all(np.isfinite(geo.elongation_face)))
-    self.assertTrue(np.all(np.isfinite(geo.delta_face)))
+    self.assertTrue(np.all(np.isfinite(geo.elongation_face)))  # pyrefly: ignore[no-matching-overload]
+    self.assertTrue(np.all(np.isfinite(geo.delta_face)))  # pyrefly: ignore[no-matching-overload]
     np.testing.assert_allclose(geo.delta_face, 0.0, atol=1e-12)
     np.testing.assert_allclose(geo.elongation_face, 1.0, rtol=1e-12)
 

@@ -36,10 +36,10 @@ class DefaultConfigsTest(parameterized.TestCase):
     self.assertIs(state_history.sim_error, sim_error.SimError.NO_ERROR)
     self.assertLen(state_history.times, 3)
     final_profiles = state_history.core_profiles[-1]
-    self.assertTrue(np.all(np.isfinite(final_profiles.kinetic.T_e.value)))
-    self.assertTrue(np.all(np.isfinite(final_profiles.kinetic.T_i.value)))
-    self.assertTrue(np.all(np.isfinite(final_profiles.kinetic.n_e.value)))
-    self.assertTrue(np.all(np.isfinite(final_profiles.poloidal_flux.psi.value)))
+    self.assertTrue(np.all(np.isfinite(final_profiles.kinetic.T_e.value)))  # pyrefly: ignore[no-matching-overload]
+    self.assertTrue(np.all(np.isfinite(final_profiles.kinetic.T_i.value)))  # pyrefly: ignore[no-matching-overload]
+    self.assertTrue(np.all(np.isfinite(final_profiles.kinetic.n_e.value)))  # pyrefly: ignore[no-matching-overload]
+    self.assertTrue(np.all(np.isfinite(final_profiles.poloidal_flux.psi.value)))  # pyrefly: ignore[no-matching-overload]
 
   def test_fast_sim_config_rejects_unknown_geometry(self):
     with self.assertRaisesRegex(ValueError, 'Unsupported geometry'):

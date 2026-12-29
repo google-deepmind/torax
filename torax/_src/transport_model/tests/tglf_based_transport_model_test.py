@@ -489,7 +489,7 @@ class TGLFTransportModelTest(parameterized.TestCase):
           * geo.g1_over_vpr_face
           + v_heat * n_face * t_cv.face_value() * keV_to_J * geo.g0_face
       )
-      self.assertTrue(np.all(np.isfinite(v_heat)))
+      self.assertTrue(np.all(np.isfinite(v_heat)))  # pyrefly: ignore[no-matching-overload]
       np.testing.assert_allclose(
           power[1:], (q_gb * tglf_inputs.Q_GB * dV_dr)[1:], rtol=1e-6
       )

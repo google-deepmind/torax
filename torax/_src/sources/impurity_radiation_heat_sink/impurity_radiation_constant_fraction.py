@@ -108,7 +108,7 @@ class ConstantFractionImpurityRadiationHeatSink(
         * jnp.ones_like(geo.rho)
     )
     return (
-        core_sources_lib.SourceOutput(power_density_e=-P_rad),
+        core_sources_lib.SourceOutput(power_density_e=-P_rad),  # pyrefly: ignore[unsupported-operation]
         source_state,
     )
 

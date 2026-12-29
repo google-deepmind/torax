@@ -43,7 +43,7 @@ def j_parallel_to_psi_source(
   prefactor = (
       8 * geo.vpr * jnp.pi**2 * constants.CONSTANTS.mu_0 * geo.Phi_b / geo.F**2
   )
-  return -total_j_dot_B * prefactor
+  return -total_j_dot_B * prefactor  # pyrefly: ignore[unsupported-operation]
 
 
 def _asarray_source_output(output: SourceOutput) -> SourceOutput:

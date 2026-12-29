@@ -126,7 +126,7 @@ class RedlFormulasTest(parameterized.TestCase):
     Z_eff_invalid = jnp.full_like(self.f_trap, 0.5)
     self.assertTrue(
         np.all(
-            np.isnan(
+            np.isnan(  # pyrefly: ignore[no-matching-overload]
                 redl_formulas.calculate_L31(
                     self.f_trap, self.nu_e_star, Z_eff_invalid
                 )[1:]
@@ -135,7 +135,7 @@ class RedlFormulasTest(parameterized.TestCase):
     )
     self.assertTrue(
         np.all(
-            np.isnan(
+            np.isnan(  # pyrefly: ignore[no-matching-overload]
                 redl_formulas.calculate_L32(
                     self.f_trap, self.nu_e_star, Z_eff_invalid
                 )[1:]
@@ -144,7 +144,7 @@ class RedlFormulasTest(parameterized.TestCase):
     )
     self.assertTrue(
         np.all(
-            np.isnan(
+            np.isnan(  # pyrefly: ignore[no-matching-overload]
                 redl_formulas.calculate_L33(
                     self.f_trap, self.nu_e_star, Z_eff_invalid
                 )[1:]
