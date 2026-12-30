@@ -577,8 +577,15 @@ class IonMixtureTest(parameterized.TestCase):
           {'D': {0: 0.6, 1: 0.7}, 'T': {0: 0.5, 1: 0.4}},
           True,
       ),
+      ('valid_zero_fraction', {'D': 0.0, 'T': 1.0}, False),
       ('valid_tolerance', {'D': 0.49999999, 'T': 0.5}, False),
       ('invalid_tolerance', {'D': 0.4999, 'T': 0.5}, True),
+      ('invalid_negative_fraction', {'D': -0.5, 'T': 1.5}, True),
+      (
+          'invalid_time_dependent_negative_fraction',
+          {'D': {0: 0.5, 1: -0.1}, 'T': {0: 0.5, 1: 1.1}},
+          True,
+      ),
       ('invalid_ion_symbol', {'De': 0.5, 'Tr': 0.5}, True),
   )
   def test_ion_mixture_constructor(self, input_species, should_raise):
