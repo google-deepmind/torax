@@ -33,7 +33,8 @@ objects, including:
 * ``auxiliary`` containing auxiliary datasets, such as
   ``auxiliary/turbulent_transport/core/<model_name>`` and
   ``auxiliary/turbulent_transport/pedestal/<model_name>`` for per-model
-  turbulent transport coefficients and mode contributions.
+  turbulent transport coefficients and mode contributions, and
+  ``auxiliary/sources/<source_name>`` for source-specific diagnostic outputs.
 * ``model_state`` containing internal model state datasets used for file
   restarts (present when any configured model exports state).
 
