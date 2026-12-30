@@ -35,6 +35,7 @@ from torax._src.output_tools import output_grid_context
 from torax._src.output_tools import output_keys
 from torax._src.output_tools import safety_factor_fit
 from torax._src.physics import formulas
+from torax._src.physics import fusion
 from torax._src.physics import psi_calculations
 from torax._src.physics import rotation
 from torax._src.physics import scaling_laws
@@ -99,7 +100,8 @@ class PostProcessedOutputs:
     P_cyclotron_radiation_e: Cyclotron radiation electron heat sink [W]
     P_ecrh_e: Total electron cyclotron source power [W]
     P_impurity_radiation_e: Impurity radiation electron heat sink [W]
-    P_fusion: Generated fusion power (5*P_alpha_total) [W]
+    P_fusion: Generated fusion power, (Q_DT_KEV / E_ALPHA_DT_KEV) *
+      P_alpha_total [W]
     I_ecrh: Total electron cyclotron source current [A]
     I_generic_current: Total generic_current source current [A]
     I_nbi: Total neutral beam injection source current [A]
@@ -711,8 +713,9 @@ class PostProcessedOutputs:
 # Integrated source scalar names follow the source's config / SOURCE_ID name
 # directly via output_keys.SOURCE_NAME_RENAMES. The sole exception is 'fusion',
 # whose thermal plasma heating is carried by alpha particles ('alpha'; total D-T
-# fusion power P_fusion is 5 * P_alpha_total, so naming ion/electron thermal
-# heating P_fusion_i / P_fusion_e would be misleading).
+# fusion power P_fusion is (Q_DT_KEV / E_ALPHA_DT_KEV) * P_alpha_total, so
+# naming ion/electron thermal heating P_fusion_i / P_fusion_e would be
+# misleading).
 ION_EL_HEAT_SOURCES: Final[Sequence[str]] = (
     'generic_heat',
     'fusion',
@@ -899,7 +902,9 @@ def _calculate_integrated_sources(
     integrated['S_total'] += integrated[scalar_key]
 
   integrated['P_aux_total'] = integrated['P_aux_i'] + integrated['P_aux_e']
-  integrated['P_fusion'] = 5 * integrated['P_alpha_total']
+  integrated['P_fusion'] = (
+      fusion.Q_DT_KEV / fusion.E_ALPHA_DT_KEV
+  ) * integrated['P_alpha_total']
   integrated['P_external_total'] = (
       integrated['P_external_injected'] + integrated['P_ohmic_e']
   )

@@ -18,6 +18,8 @@
 .. _sauter_link: https://doi.org/10.1063/1.873240
 .. _sauter2016_link: https://doi.org/10.1016/j.fusengdes.2016.04.033
 .. _bosch-hale_link: https://doi.org/10.1088/0029-5515/32/4/I07
+.. _ballabio1998_link: https://doi.org/10.1088/0029-5515/38/11/310
+.. _ame2020_link: https://doi.org/10.1088/1674-1137/abddaf
 .. _lin-liu_link: https://doi.org/10.1063/1.1610472
 .. _lin-liu-miller1995_link: https://doi.org/10.1063/1.871315
 .. _albajar2001_link: https://doi.org/10.1088/0029-5515/41/6/301
@@ -103,6 +105,8 @@
 .. |sauter99| replace:: `[Sauter PoP 1999] <sauter_link_>`__
 .. |sauter16| replace:: `[Sauter, Fusion Eng. Des. 2016] <sauter2016_link_>`__
 .. |bosch-hale| replace:: `[H.-S. Bosch and G.M. Hale NF 1992] <bosch-hale_link_>`__
+.. |ballabio1998| replace:: `[Ballabio et al, Nucl. Fusion 1998] <ballabio1998_link_>`__
+.. |ame2020| replace:: `[Wang et al, Chin. Phys. C 2021] <ame2020_link_>`__
 .. |lin-liu| replace:: `[Lin-Liu, Chan, Prater, PoP 2003] <lin-liu_link_>`__
 .. |lin-liu-miller1995| replace:: `[Lin-Liu & Miller, Phys. Plasmas 1995] <lin-liu-miller1995_link_>`__
 .. |albajar2001| replace:: `Albajar NF 2001 <albajar2001_link_>`__

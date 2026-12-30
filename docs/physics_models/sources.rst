@@ -60,21 +60,36 @@ is the Coulomb logarithm for electron-ion collisions given by:
 
 Fusion power
 ============
-TORAX optionally calculates the fusion power density assuming a 50-50
-deuterium-tritium (D-T) fuel mixture using the |bosch-hale| parameterization
-for the D-T fusion reactivity :math:`\langle \sigma v \rangle`:
+TORAX optionally calculates thermal D-T fusion heating using the |bosch-hale|
+reactivity parameterization (Table VII, valid for
+:math:`0.2 \le T_i \le 100` keV).
+
+For a main-ion mixture with density :math:`n_i` and deuterium and tritium
+number fractions :math:`f_D` and :math:`f_T`, the thermal D-T
+(:math:`\mathrm{T(d,n)^4He}`) reaction rate density is:
 
 .. math::
 
-  P_{fus} = E_{fus} \frac{1}{4} n_i^2 \langle \sigma v \rangle
+  s_{n,\mathrm{DT}} = f_D f_T n_i^2 \langle \sigma v \rangle_{\mathrm{DT}}
 
-where :math:`E_{fus} = 17.6` MeV is the energy released per fusion reaction,
-:math:`n_i` is the ion density, and :math:`\langle \sigma v \rangle` is given
-by:
+TORAX uses the main-ion density :math:`n_i` without subtracting fast-ion
+populations. The alpha heating power density is
+:math:`p_\alpha = E_{\alpha,\mathrm{DT}} s_{n,\mathrm{DT}}`. The total D-T
+fusion power including neutrons is
+:math:`P_{\mathrm{fusion}} = (Q_{\mathrm{DT}} / E_{\alpha,\mathrm{DT}})
+P_{\alpha,\mathrm{total}}`. TORAX uses relativistic two-body D-T kinematics at
+zero center-of-mass kinetic energy, rounded to 0.1 keV (|ballabio1998|,
+|ame2020|): :math:`Q_{\mathrm{DT}} = 17.5893` MeV,
+:math:`E_{\alpha,\mathrm{DT}} = 3.5609` MeV, and implied neutron energy
+:math:`E_{n,\mathrm{DT}} = 14.0284` MeV. Here :math:`Q_{\mathrm{DT}}` matches
+the AME2020 atomic-mass value (17.58930 MeV) and the sum of the rounded product
+energies. It differs from the bare-nuclear value (17.58925 MeV) by about 3 ppm.
+
+The thermal reactivity :math:`\langle \sigma v \rangle` is given by:
 
 .. math::
 
-  \langle \sigma v \rangle = C_1 \theta \sqrt{\frac{\xi}{m_rc^2 T_i^3}}
+  \langle \sigma v \rangle = C_1 \theta \sqrt{\frac{\xi}{m_r c^2 T_i^3}}
   \exp(-3\xi)
 
 with
@@ -90,14 +105,17 @@ and
 
   \xi = \left(\frac{B_G^2}{4\theta}\right)^{1/3}
 
-where :math:`T_i` is the ion temperature in keV, :math:`m_rc^2` is the reduced
-mass of the D-T pair. The values of :math:`m_rc^2`, the Gamov constant
-:math:`B_G`, and the constants :math:`C_1` through :math:`C_7` are provided in
-the Bosch-Hale paper.
+where :math:`T_i` is the ion temperature in keV, :math:`m_r c^2` is the reduced
+mass energy of the reacting pair in keV, :math:`B_G` is the Gamow constant in
+:math:`\mathrm{keV}^{1/2}`, and :math:`C_1` through :math:`C_7` are the Table
+VII fit coefficients from |bosch-hale|. Because :math:`C_1` is tabulated in
+:math:`\mathrm{cm^3\,keV\,s^{-1}}`, TORAX divides the resulting reactivity by
+:math:`10^6` to convert from :math:`\mathrm{cm^3\,s^{-1}}` to
+:math:`\mathrm{m^3\,s^{-1}}`.
 
-TORAX partitions the fusion power between ions and electrons using the
-parameterized fusion particle slowing down model of Mikkelsen, which neglects
-the slowing down time itself.
+TORAX partitions alpha heating power between thermal ions and electrons using
+the parameterized fast-ion slowing-down model of Mikkelsen at birth energy
+:math:`E_{\alpha,\mathrm{DT}}`, neglecting the finite slowing-down time.
 
 Ohmic power
 ===========

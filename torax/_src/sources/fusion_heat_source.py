@@ -80,27 +80,26 @@ class FusionHeatSource(source.Source):
           source_state,
       )
 
-    Efus = 17.6 * 1e3 * constants.CONSTANTS.keV_to_J
     DT_rate_density = fusion.calculate_DT_fusion_rate_density(
         T_i=solver_profiles.kinetic.T_i,
         n_i=solver_profiles.kinetic.n_i,
         main_ion_fractions=main_ion_fractions,
     )
-    Pfus_cell = Efus * DT_rate_density
+    # Alpha heating power density [W/m^3].
+    P_alpha_cell = (
+        fusion.E_ALPHA_DT_KEV * constants.CONSTANTS.keV_to_J
+    ) * DT_rate_density
 
-    alpha_fraction = 3.5 / 17.6  # fusion power fraction to alpha particles
-
-    # Fractional fusion power ions/electrons.
-    birth_energy = 3520  # Birth energy of alpha particles is 3.52MeV.
-    alpha_mass = 4.002602
+    # Fractional alpha heating to ions and electrons.
+    alpha_mass = constants.ION_PROPERTIES_DICT['He4'].A
     frac_i = collisions.mikkelsen_fast_ion_heating_fraction(
-        birth_energy,
+        fusion.E_ALPHA_DT_KEV,
         solver_profiles.kinetic.T_e.value,
         alpha_mass,
     )
     frac_e = 1.0 - frac_i
-    Pfus_i = Pfus_cell * frac_i * alpha_fraction
-    Pfus_e = Pfus_cell * frac_e * alpha_fraction
+    Pfus_i = P_alpha_cell * frac_i
+    Pfus_e = P_alpha_cell * frac_e
     return (
         core_sources.SourceOutput(
             power_density_i=Pfus_i, power_density_e=Pfus_e

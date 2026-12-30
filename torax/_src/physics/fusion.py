@@ -26,6 +26,16 @@ from torax._src.geometry import geometry
 
 # pylint: disable=invalid-name
 
+# Relativistic two-body DT kinematics at zero center-of-mass kinetic energy,
+# rounded to 0.1 keV (Ballabio, Källne & Gorini, Nucl. Fusion 38 (1998) 1723,
+# https://doi.org/10.1088/0029-5515/38/11/310, and AME2020, Wang et al.,
+# Chin. Phys. C 45 (2021) 030003, https://doi.org/10.1088/1674-1137/abddaf).
+# Bare-nuclear masses give Q = 17589.25 keV, E_alpha = 3560.85 keV, and
+# E_n = 14028.39 keV. Q_DT_KEV matches the atomic-mass Q (17589.30 keV, omitting
+# the 51.8 eV electron-binding correction) and equals 3560.9 + 14028.4 keV.
+Q_DT_KEV: Final[float] = 17589.3
+E_ALPHA_DT_KEV: Final[float] = 3560.9
+
 _M3_TO_CM3: Final[float] = 1e6
 
 

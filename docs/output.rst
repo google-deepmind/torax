@@ -777,7 +777,11 @@ properties and characteristics, as well as scalar edge geometry quantities.
   Total external power absorbed by the plasma (including Ohmic) [:math:`W`].
 
 ``P_fusion`` (time)
-  Total fusion power including neutrons (5*P_alpha_total) [:math:`W`].
+  Total D-T fusion power including neutrons,
+  :math:`(Q_{\mathrm{DT}} / E_{\alpha,\mathrm{DT}}) P_{\alpha,\mathrm{total}}`
+  with :math:`Q_{\mathrm{DT}} = 17.5893` MeV and
+  :math:`E_{\alpha,\mathrm{DT}} = 3.5609` MeV (ratio about 4.9396, see
+  :ref:`physics_sources`) [:math:`W`].
 
 ``P_generic_heat_e`` (time)
   Total generic heat source power to electrons [:math:`W`].

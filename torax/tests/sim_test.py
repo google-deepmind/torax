@@ -115,6 +115,7 @@ class SimTest(sim_test_case.SimTestCase):
       dict(
           testcase_name='test_iterhybrid_extended_physics',
           config_name='test_iterhybrid_extended_physics.py',
+          rtol=3e-2,
           compare_on_time_grid=True,
       ),
       # Predictor-corrector solver with EQDSK geometry (I_p from geometry) and

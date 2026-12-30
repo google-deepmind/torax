@@ -55,11 +55,12 @@ class FusionHeatSourceTest(test_lib.MultipleProfileSourceTestCase):
     assert Pfus_i is not None
     assert Pfus_e is not None
     # Total fusion power to charged particles (alphas) is Pfus_i + Pfus_e.
-    # Total DT fusion power includes neutrons: P_total = P_alpha / (3.5 / 17.6).
+    # Total DT fusion power includes neutrons:
+    # P_total = P_alpha * Q_DT / E_alpha (independent literals in keV).
     torax_alpha_power = (
         math_utils.volume_integration(Pfus_i + Pfus_e, geo) / 1e6
     )
-    return torax_alpha_power / (3.5 / 17.6)
+    return torax_alpha_power * (17589.3 / 3560.9)
 
   @parameterized.parameters([
       dict(references_getter=torax_refs.circular_references),
@@ -134,7 +135,7 @@ def reference_calc_fusion(geo, core_profiles):
   # NF 1992.
   # T is in keV for the formula
 
-  Efus = 17.6 * 1e3 * consts.keV_to_J
+  Efus = 17589.3 * consts.keV_to_J
   mrc2 = 1124656
   BG = 34.3827
   C1 = 1.17302e-9

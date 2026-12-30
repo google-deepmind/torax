@@ -574,7 +574,7 @@ class PostProcessingSimTest(absltest.TestCase):
     torax_config = config.ToraxConfig.from_dict(config_dict)
 
     state_history = run_simulation.run_simulation(torax_config, max_steps=100)
-    p_fusion = state_history._stacked_post_processed_outputs.P_alpha_total
+    p_alpha_total = state_history._stacked_post_processed_outputs.P_alpha_total
     p_aux_total = state_history._stacked_post_processed_outputs.P_aux_total
     p_ohmic_e = state_history._stacked_post_processed_outputs.P_ohmic_e
     p_external_injected = (
@@ -596,7 +596,7 @@ class PostProcessingSimTest(absltest.TestCase):
 
     # Calculate the cumulative energies from the powers.
     e_fusion_expected = scipy.integrate.cumulative_trapezoid(
-        p_fusion * 5, t, initial=0.0
+        p_alpha_total * (17589.3 / 3560.9), t, initial=0.0
     )
     e_aux_total_expected = scipy.integrate.cumulative_trapezoid(
         p_aux_total, t, initial=0.0
