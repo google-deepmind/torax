@@ -21,6 +21,7 @@ from torax._src.config import runtime_params as runtime_params_lib
 from torax._src.core_profiles import solver_profiles as solver_profiles_lib
 from torax._src.geometry import geometry
 from torax._src.physics import collisions
+from torax._src.physics import fusion
 from torax._src.sources import base
 from torax._src.sources import core_sources
 from torax._src.sources import source
@@ -67,69 +68,25 @@ class FusionHeatSource(source.Source):
           populated.
         - SourceState for this source.
     """
-    del geo
-    # If both D and T not present in the main ion mixture, return zero fusion.
-    # Otherwise, calculate the fusion power.
-    main_ion_names = runtime_params.plasma_composition.main_ion_names
-    if not {'D', 'T'}.issubset(main_ion_names):
+    del runtime_params, geo
+    # Skip the Mikkelsen heating split when D or T is absent.
+    main_ion_fractions = solver_profiles.ions.main_ion_fractions
+    if not {'D', 'T'}.issubset(main_ion_fractions):
+      zeros = jnp.zeros_like(solver_profiles.kinetic.T_i.value)
       return (
           core_sources.SourceOutput(
-              power_density_i=jnp.zeros_like(solver_profiles.kinetic.T_i.value),
-              power_density_e=jnp.zeros_like(solver_profiles.kinetic.T_i.value),
+              power_density_i=zeros, power_density_e=zeros
           ),
           source_state,
       )
-    else:
-      product = 1.0
-      for (
-          symbol,
-          fraction,
-      ) in runtime_params.plasma_composition.main_ion.fractions.items():
-        if symbol == 'D' or symbol == 'T':
-          product *= fraction
-      DT_fraction_product = product
 
-    t_face = solver_profiles.kinetic.T_i.face_value()
-
-    # P [W/m^3] = Efus *1/4 * n^2 * <sigma*v>.
-    # <sigma*v> for DT calculated with the Bosch-Hale parameterization NF 1992.
-    # T is in keV for the formula
     Efus = 17.6 * 1e3 * constants.CONSTANTS.keV_to_J
-    mrc2 = 1124656
-    BG = 34.3827
-    C1 = 1.17302e-9
-    C2 = 1.51361e-2
-    C3 = 7.51886e-2
-    C4 = 4.60643e-3
-    C5 = 1.35e-2
-    C6 = -1.0675e-4
-    C7 = 1.366e-5
-
-    theta = t_face / (
-        1.0
-        - (t_face * (C2 + t_face * (C4 + t_face * C6)))
-        / (1.0 + t_face * (C3 + t_face * (C5 + t_face * C7)))
+    DT_rate_density = fusion.calculate_DT_fusion_rate_density(
+        T_i=solver_profiles.kinetic.T_i,
+        n_i=solver_profiles.kinetic.n_i,
+        main_ion_fractions=main_ion_fractions,
     )
-    xi = (BG**2 / (4 * theta)) ** (1 / 3)
-
-    # sigmav = <cross section * velocity>, in m^3/s
-    # Calculate in log space to avoid overflow/underflow in f32
-    logsigmav = (
-        jnp.log(C1 * theta)
-        + 0.5 * jnp.log(xi / (mrc2 * t_face**3))
-        - 3 * xi
-        - jnp.log(1e6)
-    )
-
-    logPfus = (
-        jnp.log(DT_fraction_product * Efus)
-        + 2 * jnp.log(solver_profiles.kinetic.n_i.face_value())
-        + logsigmav
-    )
-
-    # [W/m^3]
-    Pfus_face = jnp.exp(logPfus)
-    Pfus_cell = 0.5 * (Pfus_face[:-1] + Pfus_face[1:])
+    Pfus_cell = Efus * DT_rate_density
 
     alpha_fraction = 3.5 / 17.6  # fusion power fraction to alpha particles
 
