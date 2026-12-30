@@ -11,10 +11,12 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+import dataclasses
 from unittest import mock
 
 from absl.testing import absltest
 from absl.testing import parameterized
+import chex
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -25,6 +27,29 @@ from torax._src.output_tools import output_grid_context
 from torax._src.output_tools import output_keys
 from torax._src.physics import fast_ion as fast_ion_lib
 from torax._src.sources import core_sources as core_sources_lib
+import xarray as xr
+
+
+@jax.tree_util.register_dataclass
+@dataclasses.dataclass(frozen=True, eq=False)
+class _CustomSourceOutput(core_sources_lib.SourceOutput):
+  extra_metric: jax.Array | np.ndarray = dataclasses.field(
+      default_factory=lambda: jnp.zeros(10)
+  )
+
+  def to_xr_datatree(
+      self, context: output_grid_context.OutputGridContext
+  ) -> xr.DataTree | None:
+    key = output_keys.OutputKey(
+        'extra_metric',
+        units=output_keys.Units.DIMENSIONLESS,
+        grid_type=output_keys.GridType.CELL,
+    )
+    return xr.DataTree(
+        dataset=context.build_dataset(
+            {str(key): context.pack(key, self.extra_metric)}
+        )
+    )
 
 
 # pylint: disable=invalid-name
@@ -164,7 +189,9 @@ class CoreSourcesTest(parameterized.TestCase):
     np.testing.assert_allclose(
         profiles.sources['current'].j_parallel, ones * 5.0
     )
-    self.assertEqual(profiles.sources['heat'].fast_ions, (mock_fast_ion,))
+    chex.assert_trees_all_equal(
+        profiles.sources['heat'].fast_ions, (mock_fast_ion,)
+    )
 
   def test_update_sources(self):
     geo = (
@@ -242,6 +269,164 @@ class CoreSourcesTest(parameterized.TestCase):
     self.assertEqual(list(psi_sources.keys()), ['current'])
     self.assertIsInstance(psi_sources['current'], jax.Array)
     np.testing.assert_allclose(psi_sources['current'], ones * 5.0)
+
+  def test_source_output_to_xr_datatree_none_by_default(self):
+    geo = circular_geometry.CircularConfig().build_runtime_params(0.0).geometry
+    times = np.array([0.0, 1.0])
+    context = output_grid_context.OutputGridContext(
+        times=times,
+        rho_face_norm=geo.rho_face_norm,
+        rho_cell_norm=geo.rho_norm,
+        rho_cell_plus_boundaries_norm=np.concatenate(
+            [[0.0], geo.rho_norm, [1.0]]
+        ),
+    )
+    output = core_sources_lib.SourceOutput()
+    self.assertIsNone(output.to_xr_datatree(context))
+
+  def test_core_sources_to_xr_datatree_empty(self):
+    geo = circular_geometry.CircularConfig().build_runtime_params(0.0).geometry
+    times = np.array([0.0, 1.0])
+    context = output_grid_context.OutputGridContext(
+        times=times,
+        rho_face_norm=geo.rho_face_norm,
+        rho_cell_norm=geo.rho_norm,
+        rho_cell_plus_boundaries_norm=np.concatenate(
+            [[0.0], geo.rho_norm, [1.0]]
+        ),
+    )
+    profiles = core_sources_lib.CoreSources(
+        bootstrap_current=bootstrap_current_base.BootstrapCurrent.zeros(geo),
+        qei=core_sources_lib.QeiInfo.zeros(geo),
+        sources={},
+    )
+    self.assertIsNone(profiles.to_xr_datatree(context))
+
+    profiles_with_base = core_sources_lib.CoreSources(
+        bootstrap_current=bootstrap_current_base.BootstrapCurrent.zeros(geo),
+        qei=core_sources_lib.QeiInfo.zeros(geo),
+        sources={'base_src': core_sources_lib.SourceOutput()},
+    )
+    self.assertIsNone(profiles_with_base.to_xr_datatree(context))
+
+  def test_core_sources_to_xr_datatree_with_auxiliary(self):
+    geo = circular_geometry.CircularConfig().build_runtime_params(0.0).geometry
+    times = np.array([0.0, 1.0])
+    context = output_grid_context.OutputGridContext(
+        times=times,
+        rho_face_norm=geo.rho_face_norm,
+        rho_cell_norm=geo.rho_norm,
+        rho_cell_plus_boundaries_norm=np.concatenate(
+            [[0.0], geo.rho_norm, [1.0]]
+        ),
+    )
+    metric_data = jnp.ones((len(times), geo.rho_norm.size)) * 42.0
+    custom_output = _CustomSourceOutput(
+        extra_metric=metric_data,
+    )
+    profiles = core_sources_lib.CoreSources(
+        bootstrap_current=bootstrap_current_base.BootstrapCurrent.zeros(geo),
+        qei=core_sources_lib.QeiInfo.zeros(geo),
+        sources={
+            'base_src': core_sources_lib.SourceOutput(),
+            'my_source': custom_output,
+        },
+    )
+    tree = profiles.to_xr_datatree(context)
+    self.assertIsNotNone(tree)
+    self.assertEqual(list(tree.children.keys()), ['my_source'])
+    ds = tree.children['my_source'].dataset
+    self.assertIn('extra_metric', ds.data_vars)
+    np.testing.assert_allclose(ds['extra_metric'].values, metric_data)
+
+  def test_from_source_outputs_and_update_sources_preserve_subclass(self):
+    geo = (
+        circular_geometry.CircularConfig(n_rho=10)
+        .build_runtime_params(0.0)
+        .geometry
+    )
+    ones = np.ones(10)
+    extra = np.ones(10) * 123.0
+    fast_ion = fast_ion_lib.FastIon(
+        species='He3',
+        source='custom_src',
+        n=cell_variable.CellVariable(
+            value=ones,
+            face_centers=geo.rho_face_norm,
+        ),
+        T=cell_variable.CellVariable(
+            value=ones * 10.0,
+            face_centers=geo.rho_face_norm,
+        ),
+    )
+    custom_output = _CustomSourceOutput(
+        power_density_e=ones * 2.0,
+        fast_ions=(fast_ion,),
+        extra_metric=extra,
+    )
+    standard_sources = {'custom_src': object()}
+    source_models = mock.Mock(standard_sources=standard_sources)
+
+    profiles = core_sources_lib.CoreSources.from_source_outputs(
+        source_outputs={'custom_src': custom_output},
+        standard_sources=standard_sources,
+        bootstrap_current=bootstrap_current_base.BootstrapCurrent.zeros(geo),
+        qei=core_sources_lib.QeiInfo.zeros(geo),
+    )
+    out = profiles.sources['custom_src']
+    self.assertIsInstance(out, _CustomSourceOutput)
+    self.assertIsNone(out.power_density_i)
+    self.assertIsNone(out.j_parallel)
+    self.assertIsNone(out.particle_source_e)
+    self.assertIsInstance(out.power_density_e, jax.Array)
+    self.assertIsInstance(out.extra_metric, jax.Array)
+    np.testing.assert_allclose(out.power_density_e, ones * 2.0)
+    np.testing.assert_allclose(out.extra_metric, extra)
+    self.assertLen(out.fast_ions, 1)
+    self.assertEqual(out.fast_ions[0].species, 'He3')
+    self.assertEqual(out.fast_ions[0].source, 'custom_src')
+    self.assertIsInstance(out.fast_ions[0].n.value, jax.Array)
+    self.assertIsInstance(out.fast_ions[0].T.value, jax.Array)
+    np.testing.assert_allclose(out.fast_ions[0].n.value, ones)
+    np.testing.assert_allclose(out.fast_ions[0].T.value, ones * 10.0)
+
+    updated_fast_ion = fast_ion_lib.FastIon(
+        species='D',
+        source='custom_src',
+        n=cell_variable.CellVariable(
+            value=ones * 3.0,
+            face_centers=geo.rho_face_norm,
+        ),
+        T=cell_variable.CellVariable(
+            value=ones * 20.0,
+            face_centers=geo.rho_face_norm,
+        ),
+    )
+    updated_output = _CustomSourceOutput(
+        power_density_e=ones * 5.0,
+        fast_ions=(updated_fast_ion,),
+        extra_metric=extra * 2.0,
+    )
+    updated = profiles.update_sources(
+        {'custom_src': updated_output},
+        source_models,
+    )
+    up_out = updated.sources['custom_src']
+    self.assertIsInstance(up_out, _CustomSourceOutput)
+    self.assertIsNone(up_out.power_density_i)
+    self.assertIsNone(up_out.j_parallel)
+    self.assertIsNone(up_out.particle_source_e)
+    self.assertIsInstance(up_out.power_density_e, jax.Array)
+    self.assertIsInstance(up_out.extra_metric, jax.Array)
+    np.testing.assert_allclose(up_out.power_density_e, ones * 5.0)
+    np.testing.assert_allclose(up_out.extra_metric, extra * 2.0)
+    self.assertLen(up_out.fast_ions, 1)
+    self.assertEqual(up_out.fast_ions[0].species, 'D')
+    self.assertEqual(up_out.fast_ions[0].source, 'custom_src')
+    self.assertIsInstance(up_out.fast_ions[0].n.value, jax.Array)
+    self.assertIsInstance(up_out.fast_ions[0].T.value, jax.Array)
+    np.testing.assert_allclose(up_out.fast_ions[0].n.value, ones * 3.0)
+    np.testing.assert_allclose(up_out.fast_ions[0].T.value, ones * 20.0)
 
   def test_qei_info_to_output_dict(self):
     geo = circular_geometry.CircularConfig().build_runtime_params(0.0).geometry

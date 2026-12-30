@@ -394,6 +394,7 @@ class StateHistory:
         output_keys.TURBULENT_TRANSPORT: (
             self._stacked_core_transport.turbulent
         ),
+        output_keys.SOURCES: self._core_sources,
     }
     children: dict[str, xr.DataTree] = {
         key: tree
@@ -425,7 +426,7 @@ class StateHistory:
         - scalars: Contains data variables for scalars.
         - edge: Contains data variables for the edge model, if one is active.
         - auxiliary: Contains auxiliary model outputs, such as turbulent
-            transport component outputs, if any are present.
+            transport component or source outputs, if any are present.
         - model_state: Contains cross-timestep model states, if any are active.
     """
     profiles_dataset, scalars_dataset = (
