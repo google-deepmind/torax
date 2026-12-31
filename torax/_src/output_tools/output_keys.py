@@ -763,6 +763,43 @@ E_EXTERNAL_TOTAL: Final[OutputKey] = OutputKey(
 )
 
 # ---------------------------------------------------------------------------
+# Post-processed outputs: thermal fusion neutrons.
+# ---------------------------------------------------------------------------
+# TODO(b/590388748): In V3, revisit the lowercase vs. uppercase prefix
+# convention (`s_` vs. `S_`, `p_` vs. `P_`) for local densities and
+# integrated rates, and consider explicit `_density` or `_rate` suffixes.
+S_NEUTRON_DT_THERMAL_DENSITY: Final[OutputKey] = OutputKey(
+    "s_neutron_DT_thermal",
+    units=Units.INVERSE_CUBIC_METER_PER_SECOND,
+    grid_type=GridType.CELL,
+)
+S_NEUTRON_DD_THERMAL_DENSITY: Final[OutputKey] = OutputKey(
+    "s_neutron_DD_thermal",
+    units=Units.INVERSE_CUBIC_METER_PER_SECOND,
+    grid_type=GridType.CELL,
+)
+S_NEUTRON_DT_THERMAL_RATE: Final[OutputKey] = OutputKey(
+    "S_neutron_DT_thermal",
+    units=Units.INVERSE_SECOND,
+    grid_type=GridType.SCALAR,
+)
+S_NEUTRON_DD_THERMAL_RATE: Final[OutputKey] = OutputKey(
+    "S_neutron_DD_thermal",
+    units=Units.INVERSE_SECOND,
+    grid_type=GridType.SCALAR,
+)
+N_NEUTRON_DT_THERMAL: Final[OutputKey] = OutputKey(
+    "N_neutron_DT_thermal",
+    units=Units.DIMENSIONLESS,
+    grid_type=GridType.SCALAR,
+)
+N_NEUTRON_DD_THERMAL: Final[OutputKey] = OutputKey(
+    "N_neutron_DD_thermal",
+    units=Units.DIMENSIONLESS,
+    grid_type=GridType.SCALAR,
+)
+
+# ---------------------------------------------------------------------------
 # Post-processed outputs: stored energy and confinement.
 # ---------------------------------------------------------------------------
 W_THERMAL_I: Final[OutputKey] = OutputKey(

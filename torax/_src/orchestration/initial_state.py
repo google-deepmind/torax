@@ -453,25 +453,40 @@ def get_initial_state_and_post_processed_outputs_from_file(
           post_processing.PostProcessedOutputs.zeros(geo_for_init)
       ),
   )
-  scalars_dataset = data_tree.children[output_keys.SCALARS].dataset
-  scalars_dataset = scalars_dataset.squeeze()
+  # Older checkpoints and minimal synthetic restart files may omit cumulative
+  # neutron yields; default to 0.0.
+  dtype = jax_utils.get_dtype()
+
+  def _get_optional_scalar(key: str) -> jax.Array:
+    if key in scalars_dataset.data_vars:
+      return jnp.asarray(scalars_dataset.data_vars[key].to_numpy(), dtype=dtype)
+    return jnp.zeros((), dtype=dtype)
+
   post_processed_outputs = dataclasses.replace(
       post_processed_outputs,
-      E_fusion=scalars_dataset.data_vars['E_fusion'].to_numpy(),
-      E_aux_total=scalars_dataset.data_vars['E_aux_total'].to_numpy(),
-      E_ohmic_e=scalars_dataset.data_vars['E_ohmic_e'].to_numpy(),
+      E_fusion=scalars_dataset.data_vars[output_keys.E_FUSION].to_numpy(),
+      E_aux_total=scalars_dataset.data_vars[output_keys.E_AUX_TOTAL].to_numpy(),
+      E_ohmic_e=scalars_dataset.data_vars[output_keys.E_OHMIC_E].to_numpy(),
       E_external_injected=scalars_dataset.data_vars[
-          'E_external_injected'
+          output_keys.E_EXTERNAL_INJECTED
       ].to_numpy(),
-      E_external_total=scalars_dataset.data_vars['E_external_total'].to_numpy(),
+      E_external_total=scalars_dataset.data_vars[
+          output_keys.E_EXTERNAL_TOTAL
+      ].to_numpy(),
+      N_neutron_DT_thermal=_get_optional_scalar(
+          output_keys.N_NEUTRON_DT_THERMAL
+      ),
+      N_neutron_DD_thermal=_get_optional_scalar(
+          output_keys.N_NEUTRON_DD_THERMAL
+      ),
       dW_thermal_dt_smoothed=scalars_dataset.data_vars[
-          'dW_thermal_dt_smoothed'
+          output_keys.DW_THERMAL_DT_SMOOTHED
       ].to_numpy(),
       dW_thermal_i_dt_smoothed=scalars_dataset.data_vars[
-          'dW_thermal_i_dt_smoothed'
+          output_keys.DW_THERMAL_I_DT_SMOOTHED
       ].to_numpy(),
       dW_thermal_e_dt_smoothed=scalars_dataset.data_vars[
-          'dW_thermal_e_dt_smoothed'
+          output_keys.DW_THERMAL_E_DT_SMOOTHED
       ].to_numpy(),
   )
   return sim_state_instance, post_processed_outputs

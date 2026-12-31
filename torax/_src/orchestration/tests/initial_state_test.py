@@ -130,6 +130,8 @@ class InitialStateTest(sim_test_case.SimTestCase):
     self.assertNotEqual(post_processed.E_ohmic_e, 0.0)
     self.assertNotEqual(post_processed.E_external_injected, 0.0)
     self.assertNotEqual(post_processed.E_external_total, 0.0)
+    self.assertNotEqual(post_processed.N_neutron_DT_thermal, 0.0)
+    self.assertNotEqual(post_processed.N_neutron_DD_thermal, 0.0)
 
     with self.assertRaises(AssertionError):
       chex.assert_trees_all_equal(result, non_restart)
@@ -187,6 +189,34 @@ class InitialStateTest(sim_test_case.SimTestCase):
         result.core_profiles.psidot.face_value()[-1],
         rtol=1e-6,
     )
+
+  def test_from_file_restart_without_neutron_yields(self):
+    torax_config = self._get_torax_config('test_iterhybrid_rampup_restart.py')
+    restart = torax_config.restart
+    self.assertIsNotNone(restart)
+    data_tree = output.load_state_file(str(restart.filename))
+    data_tree[output_keys.SCALARS] = (
+        data_tree[output_keys.SCALARS]
+        .to_dataset()
+        .drop_vars([
+            output_keys.N_NEUTRON_DT_THERMAL,
+            output_keys.N_NEUTRON_DD_THERMAL,
+        ])
+    )
+
+    temp_nc = self.create_tempfile('no_neutron_yields_restart.nc').full_path
+    data_tree.to_netcdf(temp_nc)
+
+    restart_config = restart.model_copy(update={'filename': temp_nc})
+    step_fn = run_simulation.make_step_fn(torax_config)
+    _, post_processed = (
+        initial_state.get_initial_state_and_post_processed_outputs_from_file(
+            file_restart=restart_config,
+            step_fn=step_fn,
+        )
+    )
+    self.assertEqual(post_processed.N_neutron_DT_thermal, 0.0)
+    self.assertEqual(post_processed.N_neutron_DD_thermal, 0.0)
 
   @parameterized.parameters(
       'test_psi_heat_dens',

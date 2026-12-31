@@ -100,10 +100,14 @@ class OutputKeysTest(parameterized.TestCase):
         output_keys.T_E_RIGHT_BC.grid_type, output_keys.GridType.SCALAR
     )
 
-  def test_validate_grid_types_against_nc_benchmark(self):
+  @parameterized.parameters(
+      "test_iterhybrid_extended_physics.nc",
+      "test_iterhybrid_rampup.nc",
+  )
+  def test_validate_grid_types_against_nc_benchmark(self, filename: str):
     """Validates grid_type annotations in output_keys.py against NetCDF benchmark file."""
     data_dir = paths.test_data_dir()
-    nc_file = os.path.join(data_dir, "test_iterhybrid_extended_physics.nc")
+    nc_file = os.path.join(data_dir, filename)
     self.assertTrue(
         os.path.exists(nc_file),
         msg=f"NetCDF benchmark file not found: {nc_file}",

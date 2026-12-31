@@ -19,6 +19,7 @@ import jax
 from jax import numpy as jnp
 import numpy as np
 import scipy
+from torax._src import constants
 from torax._src import jax_utils
 from torax._src import math_utils
 from torax._src import model_state as model_state_lib
@@ -557,12 +558,45 @@ class PostProcessingTest(parameterized.TestCase):
           np.array(['C']),
       )
 
+    with self.subTest('thermal_neutrons'):
+      cell_dims = (output_keys.TIME, output_keys.RHO_CELL_NORM)
+      scalar_dims = (output_keys.TIME,)
+      expected_neutrons = {
+          output_keys.S_NEUTRON_DT_THERMAL_DENSITY: (cell_dims, 'm^-3 s^-1'),
+          output_keys.S_NEUTRON_DD_THERMAL_DENSITY: (cell_dims, 'm^-3 s^-1'),
+          output_keys.S_NEUTRON_DT_THERMAL_RATE: (scalar_dims, 's^-1'),
+          output_keys.S_NEUTRON_DD_THERMAL_RATE: (scalar_dims, 's^-1'),
+          output_keys.N_NEUTRON_DT_THERMAL: (scalar_dims, 'dimensionless'),
+          output_keys.N_NEUTRON_DD_THERMAL: (scalar_dims, 'dimensionless'),
+      }
+      actual_neutrons = {
+          k: (out_dict[k][0], out_dict[k][2]['units'])
+          for k in expected_neutrons
+      }
+      self.assertEqual(actual_neutrons, expected_neutrons)
+
+  def test_thermal_neutrons_pure_d_without_fusion_source(self):
+    config_dict = default_configs.get_fast_sim_config_dict()
+    config_dict['plasma_composition'] = {'main_ion': 'D'}
+    torax_config = config.ToraxConfig.from_dict(config_dict)
+    initial_state, outputs, _ = run_simulation.prepare_simulation(torax_config)
+    np.testing.assert_array_equal(
+        outputs.s_neutron_DT_thermal, np.zeros_like(initial_state.geometry.rho)
+    )
+    self.assertEqual(outputs.S_neutron_DT_thermal, 0.0)
+    self.assertTrue(bool(jnp.all(outputs.s_neutron_DD_thermal > 0.0)))
+    np.testing.assert_allclose(
+        outputs.S_neutron_DD_thermal,
+        math_utils.volume_integration(
+            outputs.s_neutron_DD_thermal, initial_state.geometry
+        ),
+    )
+
 
 class PostProcessingSimTest(absltest.TestCase):
   """Tests for the cumulative outputs."""
 
-  def test_cumulative_energies_match_power_integrals(self):
-    """Tests E_fusion and E_external are calculated correctly."""
+  def test_cumulative_outputs_match_time_integrals(self):
     config_dict = default_configs.get_fast_sim_config_dict(t_final=0.3)
     config_dict['plasma_composition'] = {
         'main_ion': {'D': 0.5, 'T': 0.5},
@@ -618,6 +652,32 @@ class PostProcessingSimTest(absltest.TestCase):
         e_external_injected, e_external_injected_expected
     )
     np.testing.assert_allclose(e_external_total, e_external_total_expected)
+
+    # Verify thermal DT and DD neutron consistency with alpha power (using an
+    # independent keV literal) and cumulative yields over the same trajectory.
+    ppo = state_history._stacked_post_processed_outputs
+    rtol = 1e-5 if jax_utils.get_dtype() == jnp.float32 else 1e-7
+    self.assertTrue(bool(np.all(ppo.S_neutron_DT_thermal > 0.0)))
+    self.assertTrue(bool(np.all(ppo.S_neutron_DD_thermal > 0.0)))
+    np.testing.assert_allclose(
+        ppo.P_alpha_total,
+        3560.9 * constants.CONSTANTS.keV_to_J * ppo.S_neutron_DT_thermal,
+        rtol=rtol,
+    )
+    np.testing.assert_allclose(
+        ppo.N_neutron_DT_thermal,
+        scipy.integrate.cumulative_trapezoid(
+            ppo.S_neutron_DT_thermal, t, initial=0.0
+        ),
+        rtol=rtol,
+    )
+    np.testing.assert_allclose(
+        ppo.N_neutron_DD_thermal,
+        scipy.integrate.cumulative_trapezoid(
+            ppo.S_neutron_DD_thermal, t, initial=0.0
+        ),
+        rtol=rtol,
+    )
 
 
 if __name__ == '__main__':

@@ -139,6 +139,16 @@ class PostProcessedOutputs:
       integral of P_external_injected) [J].
     E_external_total: Total external energy absorbed by the plasma ( time
       integral of P_external_total) [J].
+    s_neutron_DT_thermal: Thermal DT fusion neutron rate density on the cell
+      grid [m^-3 s^-1].
+    s_neutron_DD_thermal: Thermal DD(n) fusion neutron rate density on the cell
+      grid [m^-3 s^-1].
+    S_neutron_DT_thermal: Volume-integrated thermal DT neutron rate [s^-1].
+    S_neutron_DD_thermal: Volume-integrated thermal DD(n) neutron rate [s^-1].
+    N_neutron_DT_thermal: Cumulative thermal DT neutron yield (time integral of
+      S_neutron_DT_thermal) [dimensionless].
+    N_neutron_DD_thermal: Cumulative thermal DD(n) neutron yield (time integral
+      of S_neutron_DD_thermal) [dimensionless].
     T_e_volume_avg: Volume average electron temperature [keV]
     T_i_volume_avg: Volume average ion temperature [keV]
     n_e_volume_avg: Volume average electron density [m^-3]
@@ -288,6 +298,12 @@ class PostProcessedOutputs:
   E_ohmic_e: array_typing.FloatScalar
   E_external_injected: array_typing.FloatScalar
   E_external_total: array_typing.FloatScalar
+  s_neutron_DT_thermal: array_typing.FloatVector
+  s_neutron_DD_thermal: array_typing.FloatVector
+  S_neutron_DT_thermal: array_typing.FloatScalar
+  S_neutron_DD_thermal: array_typing.FloatScalar
+  N_neutron_DT_thermal: array_typing.FloatScalar
+  N_neutron_DD_thermal: array_typing.FloatScalar
   T_e_volume_avg: array_typing.FloatScalar
   T_i_volume_avg: array_typing.FloatScalar
   n_e_volume_avg: array_typing.FloatScalar
@@ -412,6 +428,12 @@ class PostProcessedOutputs:
         E_ohmic_e=jnp.array(0.0, dtype=jax_utils.get_dtype()),
         E_external_injected=jnp.array(0.0, dtype=jax_utils.get_dtype()),
         E_external_total=jnp.array(0.0, dtype=jax_utils.get_dtype()),
+        s_neutron_DT_thermal=jnp.zeros(geo.rho.shape),
+        s_neutron_DD_thermal=jnp.zeros(geo.rho.shape),
+        S_neutron_DT_thermal=jnp.array(0.0, dtype=jax_utils.get_dtype()),
+        S_neutron_DD_thermal=jnp.array(0.0, dtype=jax_utils.get_dtype()),
+        N_neutron_DT_thermal=jnp.array(0.0, dtype=jax_utils.get_dtype()),
+        N_neutron_DD_thermal=jnp.array(0.0, dtype=jax_utils.get_dtype()),
         T_e_volume_avg=jnp.array(0.0, dtype=jax_utils.get_dtype()),
         T_i_volume_avg=jnp.array(0.0, dtype=jax_utils.get_dtype()),
         n_e_volume_avg=jnp.array(0.0, dtype=jax_utils.get_dtype()),
@@ -513,12 +535,13 @@ class PostProcessedOutputs:
         - Face profiles (`pprime`, `FFprime`, `psi_norm`, `poloidal_velocity`,
           `E_r`, beta/alpha profiles): `('time', 'rho_face_norm')`, shape
           `(n_time, n_rho_face)`.
-        - Cell current profiles (`j_*`): `('time', 'rho_cell_norm')`, shape
-          `(n_time, n_rho_cell)`.
+        - Cell profiles (`j_*`, `s_neutron_*_thermal`):
+          `('time', 'rho_cell_norm')`, shape `(n_time, n_rho_cell)`.
         - Extended bootstrap toroidal current (`j_toroidal_bootstrap`):
           `('time', 'rho_norm')`, shape `(n_time, n_rho_cell + 2)`.
-        - Scalar quantities (stored energies, powers, averages, currents,
-          beta, `q` diagnostics): `('time',)`, shape `(n_time,)`.
+        - Scalar quantities (stored energies, powers, neutron rates and yields,
+          averages, currents, beta, `q` diagnostics): `('time',)`, shape
+          `(n_time,)`.
         - Per-species impurity radiation/density/charge (if present):
           `('impurity', 'time', 'rho_cell_norm')`, shape
           `(n_impurities, n_time, n_rho_cell)`.
@@ -552,6 +575,8 @@ class PostProcessedOutputs:
         output_keys.J_TOROIDAL_NBI: self.j_toroidal_nbi,
         output_keys.J_TOROIDAL_NON_INDUCTIVE: self.j_toroidal_non_inductive,
         output_keys.J_PARALLEL_NON_INDUCTIVE: self.j_parallel_non_inductive,
+        output_keys.S_NEUTRON_DT_THERMAL_DENSITY: self.s_neutron_DT_thermal,
+        output_keys.S_NEUTRON_DD_THERMAL_DENSITY: self.s_neutron_DD_thermal,
     }
     for key, cell_data in cell_vars.items():
       out_dict[key] = context.pack(key, cell_data)
@@ -629,6 +654,11 @@ class PostProcessedOutputs:
         output_keys.E_OHMIC_E: self.E_ohmic_e,
         output_keys.E_EXTERNAL_INJECTED: self.E_external_injected,
         output_keys.E_EXTERNAL_TOTAL: self.E_external_total,
+        # Thermal fusion neutrons
+        output_keys.S_NEUTRON_DT_THERMAL_RATE: self.S_neutron_DT_thermal,
+        output_keys.S_NEUTRON_DD_THERMAL_RATE: self.S_neutron_DD_thermal,
+        output_keys.N_NEUTRON_DT_THERMAL: self.N_neutron_DT_thermal,
+        output_keys.N_NEUTRON_DD_THERMAL: self.N_neutron_DD_thermal,
         # Volume and line averages
         output_keys.T_E_VOLUME_AVG: self.T_e_volume_avg,
         output_keys.T_I_VOLUME_AVG: self.T_i_volume_avg,
@@ -1060,59 +1090,64 @@ def make_post_processed_outputs(
       + constants.CONSTANTS.eps  # Division guard.
   )
 
-  def cumulative_values():
+  s_neutron_DT_thermal = fusion.calculate_DT_fusion_rate_density(
+      T_i=sim_state.core_profiles.kinetic.T_i,
+      n_i=sim_state.core_profiles.kinetic.n_i,
+      main_ion_fractions=sim_state.core_profiles.ions.main_ion_fractions,
+  )
+  s_neutron_DD_thermal = fusion.calculate_DD_neutron_rate_density(
+      T_i=sim_state.core_profiles.kinetic.T_i,
+      n_i=sim_state.core_profiles.kinetic.n_i,
+      main_ion_fractions=sim_state.core_profiles.ions.main_ion_fractions,
+  )
+  S_neutron_DT_thermal = math_utils.volume_integration(
+      s_neutron_DT_thermal, sim_state.geometry
+  )
+  S_neutron_DD_thermal = math_utils.volume_integration(
+      s_neutron_DD_thermal, sim_state.geometry
+  )
 
-    E_fusion = (
-        previous_post_processed_outputs.E_fusion
-        + sim_state.dt
-        * (
-            integrated_sources['P_fusion']
-            + previous_post_processed_outputs.P_fusion
-        )
-        / 2.0
-    )
-    E_aux_total = (
-        previous_post_processed_outputs.E_aux_total
-        + sim_state.dt
-        * (
-            integrated_sources['P_aux_total']
-            + previous_post_processed_outputs.P_aux_total
-        )
-        / 2.0
-    )
-    E_ohmic_e = (
-        previous_post_processed_outputs.E_ohmic_e
-        + sim_state.dt
-        * (
-            integrated_sources['P_ohmic_e']
-            + previous_post_processed_outputs.P_ohmic_e
-        )
-        / 2.0
-    )
-    E_external_injected = (
-        previous_post_processed_outputs.E_external_injected
-        + sim_state.dt
-        * (
-            integrated_sources['P_external_injected']
-            + previous_post_processed_outputs.P_external_injected
-        )
-        / 2.0
-    )
-    E_external_total = (
-        previous_post_processed_outputs.E_external_total
-        + sim_state.dt
-        * (
-            integrated_sources['P_external_total']
-            + previous_post_processed_outputs.P_external_total
-        )
-        / 2.0
-    )
+  def _trapezoid_step(
+      prev_total: array_typing.FloatScalar,
+      rate: array_typing.FloatScalar,
+      prev_rate: array_typing.FloatScalar,
+  ) -> array_typing.FloatScalar:
+    return prev_total + sim_state.dt * (rate + prev_rate) / 2.0
+
+  def cumulative_values():
+    prev = previous_post_processed_outputs
     return (
-        E_fusion,
-        E_aux_total,
-        E_ohmic_e,
-        E_external_injected,
-        E_external_total,
+        _trapezoid_step(
+            prev.E_fusion, integrated_sources['P_fusion'], prev.P_fusion
+        ),
+        _trapezoid_step(
+            prev.E_aux_total,
+            integrated_sources['P_aux_total'],
+            prev.P_aux_total,
+        ),
+        _trapezoid_step(
+            prev.E_ohmic_e, integrated_sources['P_ohmic_e'], prev.P_ohmic_e
+        ),
+        _trapezoid_step(
+            prev.E_external_injected,
+            integrated_sources['P_external_injected'],
+            prev.P_external_injected,
+        ),
+        _trapezoid_step(
+            prev.E_external_total,
+            integrated_sources['P_external_total'],
+            prev.P_external_total,
+        ),
+        _trapezoid_step(
+            prev.N_neutron_DT_thermal,
+            S_neutron_DT_thermal,
+            prev.S_neutron_DT_thermal,
+        ),
+        _trapezoid_step(
+            prev.N_neutron_DD_thermal,
+            S_neutron_DD_thermal,
+            prev.S_neutron_DD_thermal,
+        ),
     )
 
   (
@@ -1121,9 +1156,11 @@ def make_post_processed_outputs(
       E_ohmic_e,
       E_external_injected,
       E_external_total,
+      N_neutron_DT_thermal,
+      N_neutron_DD_thermal,
   ) = jax.lax.cond(
       previous_post_processed_outputs.first_step,
-      lambda: (0.0,) * 5,
+      lambda: (0.0,) * 7,
       cumulative_values,
   )
 
@@ -1321,6 +1358,12 @@ def make_post_processed_outputs(
       E_ohmic_e=E_ohmic_e,
       E_external_injected=E_external_injected,
       E_external_total=E_external_total,
+      s_neutron_DT_thermal=s_neutron_DT_thermal,
+      s_neutron_DD_thermal=s_neutron_DD_thermal,
+      S_neutron_DT_thermal=S_neutron_DT_thermal,
+      S_neutron_DD_thermal=S_neutron_DD_thermal,
+      N_neutron_DT_thermal=N_neutron_DT_thermal,
+      N_neutron_DD_thermal=N_neutron_DD_thermal,
       T_e_volume_avg=te_volume_avg,
       T_i_volume_avg=ti_volume_avg,
       n_e_volume_avg=n_e_volume_avg,
