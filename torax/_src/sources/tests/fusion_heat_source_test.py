@@ -17,7 +17,7 @@ from absl.testing import absltest
 from absl.testing import parameterized
 import numpy as np
 from torax._src import constants
-from torax._src import math_utils
+from torax._src.physics import fusion
 from torax._src.sources import fusion_heat_source
 from torax._src.sources.tests import test_lib
 from torax._src.test_utils import core_profile_helpers
@@ -34,14 +34,11 @@ class FusionHeatSourceTest(test_lib.MultipleProfileSourceTestCase):
   source_config_class = fusion_heat_source.FusionHeatSourceConfig
   needs_source_models = True
 
-  def _calculate_torax_fusion_power(
-      self,
-      source_models,
-      runtime_params,
-      geo,
-      core_profiles,
-  ):
-    """Calculates total DT fusion power [MW] from the fusion source profiles."""
+  def _evaluate_fusion_source(self, torax_config):
+    core_profiles, runtime_params, geo = (
+        core_profile_helpers.make_initial_inputs(torax_config)
+    )
+    source_models = torax_config.sources.build_models()
     source = source_models.standard_sources[self.source_name]
     assert isinstance(source, fusion_heat_source.FusionHeatSource)
     output, _ = source.get_value(
@@ -50,17 +47,9 @@ class FusionHeatSourceTest(test_lib.MultipleProfileSourceTestCase):
         solver_profiles=core_profiles,
         source_state=source.initial_state(runtime_params),
     )
-    Pfus_i = output.power_density_i
-    Pfus_e = output.power_density_e
-    assert Pfus_i is not None
-    assert Pfus_e is not None
-    # Total fusion power to charged particles (alphas) is Pfus_i + Pfus_e.
-    # Total DT fusion power includes neutrons:
-    # P_total = P_alpha * Q_DT / E_alpha (independent literals in keV).
-    torax_alpha_power = (
-        math_utils.volume_integration(Pfus_i + Pfus_e, geo) / 1e6
-    )
-    return torax_alpha_power * (17589.3 / 3560.9)
+    assert output.power_density_i is not None
+    assert output.power_density_e is not None
+    return output.power_density_i, output.power_density_e, core_profiles
 
   @parameterized.parameters([
       dict(references_getter=torax_refs.circular_references),
@@ -72,95 +61,48 @@ class FusionHeatSourceTest(test_lib.MultipleProfileSourceTestCase):
   def test_calc_fusion(
       self, references_getter: Callable[[], torax_refs.References]
   ):
-    """Compare `calc_fusion` function to a reference implementation."""
     references = references_getter()
     references.torax_config.update_fields({'sources.fusion': {}})
-    core_profiles, runtime_params, geo = (
-        core_profile_helpers.make_initial_inputs(references.torax_config)
+    Pfus_i, Pfus_e, core_profiles = self._evaluate_fusion_source(
+        references.torax_config
     )
-    source_models = references.torax_config.sources.build_models()
-
-    torax_fusion_power = self._calculate_torax_fusion_power(
-        source_models, runtime_params, geo, core_profiles
+    DT_rate = fusion.calculate_DT_fusion_rate_density(
+        T_i=core_profiles.kinetic.T_i,
+        n_i=core_profiles.kinetic.n_i,
+        main_ion_fractions=core_profiles.ions.main_ion_fractions,
     )
-
-    reference_fusion_power = reference_calc_fusion(geo, core_profiles)
-
-    np.testing.assert_allclose(torax_fusion_power, reference_fusion_power)
+    expected_alpha_power = 3560.9 * constants.CONSTANTS.keV_to_J * DT_rate
+    np.testing.assert_allclose(Pfus_i + Pfus_e, expected_alpha_power)
+    self.assertTrue(bool(np.all(Pfus_i > 0.0)))
+    self.assertTrue(bool(np.all(Pfus_e > 0.0)))
 
   @parameterized.named_parameters(
       ('no_fusion_D', {'D': 1.0}, 0.0),
       ('no_fusion_T', {'T': 1.0}, 0.0),
       ('no_fusion_HT', {'H': 0.5, 'T': 0.5}, 0.0),
-      ('50-50-DT', {'D': 0.5, 'T': 0.5}, 1.0),
       ('25-75-DT', {'D': 0.25, 'T': 0.75}, 0.75),
   )
-  def test_calc_fusion_different_ion_mixtures(
+  def test_calc_fusion_scaling_relative_to_50_50_DT(
       self,
-      main_ion_input: str | Mapping[str, float],
+      main_ion_input: Mapping[str, float],
       expected_fusion_factor: float,
   ):
-    """Compare `calc_fusion` function to a reference implementation for various ion mixtures."""
+    base_refs = torax_refs.chease_references_I_p_from_chease()
+    base_refs.torax_config.update_fields({
+        'plasma_composition.main_ion': {'D': 0.5, 'T': 0.5},
+        'sources.fusion': {},
+    })
+    base_i, base_e, _ = self._evaluate_fusion_source(base_refs.torax_config)
+
     references = torax_refs.chease_references_I_p_from_chease()
     references.torax_config.update_fields({
         'plasma_composition.main_ion': main_ion_input,
         'sources.fusion': {},
     })
+    Pfus_i, Pfus_e, _ = self._evaluate_fusion_source(references.torax_config)
 
-    core_profiles, runtime_params_t, geo = (
-        core_profile_helpers.make_initial_inputs(references.torax_config)
-    )
-    source_models = references.torax_config.sources.build_models()
-
-    torax_fusion_power = self._calculate_torax_fusion_power(
-        source_models, runtime_params_t, geo, core_profiles
-    )
-
-    reference_fusion_power = reference_calc_fusion(geo, core_profiles)
-
-    np.testing.assert_allclose(
-        torax_fusion_power, expected_fusion_factor * reference_fusion_power
-    )
-
-
-def reference_calc_fusion(geo, core_profiles):
-  """Reference implementation from PINT. We still use TORAX state here."""
-  # PINT doesn't follow Google style
-  # pylint:disable=invalid-name
-  T = core_profiles.kinetic.T_i.face_value()
-  consts = constants.CONSTANTS
-
-  # P [W/m^3] = Efus *1/4 * n^2 * <sigma*v>.
-  # <sigma*v> for DT calculated with the Bosch-Hale parameterization
-  # NF 1992.
-  # T is in keV for the formula
-
-  Efus = 17589.3 * consts.keV_to_J
-  mrc2 = 1124656
-  BG = 34.3827
-  C1 = 1.17302e-9
-  C2 = 1.51361e-2
-  C3 = 7.51886e-2
-  C4 = 4.60643e-3
-  C5 = 1.35e-2
-  C6 = -1.0675e-4
-  C7 = 1.366e-5
-
-  theta = T / (
-      1 - (T * (C2 + T * (C4 + T * C6))) / (1 + T * (C3 + T * (C5 + T * C7)))
-  )
-  xi = (BG**2 / (4 * theta)) ** (1 / 3)
-  sigmav = (
-      C1 * theta * np.sqrt(xi / (mrc2 * T**3)) * np.exp(-3 * xi) / 1e6
-  )  # units of m^3/s
-
-  Pfus = (
-      Efus * 0.25 * core_profiles.kinetic.n_i.face_value() ** 2 * sigmav
-  )  # [W/m^3]
-  Pfus_cell = 0.5 * (Pfus[:-1] + Pfus[1:])
-  P_total = math_utils.volume_integration(Pfus_cell, geo) / 1e6  # [MW]
-
-  return P_total
+    np.testing.assert_allclose(Pfus_i, expected_fusion_factor * base_i)
+    np.testing.assert_allclose(Pfus_e, expected_fusion_factor * base_e)
 
 
 if __name__ == '__main__':

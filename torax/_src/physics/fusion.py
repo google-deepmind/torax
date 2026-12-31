@@ -22,7 +22,6 @@ import jax
 from jax import numpy as jnp
 from torax._src import array_typing
 from torax._src.fvm import cell_variable
-from torax._src.geometry import geometry
 
 # pylint: disable=invalid-name
 
@@ -125,10 +124,10 @@ def calculate_DT_fusion_rate_density(
 ) -> array_typing.FloatVectorCell:
   """Computes the thermal DT fusion reaction rate density on the cell grid.
 
-  Evaluates f_D * f_T * n_i^2 * <sigma*v>_DT for T(d,n)4He on face nodes using
-  the Bosch-Hale (1992) parameterization and averages to cell centers. Computes
-  in log space to avoid float32 overflow of n_i^2 and underflow of <sigma*v> at
-  low ion temperatures. Each reaction yields one neutron and one alpha particle.
+  Evaluates f_D * f_T * n_i^2 * <sigma*v>_DT for T(d,n)4He on cell centers
+  using the Bosch-Hale (1992) parameterization. Computes in log space to avoid
+  float32 overflow of n_i^2 and underflow of <sigma*v> at low ion
+  temperatures. Each reaction yields one neutron and one alpha particle.
 
   Args:
     T_i: Thermal ion temperature profile [keV].
@@ -144,7 +143,6 @@ def calculate_DT_fusion_rate_density(
   species_factor = main_ion_fractions['D'] * main_ion_fractions['T']
   # Keep species_factor outside log so zero fractions retain finite gradients.
   log_rate_unit_fraction = 2.0 * jnp.log(
-      n_i.face_value()
-  ) + _bosch_hale_log_reactivity(T_i.face_value(), BOSCH_HALE_DT)
-  rate_face = species_factor * jnp.exp(log_rate_unit_fraction)
-  return geometry.face_to_cell(rate_face)
+      n_i.value
+  ) + _bosch_hale_log_reactivity(T_i.value, BOSCH_HALE_DT)
+  return species_factor * jnp.exp(log_rate_unit_fraction)

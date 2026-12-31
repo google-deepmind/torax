@@ -42,11 +42,22 @@ def _make_uniform_profile(
 
 class FusionTest(parameterized.TestCase):
 
-  def test_bosch_hale_DT_reactivity_matches_table_viii(self):
-    # Reference values from Bosch & Hale, Nuclear Fusion 32 (1992) 611,
-    # Table VIII (in cm^3/s, scaled to m^3/s).
-    T_i = jnp.asarray(
-        [0.2, 1.0, 5.0, 10.0, 20.0, 50.0], dtype=jax_utils.get_dtype()
+  def test_DT_rate_density_matches_table_viii_on_cell_centers(self):
+    # Non-uniform T_i with a distinct boundary verifies direct cell-center
+    # evaluation against Bosch & Hale, Nuclear Fusion 32 (1992) 611, Table VIII
+    # (in cm^3/s, scaled to m^3/s).
+    dtype = jax_utils.get_dtype()
+    T_i_values = [0.2, 1.0, 5.0, 10.0, 20.0, 50.0]
+    T_i = cell_variable.CellVariable(
+        value=jnp.asarray(T_i_values, dtype=dtype),
+        face_centers=jnp.linspace(0.0, 1.0, len(T_i_values) + 1, dtype=dtype),
+        left_face_grad_constraint=jnp.zeros((), dtype=dtype),
+        right_face_constraint=jnp.asarray(1.0, dtype=dtype),
+        right_face_grad_constraint=None,
+    )
+    n_i = _make_uniform_profile(1e20, n_cells=len(T_i_values))
+    rate = fusion.calculate_DT_fusion_rate_density(
+        T_i=T_i, n_i=n_i, main_ion_fractions={'D': 0.4, 'T': 0.6}
     )
     expected_m3_per_s = (
         np.array(
@@ -54,10 +65,8 @@ class FusionTest(parameterized.TestCase):
         )
         * 1e-6
     )
-    actual = jnp.exp(
-        fusion._bosch_hale_log_reactivity(T_i, fusion.BOSCH_HALE_DT)
-    )
-    np.testing.assert_allclose(actual, expected_m3_per_s, rtol=5e-4)
+    expected = 0.4 * 0.6 * (1e20**2) * expected_m3_per_s
+    np.testing.assert_allclose(rate, expected, rtol=5e-4)
 
   def test_DT_rate_density_positive_and_finite_in_float32_at_low_temperature(
       self,
