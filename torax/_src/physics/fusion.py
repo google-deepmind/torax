@@ -82,6 +82,21 @@ BOSCH_HALE_DT: Final[BoschHaleParams] = BoschHaleParams(
     C7=1.36600e-5,
 )
 
+# Bosch & Hale (1992), Table VII: D(d,n)3He, valid for 0.2 <= T_i <= 100 keV.
+# Because C5 < 0, theta has a pole at T_i ~= 965.1 keV and is negative for
+# 965.1 < T_i < 2716.1 keV, where the reactivity fit returns NaN.
+BOSCH_HALE_DD_N: Final[BoschHaleParams] = BoschHaleParams(
+    B_G=31.3970,
+    mrc2=937814.0,
+    C1=5.43360e-12,
+    C2=5.85778e-3,
+    C3=7.68222e-3,
+    C4=0.0,
+    C5=-2.96400e-6,
+    C6=0.0,
+    C7=0.0,
+)
+
 
 def _bosch_hale_log_reactivity(
     T_i: array_typing.Array,
@@ -146,3 +161,37 @@ def calculate_DT_fusion_rate_density(
       n_i.value
   ) + _bosch_hale_log_reactivity(T_i.value, BOSCH_HALE_DT)
   return species_factor * jnp.exp(log_rate_unit_fraction)
+
+
+def calculate_DD_neutron_rate_density(
+    *,
+    T_i: cell_variable.CellVariable,
+    n_i: cell_variable.CellVariable,
+    main_ion_fractions: Mapping[str, array_typing.FloatScalar],
+) -> array_typing.FloatVectorCell:
+  """Computes the thermal DD(n) neutron rate density on the cell grid.
+
+  Evaluates 0.5 * f_D^2 * n_i^2 * <sigma*v>_DD,n for the D(d,n)3He branch on
+  cell centers using the Bosch-Hale (1992) parameterization, including the 1/2
+  symmetry factor for identical deuterons. Computes in log space to avoid
+  float32 overflow of n_i^2 and underflow of <sigma*v> at low ion
+  temperatures. The fit is valid for 0.2 to 100 keV and is not clamped. Above
+  the ~965.1 keV pole (up to ~2716.1 keV), it returns NaN.
+
+  Args:
+    T_i: Thermal ion temperature profile [keV].
+    n_i: Main-ion density profile [m^-3].
+    main_ion_fractions: Mapping from main-ion species symbol to number fraction
+      of n_i.
+
+  Returns:
+    Thermal DD(n) neutron rate density on the cell grid [m^-3 s^-1].
+  """
+  if 'D' not in main_ion_fractions:
+    return jnp.zeros_like(T_i.value)
+  fraction_D = main_ion_fractions['D']
+  # Keep fraction_D outside log so zero fractions retain finite gradients.
+  log_rate_unit_fraction = 2.0 * jnp.log(
+      n_i.value
+  ) + _bosch_hale_log_reactivity(T_i.value, BOSCH_HALE_DD_N)
+  return 0.5 * fraction_D * fraction_D * jnp.exp(log_rate_unit_fraction)
