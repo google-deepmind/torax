@@ -14,6 +14,7 @@
 from absl.testing import absltest
 from absl.testing import parameterized
 import jax
+from jax import numpy as jnp
 import jax.test_util as jtu
 from torax._src.config import config_loader
 from torax._src.orchestration import run_simulation
@@ -23,13 +24,20 @@ from torax._src.torax_pydantic import interpolated_param_1d
 class StepFunctionTest(parameterized.TestCase):
 
   @parameterized.parameters([
-      ('basic_config', 'rev'),
-      ('basic_config', 'fwd'),
-      ('iterhybrid_extended_physics', 'rev'),
-      ('iterhybrid_extended_physics', 'fwd'),
+      ('basic_config', 'rev', 1e-4, 1e-5),
+      ('basic_config', 'fwd', 1e-4, 1e-5),
+      # iterhybrid_extended_physics uses Newton-Raphson (residual_tol=1e-5) with
+      # float32 QLKNN (~1e-7 rounding), so finite differences need a larger
+      # relative step and looser rtol to stay above solver noise.
+      ('iterhybrid_extended_physics', 'rev', 1e-3, 1e-2),
+      ('iterhybrid_extended_physics', 'fwd', 1e-3, 1e-2),
   ])
   def test_step_function_grad(
-      self, config_name_no_py: config_loader.ExampleConfig, mode: str
+      self,
+      config_name_no_py: config_loader.ExampleConfig,
+      mode: str,
+      rel_eps: float,
+      rtol: float,
   ):
     example_config_paths = config_loader.example_config_paths()
     example_config_path = example_config_paths[config_name_no_py]
@@ -55,9 +63,8 @@ class StepFunctionTest(parameterized.TestCase):
       ip_update = interpolated_param_1d.TimeVaryingScalarUpdate(
           value=override_value
       )
-      runtime_params_overrides = params_provider.update_provider(
-          lambda x: (x.profile_conditions.I_p,),  # pyrefly: ignore[bad-argument-type]
-          (ip_update,),
+      runtime_params_overrides = params_provider.update_provider_from_mapping(
+          {'profile_conditions.I_p': ip_update}
       )
       _, new_post_processed_outputs = step_fn(
           sim_state,
@@ -66,7 +73,17 @@ class StepFunctionTest(parameterized.TestCase):
       )
       return new_post_processed_outputs.Q_fusion
 
-    jtu.check_grads(f, (input_value,), order=1, modes=(mode,))
+    # Scale eps to I_p (~1e7 A) and set atol=0.0 to check relative accuracy on
+    # the O(1e-8) A^-1 derivative.
+    jtu.check_grads(
+        f,
+        (input_value,),
+        order=1,
+        modes=(mode,),
+        eps=rel_eps * float(jnp.max(jnp.abs(input_value))),
+        rtol=rtol,
+        atol=0.0,
+    )
 
 
 if __name__ == '__main__':
