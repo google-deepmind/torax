@@ -60,9 +60,9 @@ is the Coulomb logarithm for electron-ion collisions given by:
 
 Fusion power
 ============
-TORAX optionally calculates thermal D-T fusion heating using the |bosch-hale|
-reactivity parameterization (Table VII, valid for
-:math:`0.2 \le T_i \le 100` keV).
+TORAX optionally calculates thermal D-T fusion heating and always calculates
+thermal D-T and D-D neutron rates using the |bosch-hale| reactivity
+parameterizations (Table VII, valid for :math:`0.2 \le T_i \le 100` keV).
 
 For a main-ion mixture with density :math:`n_i` and deuterium and tritium
 number fractions :math:`f_D` and :math:`f_T`, the thermal D-T
@@ -85,7 +85,21 @@ zero center-of-mass kinetic energy, rounded to 0.1 keV (|ballabio1998|,
 the AME2020 atomic-mass value (17.58930 MeV) and the sum of the rounded product
 energies. It differs from the bare-nuclear value (17.58925 MeV) by about 3 ppm.
 
-The thermal reactivity :math:`\langle \sigma v \rangle` is given by:
+For the neutron-producing D-D branch (:math:`\mathrm{D(d,n)^3He}`), the thermal
+neutron rate density includes the :math:`1/2` symmetry factor for identical
+deuterons:
+
+.. math::
+
+  s_{n,\mathrm{DD}} = \frac{1}{2} f_D^2 n_i^2
+  \langle \sigma v \rangle_{\mathrm{DD,n}}
+
+D-D fusion heating is excluded from the fusion heat source and from
+:math:`P_{\mathrm{fusion}}`. Non-thermal neutrons from beam-target and
+beam-beam reactions are also excluded.
+
+For both reactions, the thermal reactivity :math:`\langle \sigma v \rangle` is
+given by:
 
 .. math::
 
@@ -116,6 +130,15 @@ VII fit coefficients from |bosch-hale|. Because :math:`C_1` is tabulated in
 TORAX partitions alpha heating power between thermal ions and electrons using
 the parameterized fast-ion slowing-down model of Mikkelsen at birth energy
 :math:`E_{\alpha,\mathrm{DT}}`, neglecting the finite slowing-down time.
+
+Post-processing always outputs the thermal neutron rate density profiles
+(``s_neutron_DT_thermal``, ``s_neutron_DD_thermal``), volume-integrated rates
+(``S_neutron_DT_thermal``, ``S_neutron_DD_thermal``), and cumulative yields
+(``N_neutron_DT_thermal``, ``N_neutron_DD_thermal``) from the finalized ion
+profiles, even when the D-T fusion heat source is disabled. Note that
+``P_alpha_total`` and ``P_fusion`` only equal :math:`E_{\alpha,\mathrm{DT}}`
+and :math:`Q_{\mathrm{DT}}` times ``S_neutron_DT_thermal`` when using the
+implicit ``bosch_hale`` fusion heat source.
 
 Ohmic power
 ===========

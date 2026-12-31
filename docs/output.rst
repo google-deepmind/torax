@@ -482,6 +482,14 @@ toroidal (``j_toroidal_*``) current densities:
   Neutral beam injection particle source density [:math:`s^{-1} m^{-3}`]. Only
   output if ``nbi`` source is active.
 
+``s_neutron_DD_thermal`` (time, rho_cell_norm)
+  Thermal D-D neutron rate density from the :math:`\mathrm{D(d,n)^3He}` branch
+  [:math:`m^{-3} s^{-1}`]. Excludes non-thermal neutrons.
+
+``s_neutron_DT_thermal`` (time, rho_cell_norm)
+  Thermal D-T neutron rate density from the :math:`\mathrm{T(d,n)^4He}`
+  reaction [:math:`m^{-3} s^{-1}`]. Excludes non-thermal neutrons.
+
 ``s_pellet`` (time, rho_cell_norm)
   Pellet particle source density [:math:`s^{-1} m^{-3}`]. Only output if
   ``pellet`` source is active.
@@ -732,6 +740,14 @@ properties and characteristics, as well as scalar edge geometry quantities.
 ``n_i_volume_avg`` (time)
   Volume-averaged main ion density [:math:`m^{-3}`].
 
+``N_neutron_DD_thermal`` (time)
+  Cumulative thermal D-D neutron yield, integrated over time from
+  ``S_neutron_DD_thermal`` [dimensionless].
+
+``N_neutron_DT_thermal`` (time)
+  Cumulative thermal D-T neutron yield, integrated over time from
+  ``S_neutron_DT_thermal`` [dimensionless].
+
 ``P_alpha_e`` (time)
   Total fusion alpha heating power to electrons [:math:`W`].
 
@@ -926,6 +942,12 @@ properties and characteristics, as well as scalar edge geometry quantities.
 
 ``S_nbi`` (time)
   Integrated neutral beam injection particle source rate [:math:`s^{-1}`].
+
+``S_neutron_DD_thermal`` (time)
+  Volume-integrated thermal D-D neutron production rate [:math:`s^{-1}`].
+
+``S_neutron_DT_thermal`` (time)
+  Volume-integrated thermal D-T neutron production rate [:math:`s^{-1}`].
 
 ``S_pellet`` (time)
   Integrated pellet particle source rate [:math:`s^{-1}`].
