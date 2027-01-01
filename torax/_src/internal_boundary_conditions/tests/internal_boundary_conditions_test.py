@@ -230,6 +230,36 @@ class PrescribedIBCTest(parameterized.TestCase):
     state_history = run_simulation.run_simulation(torax_config)
     self.assertEqual(state_history.sim_error, sim_error.SimError.NO_ERROR)
 
+  @parameterized.named_parameters(
+      ('active', True, [False, True, False, True, False]),
+      ('inactive', False, [False] * 5),
+  )
+  def test_get_active_cell_mask(self, active, expected):
+    geo = (
+        circular_geometry.CircularConfig(n_rho=5)
+        .build_runtime_params(0.0)
+        .geometry
+    )
+    ibc_params = prescribed.RuntimeParams(
+        T_i=jnp.array([0.0, 2.0, 0.0, 0.0, 0.0]),
+        T_e=jnp.array([0.0, 0.0, 0.0, 3.0, 0.0]),
+        n_e=jnp.zeros(5),
+        active=active,
+    )
+    runtime_params = mock.create_autospec(
+        runtime_params_lib.RuntimeParams,
+        instance=True,
+        profile_conditions=mock.create_autospec(
+            core_profile_runtime_params.RuntimeParams,
+            instance=True,
+            internal_boundary_conditions=ibc_params,
+        ),
+    )
+    mask = prescribed.PrescribedIBCModel().get_active_cell_mask(
+        runtime_params, geo
+    )
+    np.testing.assert_array_equal(mask, expected)
+
 
 class NoIBCTest(absltest.TestCase):
 
@@ -283,17 +313,12 @@ class InternalBoundaryConditionsTest(parameterized.TestCase):
     np.testing.assert_allclose(updated_ibc.n_e, jnp.array([3.3, 0.0, 3.0]))
 
   def test_get_two_point_face_mask(self):
-    geo = (
-        circular_geometry.CircularConfig(n_rho=5)
-        .build_runtime_params(0.0)
-        .geometry
-    )
     ibc = internal_boundary_conditions.InternalBoundaryConditions(
         T_i=jnp.array([0.0, 5.0, 0.0, 0.0, 0.0]),
         T_e=jnp.array([0.0, 0.0, 0.0, 10.0, 0.0]),
         n_e=jnp.zeros(5),
     )
-    mask = ibc.get_two_point_face_mask(geo)
+    mask = ibc.get_two_point_face_mask()
     # Pinned cells are cell 1 (T_i=5) and cell 3 (T_e=10).
     expected = np.array([False, True, False, True, False, False])
     np.testing.assert_array_equal(mask, expected)

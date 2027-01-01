@@ -26,6 +26,13 @@ from torax._src.geometry import geometry
 # pylint: disable=invalid-name
 
 
+def two_point_face_mask_from_cell_mask(
+    active_cell_mask: array_typing.BoolVectorCell,
+) -> array_typing.BoolVectorFace:
+  """Returns face mask for 2-point gradient fallback left of active cells."""
+  return jnp.pad(active_cell_mask, (0, 1), constant_values=False)
+
+
 @jax.tree_util.register_dataclass
 @dataclasses.dataclass(frozen=True)
 class InternalBoundaryConditions:
@@ -85,13 +92,9 @@ class InternalBoundaryConditions:
     )
     return padded[:-1] & padded[1:]
 
-  def get_two_point_face_mask(
-      self,
-      geo: geometry.Geometry,
-  ) -> array_typing.BoolVectorFace:
+  def get_two_point_face_mask(self) -> array_typing.BoolVectorFace:
     """Returns face mask for 2-point gradient fallback left of IBC cells."""
-    mask = jnp.zeros_like(geo.rho_face_norm, dtype=bool)
-    return mask.at[:-1].set(self._active_cell_mask())
+    return two_point_face_mask_from_cell_mask(self._active_cell_mask())
 
   @classmethod
   def empty(cls, geo: geometry.Geometry) -> 'InternalBoundaryConditions':

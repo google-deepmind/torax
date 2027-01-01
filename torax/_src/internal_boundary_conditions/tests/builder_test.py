@@ -16,7 +16,9 @@
 
 from unittest import mock
 from absl.testing import absltest
+from absl.testing import parameterized
 import jax.numpy as jnp
+import numpy as np
 from torax._src.config import runtime_params as runtime_params_lib
 from torax._src.core_profiles import core_profiles as core_profiles_lib
 from torax._src.core_profiles import (
@@ -29,18 +31,20 @@ from torax._src.internal_boundary_conditions import (
     internal_boundary_conditions as ibc_lib,
 )
 from torax._src.pedestal_model import pedestal_model_output
+from torax._src.pedestal_model import pedestal_state as pedestal_state_lib
 from torax._src.pedestal_model import (
     runtime_params as pedestal_runtime_params_lib,
 )
 from torax._src.pedestal_model.structure import pedestal_structure
 from torax._src.sources import core_sources as core_sources_lib
 from torax._src.test_utils import core_profile_helpers
+from torax._src.test_utils import default_configs
 from torax._src.torax_pydantic import config
 
 # pylint: disable=invalid-name
 
 
-class BuilderTest(absltest.TestCase):
+class BuilderTest(parameterized.TestCase):
 
   def setUp(self):
     super().setUp()
@@ -66,17 +70,19 @@ class BuilderTest(absltest.TestCase):
         base_model.InternalBoundaryConditionModel, instance=True
     )
     self.ibc_model.side_effect = lambda **kwargs: self.profile_conditions_ibc
+    self.ibc_model.get_active_cell_mask.return_value = self.inboard_mask
 
   def _make_runtime_params(
       self,
       profile_conditions_ibc: ibc_lib.InternalBoundaryConditions | None = None,
+      pedestal_profile_form: pedestal_runtime_params_lib.PedestalProfileForm = (
+          pedestal_runtime_params_lib.PedestalProfileForm.SET_AT_TOP
+      ),
   ) -> runtime_params_lib.RuntimeParams:
     structure = mock.create_autospec(
         pedestal_runtime_params_lib.StructureRuntimeParams,
         instance=True,
-        pedestal_profile_form=(
-            pedestal_runtime_params_lib.PedestalProfileForm.SET_AT_TOP
-        ),
+        pedestal_profile_form=pedestal_profile_form,
     )
     pedestal = mock.create_autospec(
         pedestal_runtime_params_lib.RuntimeParams,
@@ -253,6 +259,200 @@ class BuilderTest(absltest.TestCase):
     )
     inboard_mask = geo.rho_norm <= 0.3
     self.assertTrue(jnp.any(built_ibc.T_e[inboard_mask] == 10.0))
+
+  @parameterized.named_parameters(
+      ('no_pedestal_state', None, None),
+      (
+          'ibc_l_mode',
+          pedestal_state_lib.IBCPedestalState,
+          {
+              'confinement_mode': (
+                  pedestal_runtime_params_lib.ConfinementMode.L_MODE
+              ),
+              'rho_norm_top': 0.9,
+          },
+      ),
+      (
+          'adaptive_h_mode',
+          pedestal_state_lib.AdaptiveTransportPedestalState,
+          {
+              'confinement_mode': (
+                  pedestal_runtime_params_lib.ConfinementMode.H_MODE
+              ),
+          },
+      ),
+  )
+  def test_build_two_point_face_mask_preserves_config_mask(
+      self, state_cls, state_kwargs
+  ):
+    state = state_cls(**state_kwargs) if state_cls is not None else None
+    mask = builder.build_two_point_face_mask(
+        runtime_params=self._make_runtime_params(),
+        geo=self.geo,
+        internal_boundary_condition_model=self.ibc_model,
+        pedestal_state=state,
+    )
+    expected = ibc_lib.two_point_face_mask_from_cell_mask(self.inboard_mask)
+    np.testing.assert_array_equal(mask, expected)
+
+  # self.geo has n_rho=20 (drho=0.05), so cell 17 spans [0.85, 0.90].
+  @parameterized.named_parameters(
+      (
+          'set_at_top_explicit_overrides_state',
+          pedestal_runtime_params_lib.PedestalProfileForm.SET_AT_TOP,
+          0.7,
+          pedestal_structure.PedestalStructure(
+              rho_norm_top=0.88,
+              T_i_top=2.0,
+              T_e_top=2.0,
+              n_e_top=1e19,
+          ),
+          (17,),
+      ),
+      (
+          'set_at_top_falls_back_to_state',
+          pedestal_runtime_params_lib.PedestalProfileForm.SET_AT_TOP,
+          0.88,
+          None,
+          (17,),
+      ),
+      (
+          'set_at_top_inf_inactive',
+          pedestal_runtime_params_lib.PedestalProfileForm.SET_AT_TOP,
+          np.inf,
+          None,
+          (),
+      ),
+      (
+          'mtanh_active',
+          pedestal_runtime_params_lib.PedestalProfileForm.MTANH,
+          0.88,
+          None,
+          (17, 18, 19),
+      ),
+  )
+  def test_build_two_point_face_mask_active_ibc_pedestal(
+      self, profile_form, state_rho_top, explicit_structure, expected_cells
+  ):
+    state = pedestal_state_lib.IBCPedestalState(
+        confinement_mode=pedestal_runtime_params_lib.ConfinementMode.H_MODE,
+        rho_norm_top=jnp.asarray(state_rho_top),
+    )
+    mask = builder.build_two_point_face_mask(
+        runtime_params=self._make_runtime_params(
+            pedestal_profile_form=profile_form
+        ),
+        geo=self.geo,
+        internal_boundary_condition_model=self.ibc_model,
+        pedestal_state=state,
+        explicit_pedestal_structure=explicit_structure,
+    )
+    expected = np.zeros(self.geo.n_rho + 1, dtype=bool)
+    expected[list(expected_cells)] = True
+    np.testing.assert_array_equal(mask, expected)
+
+  @parameterized.named_parameters(
+      (
+          'prescribed_l_mode',
+          {
+              'model_name': 'prescribed',
+              'T_i': {0.0: {(0.0, 0.3): 10.0}},
+              'T_e': {0.0: {(0.0, 0.3): 10.0}},
+          },
+          pedestal_runtime_params_lib.PedestalProfileForm.SET_AT_TOP,
+          pedestal_runtime_params_lib.ConfinementMode.L_MODE,
+          0.9,
+      ),
+      (
+          'beta_poloidal_prime_l_mode',
+          {
+              'model_name': 'beta_poloidal_prime',
+              'rho_norm_edge': 0.7,
+              'beta_poloidal_prime': 1.5,
+              'T_i_T_e_ratio': 1.0,
+              'n_e_edge': 2.0e19,
+          },
+          pedestal_runtime_params_lib.PedestalProfileForm.SET_AT_TOP,
+          pedestal_runtime_params_lib.ConfinementMode.L_MODE,
+          0.9,
+      ),
+      (
+          'set_at_top_h_mode_overrides_prescribed',
+          {
+              'model_name': 'prescribed',
+              'T_i': {0.0: {(0.0, 0.3): 10.0}},
+              'T_e': {0.0: {(0.0, 0.3): 10.0}},
+          },
+          pedestal_runtime_params_lib.PedestalProfileForm.SET_AT_TOP,
+          pedestal_runtime_params_lib.ConfinementMode.H_MODE,
+          0.88,
+      ),
+      (
+          'mtanh_h_mode',
+          {'model_name': 'no_ibc'},
+          pedestal_runtime_params_lib.PedestalProfileForm.MTANH,
+          pedestal_runtime_params_lib.ConfinementMode.H_MODE,
+          0.88,
+      ),
+  )
+  def test_build_two_point_face_mask_matches_build_internal_boundary_conditions(
+      self, ibc_config, profile_form, confinement_mode, rho_norm_top
+  ):
+    config_dict = default_configs.get_fast_sim_config_dict()
+    config_dict['geometry'] = {'model_name': 'circular', 'n_rho': 20}
+    config_dict['profile_conditions'][
+        'internal_boundary_conditions'
+    ] = ibc_config
+    config_dict['pedestal'] = {
+        'structure_model': {
+            'model_name': 'set_T_top_n_top',
+            'T_i_top': 2.0,
+            'T_e_top': 2.0,
+            'n_e_top': 1e19,
+            'rho_norm_top': rho_norm_top,
+            'pedestal_profile_form': profile_form.value,
+        },
+    }
+    torax_config = config.ToraxConfig.from_dict(config_dict)
+    core_profiles, runtime_params, geo = (
+        core_profile_helpers.make_initial_inputs(torax_config)
+    )
+    models = torax_config.build_models()
+    structure = pedestal_structure.PedestalStructure(
+        T_i_top=2.0,
+        T_e_top=2.0,
+        n_e_top=1e19,
+        rho_norm_top=rho_norm_top,
+    )
+    pedestal_output = pedestal_model_output.IBCPedestalModelOutput(
+        structure=structure,
+        confinement_mode=jnp.asarray(confinement_mode),
+    )
+    pedestal_state = pedestal_state_lib.IBCPedestalState(
+        confinement_mode=jnp.asarray(confinement_mode),
+        rho_norm_top=jnp.asarray(rho_norm_top),
+    )
+    built_ibc = builder.build_internal_boundary_conditions(
+        runtime_params=runtime_params,
+        geo=geo,
+        core_profiles=core_profiles,
+        pedestal_model_output=pedestal_output,
+        internal_boundary_condition_model=(
+            models.internal_boundary_condition_model
+        ),
+        source_profiles=self.source_profiles,
+    )
+    mask = builder.build_two_point_face_mask(
+        runtime_params=runtime_params,
+        geo=geo,
+        internal_boundary_condition_model=(
+            models.internal_boundary_condition_model
+        ),
+        pedestal_state=pedestal_state,
+        explicit_pedestal_structure=structure,
+    )
+    self.assertTrue(np.any(mask))
+    np.testing.assert_array_equal(mask, built_ibc.get_two_point_face_mask())
 
 
 if __name__ == '__main__':

@@ -115,7 +115,7 @@ class TGLFTransportModelTest(parameterized.TestCase):
         transport_model, tglf_based_transport_model.TGLFBasedTransportModel
     )
     runtime_params, geo, core_profiles, _, ibc, _ = model_inputs
-    two_point_mask = ibc.get_two_point_face_mask(geo)
+    two_point_mask = ibc.get_two_point_face_mask()
     tglf_params = runtime_params.transport.core_transport_model_params[
         "tglf_based"
     ]
@@ -159,7 +159,7 @@ class TGLFTransportModelTest(parameterized.TestCase):
         transport_model, tglf_based_transport_model.TGLFBasedTransportModel
     )
     runtime_uncapped, geo, core_profiles, _, ibc, _ = uncapped_inputs
-    two_point_mask = ibc.get_two_point_face_mask(geo)
+    two_point_mask = ibc.get_two_point_face_mask()
     runtime_capped = capped_inputs[0]
 
     tglf_params_uncapped = (
@@ -212,7 +212,7 @@ class TGLFTransportModelTest(parameterized.TestCase):
             },
         },
     })
-    two_point_mask = ibc.get_two_point_face_mask(geo)
+    two_point_mask = ibc.get_two_point_face_mask()
     tglf_config = TGLFBasedTransportModelConfig()
     transport_model = tglf_config.build_transport_model()
     tglf_params = tglf_config.build_runtime_params(t=0.0)

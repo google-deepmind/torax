@@ -15,6 +15,7 @@
 """Prescribed internal boundary conditions model."""
 
 import dataclasses
+from typing import override
 
 import jax
 import jax.numpy as jnp
@@ -44,6 +45,21 @@ class RuntimeParams(ibc_runtime_params.RuntimeParams):
 @dataclasses.dataclass(frozen=True, eq=False)
 class PrescribedIBCModel(base_model.InternalBoundaryConditionModel):
   """Prescribed internal boundary condition model."""
+
+  @override
+  def get_active_cell_mask(
+      self,
+      runtime_params: runtime_params_lib.RuntimeParams,
+      geo: geometry.Geometry,
+  ) -> array_typing.BoolVectorCell:
+    del geo
+    params = runtime_params.profile_conditions.internal_boundary_conditions
+    assert isinstance(
+        params, RuntimeParams
+    ), f'Expected params to be prescribed.RuntimeParams, got {type(params)}.'
+    active = jnp.asarray(params.active, dtype=bool)
+    has_target = (params.T_i != 0.0) | (params.T_e != 0.0) | (params.n_e != 0.0)
+    return active & has_target
 
   def __call__(
       self,
