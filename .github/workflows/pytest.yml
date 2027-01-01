@@ -92,3 +92,20 @@ jobs:
       if: matrix['shard-id'] == 2
       run: |
         JAX_DISABLE_JIT=True pytest -vv -n auto torax/tests/sim_no_compile_test.py
+
+  # Aggregates all test shards into a single status check.
+  all-tests:
+    name: TORAX Unittests
+    needs: pytest-job
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+    - name: Check test results
+      env:
+        PYTEST_RESULT: ${{ needs.pytest-job.result }}
+      run: |
+        if [ "$PYTEST_RESULT" != "success" ]; then
+          echo "Core tests failed (result=$PYTEST_RESULT)."
+          exit 1
+        fi
