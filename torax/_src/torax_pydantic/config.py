@@ -272,24 +272,6 @@ class ToraxConfig(torax_pydantic.ConfigBase):
     return self
 
   @pydantic.model_validator(mode='after')
-  def _check_pedestal_with_non_uniform_grid(self) -> Self:
-    """Warns if a pedestal and non-uniform grid are used."""
-    if self.pedestal.structure_model.model_name != 'no_pedestal':
-      face_centers = self.geometry.get_face_centers()
-      is_uniform = np.all(
-          np.isclose(np.diff(face_centers), np.diff(face_centers)[0])
-      )
-      if not is_uniform:
-        logging.warning("""
-            Config has both a pedestal model and a non-uniform grid. Currently,
-            the numerics of the non-uniform grid can cause pedestal gradients to
-            leak into the core, leading to incorrect transport near the pedestal
-            top. This can be mitigated by using a uniform grid around the
-            pedestal top.
-            """)
-    return self
-
-  @pydantic.model_validator(mode='after')
   def _validate_I_p_source(self) -> Self:
     """Validates `profile_conditions.I_p_source` compatibility."""
     i_p_source = self.profile_conditions.I_p_source
