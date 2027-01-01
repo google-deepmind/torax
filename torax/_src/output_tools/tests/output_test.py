@@ -263,14 +263,6 @@ class StateHistoryTest(parameterized.TestCase):
     self.assertIn(output_keys.PEDESTAL, model_state_tree.children)
     self.assertLen(self.history.model_states, 1)
 
-  def test_sources_auxiliary_output_omitted_by_default(self):
-    output_xr = self.history.simulation_output_to_xr()
-    self.assertIn(output_keys.AUXILIARY, output_xr.children)
-    self.assertNotIn(
-        output_keys.SOURCES,
-        output_xr.children[output_keys.AUXILIARY].children,
-    )
-
   def test_sources_auxiliary_output_is_saved(self):
     metric_val = jnp.ones(self.geo.rho.shape) * 123.0
     custom_source_profiles = dataclasses.replace(

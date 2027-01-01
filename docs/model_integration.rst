@@ -417,6 +417,47 @@ configured with ``is_explicit=True``.
         )
 
 
+Exporting auxiliary source outputs
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+To export extra diagnostic arrays alongside the standard ``/profiles`` channels,
+subclass ``sources.SourceOutput`` (registered with
+``@jax.tree_util.register_dataclass``) and override ``to_xr_datatree`` using
+``torax.output`` types. ``StateHistory.simulation_output_to_xr`` writes the
+returned ``xarray.DataTree`` under ``/auxiliary/sources/<source_name>``:
+
+.. code-block:: python
+
+    import dataclasses
+    import jax
+    from torax import output
+    from torax import sources
+    import xarray as xr
+
+    MY_DIAGNOSTIC = output.OutputKey(
+        'my_diagnostic',
+        units=output.Units.WATT_PER_CUBIC_METER,
+        grid_type=output.GridType.CELL,
+    )
+
+    @jax.tree_util.register_dataclass
+    @dataclasses.dataclass(frozen=True)
+    class MySourceOutput(sources.SourceOutput):
+      my_diagnostic: jax.Array | None = None
+
+      def to_xr_datatree(
+          self,
+          context: output.OutputGridContext,
+      ) -> xr.DataTree | None:
+        if self.my_diagnostic is None:
+          return None
+        return xr.DataTree(
+            dataset=context.build_dataset({
+                MY_DIAGNOSTIC: context.pack(MY_DIAGNOSTIC, self.my_diagnostic),
+            })
+        )
+
+
 Step 2: Define the pydantic config
 ------------------------------------
 
