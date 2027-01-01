@@ -77,10 +77,11 @@ Differentiating through a simulation
 When taking gradients through a simulation that uses the ``newton_raphson``
 solver, derivatives through the solver step are computed via implicit
 differentiation (``jax.lax.custom_root``), which requires each step to have
-converged to a root. If the solver exits at the coarser tolerance
-``residual_coarse_tol`` without converging to ``residual_tol``, the resulting
-gradients may be inaccurate. Consider setting ``solver.residual_coarse_tol``
-equal to ``solver.residual_tol`` to disable the coarse-tolerance fallback and
-force ``dt`` backtracking until full convergence.
+converged to a root. If the solver exits above ``residual_tol`` through either
+the ``residual_coarse_tol`` fallback or ``step_tol`` step-size stopping, the
+resulting gradients may be inaccurate. Consider setting
+``solver.residual_coarse_tol`` equal to ``solver.residual_tol`` to disable both
+exits above ``residual_tol`` and force ``dt`` backtracking until full
+convergence.
 
 

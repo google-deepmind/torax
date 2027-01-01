@@ -76,7 +76,8 @@ def newton_raphson_solve_block(
     maxiter: int,
     atol: float,
     coarse_atol: float,
-    coarse_rtol: float,
+    rtol: float,
+    step_tol: float,
     delta_reduction_factor: float,
     tau_min: float,
     model_state: model_state_lib.ModelState,
@@ -139,11 +140,15 @@ def newton_raphson_solve_block(
       are stiff, e.g. from QLKNN. This can be set by setting use_pereverzev =
       True in the solver config.
     maxiter: Quit iterating after this many iterations reached.
-    atol: Quit iterating after the convergence norm of the residual is <= atol.
+    atol: Quit iterating after the convergence norm of the residual is <= atol
+      and the relative reduction criterion is met.
     coarse_atol: Coarser allowed absolute tolerance for cases when solver
       develops small steps in the vicinity of the solution.
-    coarse_rtol: Maximum allowed ratio `norm / init_norm` for coarse-tolerance
-      acceptance.
+    rtol: Relative residual tolerance in `(0, 1]`, requiring
+      `norm <= rtol * init_norm` in addition to `atol` and `coarse_atol` (AND
+      logic).
+    step_tol: Maximum L-infinity norm of the undamped scaled Newton step for
+      step-size convergence (`0.0` disables).
     delta_reduction_factor: Multiply by delta_reduction_factor after each failed
       line search step.
     tau_min: Minimum delta/delta_original allowed before the newton raphson
@@ -159,8 +164,9 @@ def newton_raphson_solve_block(
   Returns:
     x_new: Tuple, with x_new[i] giving channel i of x at the next time step
     solver_numeric_outputs: Iteration and error info. For the error, 0
-      signifies residual < tol at exit, 1 signifies residual > tol, steps
-      became small.
+      signifies convergence within the fine residual tolerance or `step_tol`, 1
+      signifies non-convergence, and 2 signifies convergence within the coarse
+      tolerance with sufficient relative reduction.
   """
   # pyformat: enable
 
@@ -247,7 +253,8 @@ def newton_raphson_solve_block(
       maxiter=maxiter,
       atol=atol,
       coarse_atol=coarse_atol,
-      coarse_rtol=coarse_rtol,
+      rtol=rtol,
+      step_tol=step_tol,
       delta_reduction_factor=delta_reduction_factor,
       tau_min=tau_min,
       vmap_linesearch=vmap_linesearch,
