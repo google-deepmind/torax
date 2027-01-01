@@ -117,6 +117,41 @@ class ConfigTest(parameterized.TestCase):
       grad_val = jax.grad(extract_d_pereverzev)(0.5)
       self.assertAlmostEqual(float(grad_val), 1.0)
 
+  @parameterized.named_parameters(
+      dict(
+          testcase_name='negative_residual_rtol',
+          field='residual_rtol',
+          value=-0.1,
+      ),
+      dict(
+          testcase_name='zero_residual_rtol',
+          field='residual_rtol',
+          value=0.0,
+      ),
+      dict(
+          testcase_name='residual_rtol_above_one',
+          field='residual_rtol',
+          value=1.1,
+      ),
+      dict(
+          testcase_name='infinite_residual_rtol',
+          field='residual_rtol',
+          value=float('inf'),
+      ),
+      dict(
+          testcase_name='nan_residual_rtol',
+          field='residual_rtol',
+          value=float('nan'),
+      ),
+  )
+  def test_newton_raphson_rejects_invalid_tolerances(
+      self, field: str, value: float
+  ):
+    with self.assertRaisesRegex(pydantic.ValidationError, field):
+      solver_config.NewtonRaphsonThetaMethodConfig.model_validate(
+          {field: value}
+      )
+
 
 if __name__ == '__main__':
   absltest.main()

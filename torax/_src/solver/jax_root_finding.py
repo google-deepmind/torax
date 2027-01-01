@@ -64,7 +64,7 @@ def root_newton_raphson(
     maxiter: int = 30,
     atol: float = 1e-5,
     coarse_atol: float = 1e-3,
-    coarse_rtol: float = 0.1,
+    rtol: float = 1.0,
     delta_reduction_factor: float = 0.5,
     tau_min: float = 0.01,
     sufficient_decrease: float = 1e-4,
@@ -84,11 +84,16 @@ def root_newton_raphson(
     fun: The function to find the root of.
     x0: The initial guess of the location of the root.
     maxiter: Quit iterating after this many iterations reached.
-    atol: Quit iterating after convergence_norm(residual) <= atol.
+    atol: Quit iterating after convergence_norm(residual) <= atol and the
+      relative reduction criterion is met.
     coarse_atol: Coarser allowed absolute tolerance for cases when solver
       develops small steps in the vicinity of the solution.
-    coarse_rtol: Maximum allowed ratio `norm / init_norm` for coarse-tolerance
-      acceptance (`error = 2`).
+    rtol: Relative residual tolerance in `(0, 1]`, requiring
+      `norm <= rtol * init_norm` in addition to `atol` (AND logic, above the
+      dtype-aware steady-state floor) and `norm < rtol * init_norm` in addition
+      to `coarse_atol` (`error = 2`). Defaults to `1.0`, which disables extra
+      fine-tolerance tightening and requires strict residual decrease for coarse
+      acceptance.
     delta_reduction_factor: Multiply by delta_reduction_factor after each failed
       line search step.
     tau_min: Minimum delta/delta_original allowed before the newton raphson
@@ -129,6 +134,9 @@ def root_newton_raphson(
     # initialize state dict being passed around Newton-Raphson iterations
     residual_vec_init_x_new = residual_fun(init_x_new_vec)
     init_residual_norm = convergence_norm(residual_vec_init_x_new)
+    # Match linesearch step_size dtype so the while_loop carry stays consistent
+    # when x0 differs from JAX_PRECISION.
+    tau_dtype = jnp.result_type(init_x_new_vec, 0.0)
     initial_state = {
         'x': init_x_new_vec,
         # jax.lax.custom_root is broken with aux outputs of integer type. Use
@@ -136,13 +144,19 @@ def root_newton_raphson(
         # TODO(b/558163533): Fixed in JAX > 0.11.1.
         'iterations': jnp.array(0, dtype=jax_utils.get_dtype()),
         'residual': residual_vec_init_x_new,
-        'last_tau': jnp.array(1.0, dtype=jax_utils.get_dtype()),
+        'last_tau': jnp.array(1.0, dtype=tau_dtype),
         'residual_norm': init_residual_norm,
     }
 
     # carry out iterations.
     cond_fun = functools.partial(
-        _cond, atol=atol, tau_min=tau_min, maxiter=maxiter
+        _cond,
+        init_norm=init_residual_norm,
+        atol=atol,
+        coarse_atol=coarse_atol,
+        rtol=rtol,
+        tau_min=tau_min,
+        maxiter=maxiter,
     )
     body_fun = functools.partial(
         _body,
@@ -196,7 +210,7 @@ def root_newton_raphson(
       init_norm=metadata.pop('init_residual_norm'),
       coarse_atol=coarse_atol,
       atol=atol,
-      coarse_rtol=coarse_rtol,
+      rtol=rtol,
   )
   # Workaround for https://github.com/google/jax/issues/24295: cast iterations
   # to the correct int dtype.
@@ -207,36 +221,60 @@ def root_newton_raphson(
   return x_out, RootMetadata(**metadata, error=error)
 
 
+def _check_convergence(
+    norm: jax.Array,
+    init_norm: jax.Array,
+    *,
+    atol: float,
+    coarse_atol: float,
+    rtol: float,
+) -> tuple[jax.Array, jax.Array]:
+  """Returns `(fine_converged, coarse_converged)` boolean flags."""
+  # Steady-state floor scaled to machine epsilon. Float64 uses 1e3 * eps
+  # (~2.2e-13) to absorb residual cancellation noise, whereas float32 uses
+  # 10 * eps (~1.2e-6) so the floor stays well below typical atol (1e-5).
+  eps_factor = 1e3 if norm.dtype == jnp.float64 else 10.0
+  min_fine_atol = eps_factor * float(jnp.finfo(norm.dtype).eps)
+  rel_atol = rtol * init_norm
+  fine_converged = (norm <= atol) & (
+      (norm <= rel_atol) | (norm <= min_fine_atol)
+  )
+  coarse_converged = (norm < coarse_atol) & (norm < rel_atol)
+  return fine_converged, coarse_converged
+
+
 def _get_error_flag(
     norm: jax.Array,
     init_norm: jax.Array,
     coarse_atol: float,
     atol: float,
-    coarse_rtol: float,
+    rtol: float,
 ) -> jax.Array:
   """Computes the flag indicating whether a solve step converged.
-
-  Coarse-tolerance acceptance (`error = 2`) requires both `norm < coarse_atol`
-  and `norm < coarse_rtol * init_norm`.
 
   Args:
     norm: Scalar norm of the final residual vector.
     init_norm: Scalar norm of the initial residual vector at `x0`.
-    coarse_atol: Coarser allowed absolute tolerance for cases when solver exits
-      early due to small steps in the solution vicinity.
+    coarse_atol: Coarser allowed absolute tolerance for early exits near a root.
     atol: Fine absolute convergence tolerance.
-    coarse_rtol: Maximum allowed ratio `norm / init_norm` for coarse-tolerance
-      acceptance.
+    rtol: Relative residual tolerance requiring `norm <= rtol * init_norm`
+      in addition to `atol` and `coarse_atol` (AND logic).
 
   Returns:
     An integer scalar flag indicating the convergence status:
-      - 0: Residual converged within fine tolerance (`norm < atol`).
+      - 0: Converged within fine residual tolerance.
       - 1: Not converged (`norm >= coarse_atol` or insufficient reduction).
-      - 2: Residual within coarse tolerance with sufficient reduction.
+      - 2: Residual within coarse tolerance with sufficient relative reduction.
   """
-  coarse_converged = (norm < coarse_atol) & (norm < coarse_rtol * init_norm)
+  fine_converged, coarse_converged = _check_convergence(
+      norm=norm,
+      init_norm=init_norm,
+      atol=atol,
+      coarse_atol=coarse_atol,
+      rtol=rtol,
+  )
   return jnp.where(
-      norm < atol,
+      fine_converged,
       0,
       jnp.where(coarse_converged, 2, 1),
   )
@@ -244,15 +282,28 @@ def _get_error_flag(
 
 def _cond(
     state: dict[str, jax.Array],
+    init_norm: jax.Array,
     tau_min: float,
     maxiter: int,
     atol: float,
+    coarse_atol: float,
+    rtol: float,
 ) -> jax.Array:
   """Check if exit condition reached for Newton-Raphson iterations."""
   iteration = state['iterations'][...]
-  return jnp.logical_and(
-      jnp.logical_and(state['residual_norm'] > atol, iteration < maxiter),
-      state['last_tau'] > tau_min,
+  fine_converged, _ = _check_convergence(
+      norm=state['residual_norm'],
+      init_norm=init_norm,
+      atol=atol,
+      coarse_atol=coarse_atol,
+      rtol=rtol,
+  )
+  # Stop on NaN because ~(NaN <= atol) is True.
+  return (
+      ~fine_converged
+      & ~jnp.isnan(state['residual_norm'])
+      & (iteration < maxiter)
+      & (state['last_tau'] > tau_min)
   )
 
 

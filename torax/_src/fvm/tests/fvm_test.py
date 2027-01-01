@@ -361,7 +361,7 @@ class FVMTest(parameterized.TestCase):
           maxiter=20,
           atol=1e-9,
           coarse_atol=1e-2,
-          coarse_rtol=0.1,
+          rtol=0.1,
           delta_reduction_factor=0.5,
           tau_min=0.01,
           model_state=sim_state.model_state,
