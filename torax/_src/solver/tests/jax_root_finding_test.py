@@ -36,6 +36,14 @@ def function_to_find_root(x, a, b):
   )
 
 
+def _noisy_linear(x: jax.Array, *, scale: float, offset: float) -> jax.Array:
+  # Linear residual with a +/-offset jump at x = 0, so |r(x)| >= offset
+  # everywhere and J = scale is constant. The undamped Newton step
+  # delta_x = -r / scale overshoots zero to -/+offset / scale and flips the
+  # jump to |r| = 2 * offset.
+  return scale * x + jnp.where(x >= 0, offset, -offset)
+
+
 class NewtonRaphsonSolveBlockTest(parameterized.TestCase):
 
   def setUp(self):
@@ -181,9 +189,255 @@ class NewtonRaphsonSolveBlockTest(parameterized.TestCase):
         jnp.array([x0], dtype=jnp.float64),
         atol=1e-5,
         coarse_atol=1e-2,
-        coarse_rtol=0.1,
+        rtol=0.1,
     )
     self.assertEqual(int(metadata.error), expected_error)
+
+  def test_fine_reduction_requires_rtol(self):
+    # Each Newton step on x**2 quarters the residual (r_0 = 1e-6 <= atol,
+    # r_1 = 0.25 * r_0 > 0.1 * r_0, r_2 = 0.0625 * r_0 <= 0.1 * r_0).
+    x_root, metadata = jax_root_finding.root_newton_raphson(
+        lambda x: x**2,
+        jnp.array([1e-3], dtype=jnp.float64),
+        atol=1e-4,
+        rtol=0.1,
+    )
+    self.assertEqual(int(metadata.error), 0)
+    self.assertEqual(int(metadata.iterations), 2)
+    np.testing.assert_allclose(x_root, [2.5e-4], rtol=1e-12)
+
+  def test_steady_state_floor_does_not_override_tighter_atol(self):
+    # target = 1e-13 is below the float64 steady-state floor (~2.2e-13) but
+    # above atol = 1e-14, so the solver must still iterate to target.
+    x_root, metadata = jax_root_finding.root_newton_raphson(
+        lambda x: x - 1e-13,
+        jnp.array([0.0], dtype=jnp.float64),
+        atol=1e-14,
+        rtol=0.1,
+    )
+    self.assertEqual(int(metadata.error), 0)
+    self.assertGreaterEqual(int(metadata.iterations), 1)
+    np.testing.assert_allclose(x_root, [1e-13], atol=1e-15)
+
+  @parameterized.named_parameters(
+      dict(
+          testcase_name='float64_below_floor',
+          x0=1e-13,
+          dtype=jnp.float64,
+      ),
+      dict(
+          testcase_name='float32_below_eps_floor',
+          x0=5e-7,
+          dtype=jnp.float32,
+      ),
+  )
+  def test_steady_state_exits_in_zero_iterations(self, x0: float, dtype):
+    _, metadata = jax_root_finding.root_newton_raphson(
+        lambda x: x,
+        jnp.array([x0], dtype=dtype),
+        atol=1e-5,
+        rtol=0.1,
+    )
+    self.assertEqual(int(metadata.error), 0)
+    self.assertEqual(int(metadata.iterations), 0)
+
+  def test_default_rtol_allows_zero_iteration_exit(self):
+    # root_newton_raphson defaults to rtol=1.0, so an initial residual below
+    # atol exits without iterating.
+    _, metadata = jax_root_finding.root_newton_raphson(
+        lambda x: x,
+        jnp.array([1e-6], dtype=jnp.float64),
+        atol=1e-5,
+    )
+    self.assertEqual(int(metadata.error), 0)
+    self.assertEqual(int(metadata.iterations), 0)
+
+  def test_nan_initial_residual_exits_in_zero_iterations(self):
+    x_root, metadata = jax_root_finding.root_newton_raphson(
+        lambda x: jnp.full_like(x, jnp.nan),
+        jnp.array([1.0], dtype=jnp.float64),
+    )
+    self.assertEqual(int(metadata.error), 1)
+    self.assertEqual(int(metadata.iterations), 0)
+    np.testing.assert_array_equal(x_root, [1.0])
+
+  def test_mixed_float64_x0_and_float32_residual(self):
+    x_root, metadata = jax_root_finding.root_newton_raphson(
+        lambda x: (x - 1.0).astype(jnp.float32),
+        jnp.array([0.0], dtype=jnp.float64),
+    )
+    self.assertEqual(int(metadata.error), 0)
+    np.testing.assert_allclose(x_root, [1.0], atol=1e-6)
+
+  # On _noisy_linear, J = scale, so the undamped Newton step is
+  # delta_x = -r / scale.
+  @parameterized.named_parameters(
+      dict(
+          testcase_name='within_coarse_tol',
+          # Iter 0: r = 1.00005 (rel_atol = 0.1).
+          # Iter 1: delta_x = -1.00005e-3 (>= step_tol) lands at x = -5e-8 with
+          # r = -1e-4, so coarse_converged (< 1e-3 and < 0.1) holds.
+          # Iter 2: delta_x = +1e-7 (< step_tol) triggers step_tol exit with
+          # error = 0 instead of bouncing to maxiter (error = 2).
+          scale=1e3,
+          offset=5e-5,
+          x0=1e-3,
+          max_expected_iters=3,
+      ),
+      dict(
+          testcase_name='within_atol_without_relative_reduction',
+          # Iter 0: r = 3e-6 <= atol (1e-5), but rtol = 0.1 blocks iter-0 exit
+          # (needs <= 3e-7, above float64 steady-state floor ~2.2e-13).
+          # Iter 1: delta_x = -3e-9 (< step_tol) leaves |r| <= 6e-6 <= atol.
+          # No 10x drop occurs, but the (norm <= atol) gate lets step_tol exit
+          # in 1 iteration with error = 0.
+          scale=1e3,
+          offset=3e-6,
+          x0=0.0,
+          max_expected_iters=1,
+      ),
+  )
+  def test_step_tol_stops_early(
+      self,
+      scale: float,
+      offset: float,
+      x0: float,
+      max_expected_iters: int,
+  ):
+    _, metadata = jax_root_finding.root_newton_raphson(
+        functools.partial(_noisy_linear, scale=scale, offset=offset),
+        jnp.array([x0], dtype=jnp.float64),
+        maxiter=10,
+        atol=1e-5,
+        coarse_atol=1e-3,
+        rtol=0.1,
+        step_tol=1e-6,
+    )
+    self.assertEqual(int(metadata.error), 0)
+    self.assertBetween(int(metadata.iterations), 1, max_expected_iters)
+
+  @parameterized.named_parameters(
+      dict(
+          testcase_name='above_coarse_atol',
+          # Iter 0: r = 10.002 (rel_atol ~ 1.0).
+          # Iter 1: full step lands at x = -2e-7 with r = -4e-3 (> coarse_atol).
+          # Iter 2+: delta_x = +/-4e-7 (< step_tol) and norm < rel_atol, but
+          # |r| >= 2e-3 exceeds coarse_atol (1e-3), so step_tol stays blocked
+          # and Newton returns error = 1.
+          scale=1e4,
+          offset=2e-3,
+          x0=1e-3,
+          expected_error=1,
+      ),
+      dict(
+          testcase_name='insufficient_relative_reduction',
+          # Iter 0: r = 5e-5 sits in (atol, coarse_atol), so rel_atol = 5e-6.
+          # Iter 1+: delta_x = -5e-8 (< step_tol) and |r| < coarse_atol, but
+          # |r| >= 5e-5 never drops below rel_atol, so coarse_converged is false
+          # and step_tol stays blocked (error = 1).
+          scale=1e3,
+          offset=5e-5,
+          x0=0.0,
+          expected_error=1,
+      ),
+      dict(
+          testcase_name='damped_step_below_tol_but_undamped_above',
+          # Iter 0: r = 1.00005 (rel_atol ~ 0.1).
+          # Iter 1: full step lands at x = -5e-5, r = -1e-4 (coarse_converged).
+          # Iter 2: delta_x = +1e-4 backtracks to tau = 0.5, x = 0, r = +5e-5.
+          # Iter 3: undamped delta_x = -5e-5 (>= step_tol), while every tau > 0
+          # crosses to x < 0 with |r| > 5e-5. Backtracking shrinks tau to
+          # 1/512 < tau_min (damped step ~9.8e-8 < step_tol), so checking the
+          # undamped step prevents a false error = 0 and exits with error = 2.
+          scale=1.0,
+          offset=5e-5,
+          x0=1.0,
+          expected_error=2,
+      ),
+  )
+  def test_step_tol_respects_guards(
+      self,
+      scale: float,
+      offset: float,
+      x0: float,
+      expected_error: int,
+  ):
+    _, metadata = jax_root_finding.root_newton_raphson(
+        functools.partial(_noisy_linear, scale=scale, offset=offset),
+        jnp.array([x0], dtype=jnp.float64),
+        maxiter=10,
+        atol=1e-5,
+        coarse_atol=1e-3,
+        rtol=0.1,
+        step_tol=1e-6,
+    )
+    self.assertEqual(int(metadata.error), expected_error)
+
+  @parameterized.parameters(False, True)
+  def test_min_delta_rejects_non_decreasing_step(self, vmap_linesearch: bool):
+    # Iter 0: x = 0.0, r = +3e-3 (> coarse_atol).
+    # Iter 1: delta_x = -3e-7, and every tau > 0 crosses to x < 0 with an
+    # uphill residual (|r| = (1 + tau) * 3e-3 > 3e-3). With min_tau =
+    # MIN_DELTA / 3e-7 = 1/3, backtracking tries tau = 1.0 and 0.5, then stops
+    # before tau = 0.25 with accepted = False, keeping x = 0.0 (r = 3e-3),
+    # setting last_tau = 0.0, and exiting in 1 iteration with error = 1.
+    x_root, metadata = jax_root_finding.root_newton_raphson(
+        functools.partial(_noisy_linear, scale=1e4, offset=3e-3),
+        jnp.array([0.0], dtype=jnp.float64),
+        maxiter=10,
+        atol=1e-5,
+        coarse_atol=1e-3,
+        rtol=0.1,
+        vmap_linesearch=vmap_linesearch,
+        max_linesearch_steps=10,
+    )
+    self.assertEqual(int(metadata.error), 1)
+    self.assertEqual(int(metadata.iterations), 1)
+    self.assertEqual(float(metadata.last_tau), 0.0)
+    np.testing.assert_array_equal(x_root, [0.0])
+    np.testing.assert_allclose(metadata.residual, [3e-3])
+
+  def test_min_delta_exits_early_on_coarse_plateau(self):
+    # Iter 0: r = 1.00004 (rel_atol ~ 0.1).
+    # Iter 1: full step lands at x = -4e-8, r = -8e-5 (coarse_converged).
+    # Iter 2: delta_x = +8e-8 <= MIN_DELTA (1e-7), so min_tau = 1.0.
+    # Backtracking tries tau = 1.0 (flips to r = +8e-5, rejected) and stops
+    # with accepted = False, keeping r = -8e-5, setting last_tau = 0.0, and
+    # exiting at iter 2 with error = 2.
+    _, metadata = jax_root_finding.root_newton_raphson(
+        functools.partial(_noisy_linear, scale=1e3, offset=4e-5),
+        jnp.array([1e-3], dtype=jnp.float64),
+        maxiter=10,
+        atol=1e-5,
+        coarse_atol=1e-3,
+        rtol=0.1,
+        step_tol=0.0,
+    )
+    self.assertEqual(int(metadata.error), 2)
+    self.assertEqual(int(metadata.iterations), 2)
+    self.assertEqual(float(metadata.last_tau), 0.0)
+    np.testing.assert_allclose(metadata.residual, [-8e-5])
+
+  def test_max_linesearch_steps_rejects_unaccepted_step(self):
+    # Iter 0: x = 0.0, r = +3e-3.
+    # Iter 1: delta_x = -3e-3, so MIN_DELTA is never reached in 2 trials
+    # (tau = 1.0 and 0.5 both cross to x < 0 with |r| > 3e-3). Exhausting
+    # max_linesearch_steps returns accepted = False, so the solver keeps
+    # x = 0.0 (r = 3e-3), sets last_tau = 0.0, and exits with error = 1.
+    x_root, metadata = jax_root_finding.root_newton_raphson(
+        functools.partial(_noisy_linear, scale=1.0, offset=3e-3),
+        jnp.array([0.0], dtype=jnp.float64),
+        maxiter=10,
+        atol=1e-5,
+        coarse_atol=1e-3,
+        rtol=0.1,
+        max_linesearch_steps=2,
+    )
+    self.assertEqual(int(metadata.error), 1)
+    self.assertEqual(int(metadata.iterations), 1)
+    self.assertEqual(float(metadata.last_tau), 0.0)
+    np.testing.assert_array_equal(x_root, [0.0])
+    np.testing.assert_allclose(metadata.residual, [3e-3])
 
 
 if __name__ == '__main__':

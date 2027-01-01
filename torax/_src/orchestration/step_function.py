@@ -239,8 +239,10 @@ class SimulationStepFn:
         - core_sources and core_transport at the end of the time step.
         - solver_numeric_outputs. This contains the number of iterations
           performed in the solver and the error state. The error states are:
-            0 if solver converged with fine tolerance for this step
-            1 if solver did not converge for this step (was above coarse tol)
+            0 if solver converged within fine residual tolerance or step-size
+              tolerance for this step
+            1 if solver did not converge for this step (above coarse tolerance
+              or insufficient relative reduction)
             2 if solver converged within coarse tolerance. Allowed to pass with
               a warning. Occasional error=2 has low impact on final sim state.
       PostProcessedOutputs containing:

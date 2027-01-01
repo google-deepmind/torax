@@ -169,6 +169,51 @@ class BacktrackingLinesearchTest(absltest.TestCase):
         final.step_size, jnp.array(0.3, dtype=x_init['a'].dtype)
     )
 
+  def test_linesearch_stops_at_min_step_size(self, use_vmap):
+    x_init = jnp.array(0.0)
+    direction = jnp.array(1.0)
+    # Candidate step sizes are 1.0, 0.5, 0.25, ... With min_step_size = 0.25,
+    # only 1.0 and 0.5 are allowed. accept_fn would pass at step_size <= 0.25,
+    # so this verifies both sequential cutoff and vmap masking stop at 0.5.
+    final = linesearch.backtracking_linesearch(
+        residual_fn=lambda x: x + 1.0,
+        x_init=x_init,
+        direction=direction,
+        accept_fn=lambda step_size, _: step_size <= 0.25,
+        norm_fn=jnp.abs,
+        initial_residual=jnp.array(1.0),
+        initial_residual_norm=jnp.array(1.0),
+        delta_reduction_factor=0.5,
+        max_steps=10,
+        vmap=use_vmap,
+        min_step_size=0.25,
+    )
+    self.assertFalse(bool(final.accepted))
+    self.assertEqual(int(final.iteration), 2)
+    chex.assert_trees_all_close(final.step_size, jnp.array(0.5))
+
+  def test_linesearch_always_tries_full_step(self, use_vmap):
+    x_init = jnp.array(0.0)
+    direction = jnp.array(2.0)
+    # Even when min_step_size = 1.0, step_size = 1.0 is tried once and hits
+    # the root at x = 2.0 (|r| = 0 <= 1.0).
+    final = linesearch.backtracking_linesearch(
+        residual_fn=lambda x: x - 2.0,
+        x_init=x_init,
+        direction=direction,
+        accept_fn=lambda _, norm: norm <= 1.0,
+        norm_fn=jnp.abs,
+        initial_residual=jnp.array(-2.0),
+        initial_residual_norm=jnp.array(2.0),
+        delta_reduction_factor=0.5,
+        max_steps=10,
+        vmap=use_vmap,
+        min_step_size=1.0,
+    )
+    self.assertTrue(bool(final.accepted))
+    self.assertEqual(int(final.iteration), 1)
+    chex.assert_trees_all_close(final.x, jnp.array(2.0))
+
 
 if __name__ == '__main__':
   absltest.main()
