@@ -15,6 +15,8 @@ import dataclasses
 
 from absl.testing import absltest
 from absl.testing import parameterized
+import jax
+import jax.numpy as jnp
 import numpy as np
 from torax._src import constants
 from torax._src import jax_utils
@@ -177,6 +179,44 @@ class FormulasTest(parameterized.TestCase):
       np.testing.assert_allclose(
           dvar_dpsi_norm, expected_dvar_dpsi_norm, rtol=1e-6
       )
+
+  @parameterized.named_parameters(
+      ('uniform', np.linspace(0.0, 1.0, 17)),
+      ('nonuniform_sign_reversal', np.array([
+          0.0, 0.04, 0.07, 0.1061, 0.1861, 0.3061, 0.55, 0.8, 1.0
+      ])),
+      ('stretched', np.array([
+          0.0, 0.02, 0.05, 0.09, 0.15, 0.25, 0.4, 0.65, 1.0
+      ])),
+  )
+  def test_calc_dvar_dpsi_axis_nonuniform_grids(self, face_centers):
+    """Axis derivative respects physical coordinates, including under JIT/AD."""
+    faces = jnp.asarray(face_centers)
+    centers = (faces[:-1] + faces[1:]) / 2.0
+
+    def cell_var(profile):
+      return cell_variable.CellVariable(
+          value=profile(centers),
+          face_centers=faces,
+          left_face_constraint=None,
+          left_face_grad_constraint=jnp.array(0.0),
+          right_face_constraint=profile(faces[-1]),
+          right_face_grad_constraint=None,
+      )
+
+    psi = cell_var(lambda rho: rho**2)
+
+    def axis(slope):
+      pressure = cell_var(
+          lambda rho: 3.0 + slope * rho**2 - 0.5 * rho**4
+      )
+      return formulas.calc_dvar_dpsi(pressure, psi)[0]
+
+    # dP/dpsi at rho=0 is exactly -2 for the chosen analytic profiles.
+    actual = axis(-2.0)
+    np.testing.assert_allclose(actual, -2.0, rtol=0, atol=0.05)
+    np.testing.assert_allclose(jax.jit(axis)(-2.0), actual, rtol=1e-6)
+    np.testing.assert_allclose(jax.grad(axis)(-2.0), 1.0, rtol=0, atol=0.03)
 
   def test_calculate_beta_pol_profile_and_derivative_analytical_circular(self):
     geo = (
