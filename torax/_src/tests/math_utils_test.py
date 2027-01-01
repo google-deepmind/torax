@@ -803,6 +803,7 @@ class MathUtilsTest(parameterized.TestCase):
           upper_margin=upper_margin,
           method=math_utils.SmoothClipMethod.INNER_C2,
       )
+      jax.effects_barrier()
 
   @parameterized.parameters(jnp.float32, jnp.bfloat16)
   def test_smooth_clip_inner_c2_preserves_dtype(self, dtype):
