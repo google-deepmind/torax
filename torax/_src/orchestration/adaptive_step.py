@@ -173,8 +173,8 @@ def cond_fun(
   solver_outputs = inputs.solver_numeric_outputs
   next_dt = inputs.dt
 
-  # Check for NaN in the next dt to avoid a recursive loop.
-  is_nan_next_dt = jnp.isnan(next_dt)
+  # Reject NaN, zero, and negative timesteps.
+  is_positive_next_dt = next_dt > 0.0
 
   # If the solver did not converge we need to make a new step.
   solver_did_not_converge = solver_outputs.solver_error_state == 1
@@ -189,4 +189,4 @@ def cond_fun(
       ~next_dt_too_small,
   )
 
-  return solver_did_not_converge & can_try_step & ~is_nan_next_dt
+  return solver_did_not_converge & can_try_step & is_positive_next_dt
