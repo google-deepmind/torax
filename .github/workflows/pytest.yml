@@ -27,27 +27,9 @@ permissions:
 env:
   TORAX_ERRORS_ENABLED: 1
   TORAX_JAXTYPING: 1
-  PYTEST_NUM_SHARDS: 12  # Controls tests sharding enabled by `pytest-shard`
 
 jobs:
-  shards-job:
-    name: Generate shards
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Create variables
-        id: create-vars
-        run: |
-          echo "num-shards=$(jq -n -c '[${{ env.PYTEST_NUM_SHARDS }}]')" >> $GITHUB_OUTPUT
-          echo "shard-ids=$(jq -n -c '[range(1;${{ env.PYTEST_NUM_SHARDS }}+1)]')" >> $GITHUB_OUTPUT
-
-    outputs:
-      num-shards: ${{ steps.create-vars.outputs.num-shards }}
-      shard-ids: ${{ steps.create-vars.outputs.shard-ids }}
-
   pytest-job:
-    needs: shards-job
-
     name: '[${{ matrix.os-version }}][Python ${{ matrix.python-version }}][${{ matrix.shard-id }}/${{ matrix.num-shards }}] Core TORAX tests'
     runs-on: ${{ matrix.os-version }}
     timeout-minutes: 30
@@ -55,9 +37,8 @@ jobs:
       # Do not cancel in-progress jobs if any matrix job fails.
       fail-fast: false
       matrix:
-        # Can't reference env variables in matrix
-        num-shards: ${{ fromJson(needs.shards-job.outputs.num-shards) }}
-        shard-id: ${{ fromJson(needs.shards-job.outputs.shard-ids) }}
+        num-shards: [18]
+        shard-id: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
         python-version: ['3.12']
         os-version: [ubuntu-latest]
 
@@ -66,29 +47,132 @@ jobs:
       with:
         persist-credentials: false
 
-    # Install deps
     - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # refs/tags/v6.3.0
       with:
         python-version: ${{ matrix.python-version }}
 
-    - run: pip --version
+    - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+      with:
+        enable-cache: true
+        cache-dependency-glob: pyproject.toml
 
-    - run: pip install -e .[dev]
-    - run: pip freeze
+    - name: Install dependencies
+      run: |
+        uv pip install --system -e ".[dev]"
+        uv pip freeze
 
-    # Run tests (in parallel)
+    - name: Restore test durations
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: .test_durations
+        key: pytest-durations-v1-${{ matrix.os-version }}-${{ matrix.python-version }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: |
+          pytest-durations-v1-${{ matrix.os-version }}-${{ matrix.python-version }}-
+
     - name: Run core tests
       env:
+        EVENT_NAME: ${{ github.event_name }}
         SHARD_ID: ${{ matrix.shard-id }}
-        NUM_SHARDS: ${{ env.PYTEST_NUM_SHARDS }}
+        NUM_SHARDS: ${{ matrix.num-shards }}
       run: |
-        SHARD_ZERO=$((SHARD_ID - 1))
+        EXTRA_ARGS=()
+        if [ "$EVENT_NAME" = "push" ] || [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+          export TORAX_DURATIONS_OUTPUT="durations-shard-${SHARD_ID}.json"
+          export PYTHONPATH=".github${PYTHONPATH:+:$PYTHONPATH}"
+          EXTRA_ARGS=(-p torax_pytest_durations)
+        fi
         pytest \
+          "${EXTRA_ARGS[@]}" \
           -vv -n auto \
           --ignore=torax/tests/sim_no_compile_test.py \
-          --shard-id=$SHARD_ZERO --num-shards=$NUM_SHARDS
-    # This test requires an extra environment variable, so we run it separately.
+          --splits="$NUM_SHARDS" \
+          --group="$SHARD_ID" \
+          --splitting-algorithm=least_duration
+
+    - name: Upload shard test durations
+      if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+      uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+      with:
+        name: test-durations-${{ matrix.os-version }}-${{ matrix.python-version }}-${{ github.run_attempt }}-${{ matrix.shard-id }}
+        path: durations-shard-${{ matrix.shard-id }}.json
+        retention-days: 1
+
+  sim-no-compile-job:
+    name: '[ubuntu-latest][Python 3.12] sim_no_compile tests'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # refs/tags/v6.1.0
+      with:
+        persist-credentials: false
+
+    - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # refs/tags/v6.3.0
+      with:
+        python-version: '3.12'
+
+    - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+      with:
+        enable-cache: true
+        cache-dependency-glob: pyproject.toml
+
+    - name: Install dependencies
+      run: uv pip install --system -e ".[dev]"
+
     - name: Run sim_no_compile
-      if: matrix['shard-id'] == 2
+      env:
+        JAX_DISABLE_JIT: 'True'
+      run: pytest -vv torax/tests/sim_no_compile_test.py
+
+  update-durations-job:
+    name: Update test durations cache
+    needs: pytest-job
+    if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+    - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+      with:
+        pattern: test-durations-ubuntu-latest-3.12-${{ github.run_attempt }}-*
+        merge-multiple: true
+        path: shard-durations
+
+    - name: Merge shard durations
       run: |
-        JAX_DISABLE_JIT=True pytest -vv -n auto torax/tests/sim_no_compile_test.py
+        python3 - <<'EOF'
+        import glob
+        import json
+
+        merged = {}
+        for path in sorted(glob.glob('shard-durations/durations-shard-*.json')):
+          with open(path, encoding='utf-8') as f:
+            merged.update(json.load(f))
+        if not merged:
+          raise SystemExit('No shard test durations found to merge.')
+        with open('.test_durations', 'w', encoding='utf-8') as f:
+          json.dump(merged, f, indent=2, sort_keys=True)
+        print(f'Merged {len(merged)} test durations.')
+        EOF
+
+    - name: Save test durations cache
+      uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: .test_durations
+        key: pytest-durations-v1-ubuntu-latest-3.12-${{ github.run_id }}-${{ github.run_attempt }}
+
+  # Aggregates all test shards into a single status check.
+  all-tests:
+    name: TORAX Unittests
+    needs: [pytest-job, sim-no-compile-job]
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+    - name: Check test results
+      env:
+        PYTEST_RESULT: ${{ needs.pytest-job.result }}
+        SIM_NO_COMPILE_RESULT: ${{ needs.sim-no-compile-job.result }}
+      run: |
+        if [ "$PYTEST_RESULT" != "success" ] || [ "$SIM_NO_COMPILE_RESULT" != "success" ]; then
+          echo "Tests failed (pytest=$PYTEST_RESULT, sim_no_compile=$SIM_NO_COMPILE_RESULT)."
+          exit 1
+        fi
