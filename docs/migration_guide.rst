@@ -15,7 +15,7 @@ Quick upgrade checklist
 
 Most existing workflows require updates in the following areas:
 
-* **Environment**: Upgrade to Python ``>= 3.12`` and ``jax >= 0.11.1`` (see
+* **Environment**: Upgrade to Python ``>= 3.12`` and ``jax >= 0.11.2`` (see
   :ref:`migration_dependencies`).
 * **Programmatic execution**: ``torax.run_simulation(torax_config)`` now runs
   JIT-compiled by default and returns ``state_history`` directly instead of
@@ -61,7 +61,7 @@ Python and dependency requirements
 TORAX v2 updates minimum runtime dependencies:
 
 * **Python**: ``>= 3.12`` (Python 3.11 support has been dropped).
-* **JAX**: ``jax >= 0.11.1`` and ``jaxlib >= 0.11.1``.
+* **JAX**: ``jax >= 0.11.2`` and ``jaxlib >= 0.11.2``.
 
 See :ref:`installation` for instructions on creating a fresh virtual environment
 for TORAX v2.

@@ -131,10 +131,7 @@ def root_newton_raphson(
     init_residual_norm = convergence_norm(residual_vec_init_x_new)
     initial_state = {
         'x': init_x_new_vec,
-        # jax.lax.custom_root is broken with aux outputs of integer type. Use
-        # float for the iterations https://github.com/jax-ml/jax/issues/24295.
-        # TODO(b/558163533): Fixed in JAX > 0.11.1.
-        'iterations': jnp.array(0, dtype=jax_utils.get_dtype()),
+        'iterations': jnp.array(0, dtype=jax_utils.get_int_dtype()),
         'residual': residual_vec_init_x_new,
         'last_tau': jnp.array(1.0, dtype=jax_utils.get_dtype()),
         'residual_norm': init_residual_norm,
@@ -197,12 +194,6 @@ def root_newton_raphson(
       coarse_atol=coarse_atol,
       atol=atol,
       coarse_rtol=coarse_rtol,
-  )
-  # Workaround for https://github.com/google/jax/issues/24295: cast iterations
-  # to the correct int dtype.
-  # TODO(b/558163533): Fixed in JAX > 0.11.1.
-  metadata['iterations'] = metadata['iterations'].astype(
-      jax_utils.get_int_dtype()
   )
   return x_out, RootMetadata(**metadata, error=error)
 
@@ -309,7 +300,7 @@ def _body(
   if log_iterations:
     jax.debug.print(
         'Iteration: {iteration:d}. Residual: {residual:.16f}. tau = {tau:.6f}',
-        iteration=output_state['iterations'].astype(jax_utils.get_int_dtype()),
+        iteration=output_state['iterations'],
         residual=output_state['residual_norm'],
         tau=ls_state.step_size,
     )
