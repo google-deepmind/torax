@@ -41,6 +41,7 @@ from torax._src.solver import config as solver_config
 from torax._src.sources import config as sources_config
 from torax._src.sources import runtime_params as sources_runtime_params_lib
 from torax._src.time_step_calculator import config as time_step_calculator_config
+from torax._src.torax_pydantic import checkpoint as checkpoint_config
 from torax._src.torax_pydantic import file_restart as file_restart_config
 from torax._src.torax_pydantic import torax_pydantic
 from torax._src.transport_model import config as transport_config
@@ -67,6 +68,8 @@ class ToraxConfig(torax_pydantic.ConfigBase):
       provided the default chi time step calculator is used.
     restart: Optional config for file restart. If None, no file restart is
       performed.
+    checkpoint: Optional config for periodic checkpointing. If None, no
+      checkpoints are written.
   """
 
   profile_conditions: profile_conditions_lib.ProfileConditions
@@ -88,6 +91,7 @@ class ToraxConfig(torax_pydantic.ConfigBase):
   restart: file_restart_config.FileRestartConfig | None = pydantic.Field(
       default=None
   )
+  checkpoint: checkpoint_config.CheckpointConfig | None = None
 
   def build_models(self) -> models.Models:
     """Builds and returns the physics models from the configuration."""
