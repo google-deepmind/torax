@@ -17,7 +17,7 @@
 import contextlib
 import dataclasses
 import threading
-from typing import Final
+from typing import Callable, Final
 import jax
 import jax.numpy as jnp
 from torax._src import array_typing
@@ -44,6 +44,10 @@ class LoggingInfo:
     step: Current iteration count within the simulation loop.
     progress_bar: Whether to update the progress bar.
     log_timestep_info: Whether to log timestep information.
+    checkpoint_ref: Integer reference ID for the checkpoint function in
+      `_CHECKPOINT_REF`.
+    checkpoint_every_n_steps: Number of steps between checkpoints. If None, no
+      checkpoints are taken.
   """
 
   progress_bar_ref: array_typing.IntScalar
@@ -51,12 +55,21 @@ class LoggingInfo:
   step: array_typing.IntScalar
   progress_bar: bool = jax.tree.static()
   log_timestep_info: bool = jax.tree.static()
+  checkpoint_ref: array_typing.IntScalar | int = 0
+  checkpoint_every_n_steps: int | None = jax.tree.static(default=None)
+
+
+CheckpointFn = Callable[
+    [sim_state.SimState, post_processing.PostProcessedOutputs], None
+]
 
 
 _LOCK: threading.Lock = threading.Lock()
 _counter_global: int = 0
 # This stores references  active tqdm progress bar instances.
 _TQDM_REF: dict[int, tqdm.tqdm] = {}
+# Host-side checkpoint functions of the active runs.
+_CHECKPOINT_REF: dict[int, CheckpointFn] = {}
 # The progress bar measures percentage of simulated time.
 _PROGRESS_BAR_TOTAL: Final[int] = 100
 
@@ -73,6 +86,18 @@ def _progress_bar_callback(
       pbar.n = round(float(progress) * _PROGRESS_BAR_TOTAL)
       pbar.set_description(f'Simulating (t={t:.5f})')
       pbar.refresh()
+
+
+def _checkpoint_callback(
+    checkpoint_ref: int,
+    state: sim_state.SimState,
+    post_processed_outputs: post_processing.PostProcessedOutputs,
+) -> None:
+  """Host-side callback to save a checkpoint during the simulation."""
+  with _LOCK:
+    checkpoint_fn = _CHECKPOINT_REF.get(int(checkpoint_ref))
+  if checkpoint_fn is not None:
+    checkpoint_fn(state, post_processed_outputs)
 
 
 def _log_timestep_callback(
@@ -220,6 +245,33 @@ def run_loop_jit(
 
       jax.lax.cond(should_log, _do_log_timestep_callback, lambda: None)
 
+    if loop_logging_info.checkpoint_every_n_steps is not None:
+
+      def _do_checkpoint_callback():
+        jax.debug.callback(
+            _checkpoint_callback,
+            loop_logging_info.checkpoint_ref,
+            current_state,
+            post_processed_outputs,
+            ordered=True,
+        )
+
+      # Never checkpoint an invalid state: restarting from it would be useless.
+      has_error = step_function.has_any_step_error(
+          current_state,
+          post_processed_outputs,
+          numerics.T_min_eV,
+          bool(time_step_calculator.allow_backtracking),
+      )
+      is_checkpoint_step = (
+          loop_logging_info.step + 1
+      ) % loop_logging_info.checkpoint_every_n_steps == 0
+      jax.lax.cond(
+          is_checkpoint_step & ~has_error,
+          _do_checkpoint_callback,
+          lambda: None,
+      )
+
     new_logging_info = dataclasses.replace(
         loop_logging_info, step=loop_logging_info.step + 1
     )
@@ -307,6 +359,8 @@ def run_loop(
     initial_post_processed_outputs: (
         post_processing.PostProcessedOutputs | None
     ) = None,
+    checkpoint_fn: CheckpointFn | None = None,
+    checkpoint_every_n_steps: int | None = None,
 ) -> tuple[
     sim_state.SimState,
     post_processing.PostProcessedOutputs,
@@ -333,6 +387,9 @@ def run_loop(
       restart). If None, computed from `step_fn`.
     initial_post_processed_outputs: Optional initial post-processed outputs for
       the simulation (e.g. from file restart). If None, computed from `step_fn`.
+    checkpoint_fn: Optional host function called with the latest state and
+      post-processed outputs every `checkpoint_every_n_steps` steps.
+    checkpoint_every_n_steps: Steps between calls to `checkpoint_fn`.
 
   Returns:
     A tuple of:
@@ -369,14 +426,23 @@ def run_loop(
     # active bar in `_TQDM_REF` under a unique integer ID and pass that ID
     # into `run_loop_jit`. `_LOCK` protects the global registry and counter
     # across concurrent threads and asynchronous JAX callbacks.
+    global _counter_global
     if pbar is not None:
       with _LOCK:
-        global _counter_global
         _counter_global += 1
         bar_ref = _counter_global
         _TQDM_REF[bar_ref] = pbar
     else:
       bar_ref = 0
+
+    checkpoint_ref = 0
+    if checkpoint_fn is not None:
+      with _LOCK:
+        _counter_global += 1
+        checkpoint_ref = _counter_global
+        _CHECKPOINT_REF[checkpoint_ref] = checkpoint_fn
+    else:
+      checkpoint_every_n_steps = None
 
     int_dtype = jax_utils.get_int_dtype()
     try:
@@ -390,6 +456,8 @@ def run_loop(
               step=jnp.asarray(0, dtype=int_dtype),
               progress_bar=progress_bar,
               log_timestep_info=log_timestep_info,
+              checkpoint_ref=jnp.asarray(checkpoint_ref, dtype=int_dtype),
+              checkpoint_every_n_steps=checkpoint_every_n_steps,
           ),
           initial_state=initial_state,
           initial_post_processed_outputs=initial_post_processed_outputs,
@@ -401,6 +469,8 @@ def run_loop(
       if pbar is not None:
         with _LOCK:
           _TQDM_REF.pop(bar_ref, None)
+      with _LOCK:
+        _CHECKPOINT_REF.pop(checkpoint_ref, None)
 
   # `states_history` has `initial_state` prepended at index 0, the `final_i`
   # executed step outputs at `1..final_i`, and NaN padding for unexecuted steps

@@ -23,10 +23,13 @@ torax_config.update(updated_fields)
 new_sim_outputs = torax.run_simulation(torax_config)
 ```
 """
-
+import functools
+import os
+import jax
 from torax._src.config import build_runtime_params
 from torax._src.orchestration import initial_state as initial_state_lib
 from torax._src.orchestration import jit_run_loop
+from torax._src.orchestration import sim_error as sim_error_lib
 from torax._src.orchestration import sim_state
 from torax._src.orchestration import step_function
 from torax._src.output_tools import output
@@ -96,6 +99,24 @@ def prepare_simulation(
   )
 
 
+def _write_checkpoint(
+    torax_config: config.ToraxConfig,
+    state: sim_state.SimState,
+    post_processed_outputs: post_processing.PostProcessedOutputs,
+) -> None:
+  """Writes a single time slice to `torax_config.checkpoint.path`."""
+  history = output.StateHistory(
+      *jax.tree.map(lambda x: x[None], (state, post_processed_outputs)),
+      sim_error=sim_error_lib.SimError.NO_ERROR,
+      torax_config=torax_config,
+  )
+  assert torax_config.checkpoint is not None
+  path = torax_config.checkpoint.path
+  # Write then rename, so a crash mid-write keeps the previous checkpoint.
+  history.simulation_output_to_xr().to_netcdf(path + '.tmp')
+  os.replace(path + '.tmp', path)
+
+
 def run_simulation(
     torax_config: config.ToraxConfig,
     log_timestep_info: bool = False,
@@ -133,6 +154,12 @@ def run_simulation(
     initial_state = None
     initial_post_processed_outputs = None
 
+  checkpoint_fn = None
+  checkpoint_every_n_steps = None
+  if torax_config.checkpoint is not None:
+    checkpoint_fn = functools.partial(_write_checkpoint, torax_config)
+    checkpoint_every_n_steps = torax_config.checkpoint.every_n_steps
+
   state_history, post_processed_outputs_history, sim_error = (
       jit_run_loop.run_loop(
           step_fn,
@@ -142,6 +169,8 @@ def run_simulation(
           log_n_steps=log_n_steps,
           initial_state=initial_state,
           initial_post_processed_outputs=initial_post_processed_outputs,
+          checkpoint_fn=checkpoint_fn,
+          checkpoint_every_n_steps=checkpoint_every_n_steps,
       )
   )
 

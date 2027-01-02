@@ -42,6 +42,8 @@ dictionary, where the top level keys are:
   neoclassical physics model.
 * :ref:`restart <restart_config>`: Configures optional restart behavior of the
   simulation.
+* :ref:`checkpoint <checkpoint_config>`: Optionally saves the latest state to
+  a restartable file while the simulation runs.
 
 This configuration dictionary is converted internally to a Pydantic
 |torax.ToraxConfig| model via ``torax.ToraxConfig.from_dict(config_dict)``.
@@ -272,6 +274,7 @@ declared parameter in a run-specific config overrides the default value.
    configuration/time_step_calculator
    configuration/neoclassical
    configuration/restart
+   configuration/checkpoint
 
 
 Additional Notes
